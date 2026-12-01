@@ -1,0 +1,231 @@
+<p align="center">
+  <img src="docs/assets/darpan-hero.png" alt="Darpan, an ornate Indian mirror" width="320">
+</p>
+
+<h1 align="center">Darpan</h1>
+
+<p align="center"><em>दर्पण — mirror</em></p>
+
+<p align="center"><strong>Burp-style HTTP history, intercept and edit — inside Chrome, no proxy.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/srixivas/darpan/actions/workflows/ci.yml"><img src="https://github.com/srixivas/darpan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+## ✨ What it does
+
+- **HTTP history** of the tab you attach to, including its iframes, workers and service worker.
+- **Intercept requests** before they leave Chrome: edit the raw message, then forward or drop.
+- **Intercept responses** and rewrite status, headers and body before the page sees them.
+- **Scope rules** (methods, resource types, URL patterns) decide what gets paused.
+- **Copy as curl** from History or the Intercept editor.
+- **Three surfaces**: toolbar popup, side panel and a full dashboard tab, all in sync.
+
+## 🪞 Why no proxy, no certificates
+
+Darpan never sits on the wire: Chrome sends every request itself, so its TLS fingerprint, HTTP/2 behaviour, cookies and connections stay exactly as the site would see them. It works above TLS through `chrome.debugger` and the Chrome DevTools Protocol (CDP), so there is no certificate to install and no proxy to configure.
+
+```text
+ Proxy (Burp, mitmproxy)                     Darpan
+
+ browser <--TLS #1--> proxy <--TLS #2--> server      browser (Chrome's own TLS) <--------> server
+                        |                              |
+              new handshake, new                       +-- Darpan watches and pauses here,
+              fingerprint, CA cert                         inside Chrome, via CDP
+                                                           (above TLS, same connection)
+```
+
+## 🚀 Install, from source
+
+Requires Node 22 or newer.
+
+```sh
+npm ci && npm run build
+```
+
+1. Open `chrome://extensions` and switch on **Developer mode**.
+2. Click **Load unpacked** and choose the `dist/` folder.
+3. Pin the Darpan icon to the toolbar.
+
+> GitHub Releases with ready-made zips are coming; until then, build from source.
+
+## 🧭 Tour
+
+Open the page you want to test, click the Darpan icon, and attach to that tab. Chrome shows its "started debugging this browser" bar while Darpan is attached.
+
+### Popup
+
+A quick view: attach with one click, toggle interception, forward or drop paused requests, and see the last 20 requests. Picking a recent request opens it in the side panel.
+
+![Popup](docs/assets/screenshot-popup.png)
+
+### Side panel
+
+The same app, narrow, so it sits next to the site you are testing. It never switches tabs on its own; when you change tabs it offers a "Switch" button instead.
+
+```text
+┌──────────────────────┬──────────────┐
+│                      │ Darpan       │
+│  the site you test   │ History      │
+│                      │ Intercept    │
+│                      │ queue + edit │
+└──────────────────────┴──────────────┘
+```
+
+![Side panel](docs/assets/screenshot-sidepanel.png)
+
+### Dashboard and History
+
+The dashboard is the full-width version in a browser tab. **History** lists every request with method, host, path, status, length, MIME type and timing. Click a row to open its request and response as raw, pretty or hex.
+
+![Dashboard with History](docs/assets/screenshot-dashboard.png)
+
+### Intercept
+
+Turn on **Intercept requests** and matching requests pause in a queue.
+
+- Select an item and edit the raw HTTP message in the editor, then **Forward** or **Drop**.
+- Tick **Intercept response to this request** (or use **Forward + intercept response**) to also catch that request's response and edit it.
+- Turn on **Intercept responses** to pause every matching response.
+- The queue has bulk actions: forward or drop the selected items, or everything matching the filter. Bulk actions ask for confirmation and let you choose between your edits and the originals.
+- **Copy as curl** gives you the current message as a curl command, with or without cookies.
+- Open **Scope** to limit interception by method, type and URL.
+
+![Intercept](docs/assets/screenshot-intercept.png)
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant C as Chrome
+    participant D as Darpan queue
+    participant S as Server
+    P->>C: fetch()
+    C->>D: Fetch.requestPaused
+    Note over D: you edit the raw request
+    D->>C: Fetch.continueRequest
+    C->>S: request (Chrome's own TLS)
+    S->>C: response
+    opt response stage enabled
+        C->>D: Fetch.requestPaused (response)
+        Note over D: you edit status, headers, body
+        D->>C: Fetch.fulfillRequest
+    end
+    C->>P: response
+```
+
+### Settings
+
+Choose what clicking the toolbar icon opens: the popup, the side panel or the dashboard. The setting is kept across browser restarts.
+
+## ⌨️ Keyboard shortcuts
+
+In Intercept. Press `?` to see this list inside Darpan. On macOS use <kbd>⌘</kbd>, elsewhere <kbd>Ctrl</kbd>.
+
+| Keys                                                    | Action                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------- |
+| <kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd>                    | Forward the selected item                                            |
+| <kbd>⌘/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> | Forward and intercept its response                                   |
+| <kbd>⌘/Ctrl</kbd> + <kbd>D</kbd>                        | Drop the selected item                                               |
+| <kbd>F</kbd> / <kbd>D</kbd> / <kbd>R</kbd>              | Forward / drop / forward and intercept response (queue list focused) |
+| <kbd>↑</kbd> <kbd>↓</kbd>                               | Move through the queue                                               |
+| <kbd>?</kbd>                                            | Show or hide the shortcut list                                       |
+| <kbd>Esc</kbd>                                          | Close the sheet or detail view                                       |
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    subgraph EP["Extension pages"]
+        PU["Popup"]
+        SP["Side panel"]
+        DB["Dashboard"]
+    end
+    subgraph SW["Service worker"]
+        HUB["UI port hub"]
+        IB["Intercept binding + engine"]
+        SM["Session manager"]
+        CC["Capture collector"]
+        CW["CDP wrapper"]
+    end
+    subgraph CH["Chrome"]
+        DBG["chrome.debugger"]
+        CDP["CDP: Network, Fetch, Target"]
+        TAB["Attached tab, iframes, workers, service worker"]
+        NET["Chrome's own network stack"]
+    end
+    PU & SP & DB <-->|"typed port: hello, UiToBg, BgToUi"| HUB
+    HUB --> IB
+    HUB --> SM
+    SM --> CC
+    IB --> CW
+    SM --> CW
+    CC --> CW
+    CW --> DBG --> CDP --> TAB
+    TAB --> NET
+```
+
+## 🛡️ Safety: paused requests never hang
+
+A paused request holds up a real page, so Darpan always lets go.
+
+- **No Darpan surface open:** when the last popup, side panel or dashboard closes, Darpan waits 1.5 seconds, releases every paused request and turns the engine off. Your intercept setting is kept, and reopening a surface resumes it. The grace period covers handoffs such as the popup opening the side panel.
+- **Service worker restart:** Chrome can restart the extension's service worker at any time. On restart Darpan recovers by releasing whatever was paused, so no page is left waiting.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Pausing: surface open, intercept on
+    Pausing --> Grace: last surface closes
+    Grace --> Pausing: a surface reconnects within 1.5 s
+    Grace --> Released: 1.5 s elapsed
+    Released --> Pausing: surface reopens, setting kept
+    Pausing --> Recovering: service worker restarts
+    Recovering --> Pausing: pauses released, engine resumes
+```
+
+## 🔐 Permissions
+
+| Permission         | Why                                                          |
+| ------------------ | ------------------------------------------------------------ |
+| `debugger`         | Attach to a tab and talk CDP; the core of the extension.     |
+| `storage`          | Remember your settings, such as the icon click behaviour.    |
+| `tabs`             | List tabs to attach to and show the active tab's title/URL.  |
+| `unlimitedStorage` | Room for captured history without hitting the default quota. |
+| `sidePanel`        | Show Darpan beside the page.                                 |
+
+No host permissions, and Darpan makes no network calls of its own.
+
+## ⚠️ Known limitations
+
+- **Some headers can't be overridden.** CDP rejects edits to `Host` and `Content-Length`, and ignores `Sec-Fetch-Site`.
+- **HTTP/2 framing and connection behaviour are Chrome's own**, by design; Darpan edits messages, not frames.
+- **WebSockets aren't covered yet.**
+- **The "started debugging this browser" bar** shows while attached. Launching Chrome with `--silent-debugger-extension-api` hides it.
+- **Pages with anti-debugger checks** may notice the debugger or behave differently.
+- **Streaming responses can't be held.** Forwarding an unedited held stream drops it.
+- **`Location` edits on 3xx responses are ignored** unless the status code changes too.
+- **History is in memory only** and is lost when the service worker restarts.
+
+## 🧪 Development
+
+```sh
+npm run dev       # rebuild on change
+npm run check     # typecheck, lint, unit tests, build
+npm run test      # unit tests (vitest)
+npm run test:e2e  # build, then Playwright with the real extension
+```
+
+- `src/background/`: service worker, CDP wrapper and sessions, capture and intercept engines.
+- `src/shared/`: pure types and logic shared by both sides, with no `chrome.*` or DOM.
+- `src/ui/`: Preact app for the popup, side panel and dashboard.
+- `test/`: e2e specs and a local test server.
+
+Read [AGENTS.md](AGENTS.md) for the conventions. [test/e2e/MANUAL.md](test/e2e/MANUAL.md) lists what automation can't check.
+
+## 🗺️ Roadmap
+
+See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including one called "Sheesh Mahal"), persistent history and export, WebSocket frames, and GitHub Releases.
+
+## ⚖️ Responsible use
+
+Use Darpan only on systems and applications you own or have explicit permission to test. You are responsible for following the law and the rules of any engagement.
