@@ -3,8 +3,8 @@ import { parseHeaderLines } from "./raw";
 import type { HttpResponse, ParseResult } from "./types";
 
 const STATUS_LINE = /^(HTTP\/\S+) ([1-9]\d{2})(?: (.*))?$/;
-// RFC 9112 reason-phrase without obs-text: Chrome rejects anything else as a phrase.
-const REASON = /^[\t\x20-\x7e]*$/;
+// Visible ASCII and space only: the subset of RFC 9112 reason-phrase Chrome was seen to accept.
+const REASON = /^[\x20-\x7e]*$/;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
 
 /** Parses an edited raw response. The body (everything after the first blank line) is kept verbatim. */

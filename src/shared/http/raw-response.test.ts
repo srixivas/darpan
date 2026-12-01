@@ -7,8 +7,9 @@ import type { HttpResponse } from "./types";
 const b64 = (s: string): string => bytesToBase64(utf8Encode(s));
 
 describe("parseRawResponse", () => {
-  it("accepts tabs in the reason and caps the body size", () => {
-    expect(parseRawResponse("HTTP/1.1 299 a\tb").ok).toBe(true);
+  it("accepts spaces but not tabs in the reason, and caps the body size", () => {
+    expect(parseRawResponse("HTTP/1.1 299 a b").ok).toBe(true);
+    expect(parseRawResponse("HTTP/1.1 299 a\tb").ok).toBe(false);
     const r = parseRawResponse("HTTP/1.1 200 OK\r\n\r\n12345", { maxBodyBytes: 4 });
     expect(r).toEqual({ ok: false, error: "body too large (5 bytes, limit 4)" });
     expect(parseRawResponse("HTTP/1.1 200 OK\r\n\r\n1234", { maxBodyBytes: 4 }).ok).toBe(true);

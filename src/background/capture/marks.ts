@@ -5,12 +5,15 @@ const MAX_EARLY_MARKS = 256;
 
 export type MergedMark = { intercepted: true; edited: boolean; responseEdited: boolean };
 
-/** Marks only ever add: an edit is never downgraded by a later unedited mark. */
+/**
+ * Marks only ever add: an edit is never downgraded by a later unedited mark. The one exception is
+ * an explicit `responseEdited: false`, sent when a response edit failed and the original went out.
+ */
 export function mergeMarks(a: InterceptMark, b: InterceptMark): MergedMark {
   return {
     intercepted: true,
     edited: !!a.edited || !!b.edited,
-    responseEdited: !!a.responseEdited || !!b.responseEdited,
+    responseEdited: b.responseEdited === false ? false : !!a.responseEdited || !!b.responseEdited,
   };
 }
 

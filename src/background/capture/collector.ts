@@ -262,7 +262,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     const current = latestFor(requestId);
     // A request-stage mark may precede its own requestWillBeSent, so only a live entry takes it;
     // a response-stage mark always follows its request.
-    if (current && (current.state === "pending" || mark.responseEdited)) {
+    if (current && (current.state === "pending" || mark.responseEdited !== undefined)) {
       const next = ring.update(current.id, (e) => ({
         ...e,
         flags: { ...e.flags, ...mergeMarks(e.flags, mark) },

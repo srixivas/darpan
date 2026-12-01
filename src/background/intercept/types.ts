@@ -28,6 +28,8 @@ export type PausedItem = {
    * can end it now (P3b Q7): every unedited release fails it instead of continuing.
    */
   mustTerminate?: boolean;
+  /** A body read is running; until it completes the pause is persisted as `terminate`. */
+  readPending?: boolean;
 };
 
 export type InterceptState = { requests: boolean; responses: boolean; scope: Scope };

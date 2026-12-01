@@ -15,6 +15,7 @@ type Release = (
 export const STREAM_DROPPED = "streaming response could not be held; dropped";
 
 function sendResponse(cdp: Pick<Cdp, "send">, target: CdpTarget, call: ResponseSend) {
+  // The arms are identical on purpose: each narrows `call` so the typed send accepts its params.
   switch (call.method) {
     case "Fetch.fulfillRequest":
       return cdp.send(target, call.method, call.params);
@@ -29,6 +30,7 @@ export function createForwarders(ctx: {
   collector: Pick<Collector, "markIntercept">;
   flag(key: string): void;
   unflag(key: string): void;
+  isFlagged(key: string): boolean;
   /** Response interception is on: a held request must ask for its response explicitly (P3b Q2). */
   responsesOn(): boolean;
   release: Release;
@@ -42,7 +44,7 @@ export function createForwarders(ctx: {
     const key = pausedId(item.target.sessionId, item.fetchRequestId);
     // Whether a response pauses is fixed when the request starts (P3b Q2), so a request held
     // before Responses was turned on needs interceptResponse; it never double-pauses (Q1).
-    const interceptResponse = !!targetResponse || ctx.responsesOn();
+    const interceptResponse = !!targetResponse || ctx.responsesOn() || ctx.isFlagged(key);
     if (targetResponse) ctx.flag(key);
     const plain = Object.keys(params).length === 1 && !interceptResponse;
     const send = plain
@@ -72,7 +74,12 @@ export function createForwarders(ctx: {
     }
     // Marked before sending: the collector must already know when responseReceived arrives.
     if (item.networkId) collector.markIntercept(item.networkId, { responseEdited: true });
-    return release(item, () => sendResponse(cdp, item.target, call), built.warnings);
+    const out = await release(item, () => sendResponse(cdp, item.target, call), built.warnings);
+    // The edit did not go out (the fallback released the original), so History must not say so.
+    if (!out.ok && item.networkId) {
+      collector.markIntercept(item.networkId, { responseEdited: false });
+    }
+    return out;
   }
 
   return { request, response };

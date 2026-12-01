@@ -50,7 +50,8 @@ export function toRecord(item: PausedItem, tabId: number): PausedRecord {
   const rec: PausedRecord = { fetchRequestId: item.fetchRequestId, tabId };
   if (item.target.sessionId !== undefined) rec.sessionId = item.target.sessionId;
   if (item.stage === "response") rec.stage = "response";
-  if (item.mustTerminate) rec.terminate = true;
+  // A read in flight may never end (P3b Q7); a restarted worker must fail it, not continue it.
+  if (item.mustTerminate || item.readPending) rec.terminate = true;
   return rec;
 }
 

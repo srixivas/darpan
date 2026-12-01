@@ -682,3 +682,16 @@ describe("response interception support", () => {
     ]);
   });
 });
+
+it("an explicit responseEdited:false un-marks a failed response edit", () => {
+  const s = setup();
+  s.collector.start(TAB);
+  s.emit("requestWillBeSent", fx.requestWillBeSent());
+  s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+  s.collector.markIntercept("r1", { responseEdited: true });
+  s.collector.markIntercept("r1", { responseEdited: false });
+  s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Delivered": "1" } }));
+  const e = s.collector.entries()[0];
+  expect(e?.flags).toMatchObject({ intercepted: true, responseEdited: false });
+  expect(e?.response?.headers).toEqual([{ name: "x-orig", value: "1" }]);
+});

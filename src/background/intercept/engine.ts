@@ -94,6 +94,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     collector: deps.collector,
     flag: handler.flag,
     unflag: handler.unflag,
+    isFlagged: handler.isFlagged,
     responsesOn: () => responses,
     release,
   });
