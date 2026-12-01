@@ -1,0 +1,148 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import { test, expect, attachTo, historyRow } from "./fixtures";
+
+async function openTarget(context: BrowserContext, url: string): Promise<Page> {
+  const page = await context.newPage();
+  await page.goto(url);
+  return page;
+}
+
+test("attach, reload, and inspect a JSON response", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.reload();
+  await expect(historyRow(ui, "/page")).toHaveCount(1);
+  await historyRow(ui, "/json").click();
+  const response = ui.getByTestId("detail-response");
+  await expect(response).toContainText('"items"');
+  await expect(historyRow(ui, "/json")).toHaveAttribute("data-id", /.+/);
+});
+
+test("service worker fetches carry the SW badge", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/sw-page`);
+  await target.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const ui = await openUi();
+  await attachTo(ui, target);
+  // Reload so the worker is certainly controlling the page, then ask it to fetch.
+  await target.reload();
+  await target.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    navigator.serviceWorker.controller?.postMessage("fetch");
+  });
+  const row = historyRow(ui, "/json?from=sw");
+  // sw-page.html also pings the worker itself, so more than one SW fetch may be present.
+  await expect(row.first()).toBeVisible();
+  await expect(row.filter({ hasNot: ui.locator(".badge", { hasText: "SW" }) })).toHaveCount(0);
+});
+
+test("binary response shows in hex view", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate(() => fetch("/binary").then((r) => r.arrayBuffer()));
+  await historyRow(ui, "/binary").click();
+  const response = ui.getByTestId("detail-response");
+  await response.getByTestId("view-hex").click();
+  await expect(response).toContainText("00 01 02");
+});
+
+test("POST request body is visible in the raw request view", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  const body = JSON.stringify({ hello: "wörld", n: 42 });
+  await target.evaluate(
+    (b) =>
+      fetch("/echo", { method: "POST", headers: { "content-type": "application/json" }, body: b }),
+    body,
+  );
+  const row = historyRow(ui, "/echo");
+  await expect(row).toHaveCount(1);
+  await row.click();
+  const request = ui.getByTestId("detail-request");
+  await request.getByTestId("view-raw").click();
+  await expect(request).toContainText('"hello":"wörld"');
+  expect(server.received.filter((r) => r.method === "POST" && r.path === "/echo")).toHaveLength(1);
+  expect(server.received.find((r) => r.path === "/echo")?.body.toString("utf8")).toBe(body);
+});
+
+test("redirect produces a 302 row and a 200 row", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.goto(`${server.url}/redirect`);
+  await expect(historyRow(ui, "/redirect")).toHaveCount(1);
+  await expect(historyRow(ui, "/redirect").locator(".c-status")).toHaveText("302");
+  // The second hop is /json; the attach-time page load above is not captured, so exactly one.
+  await expect(historyRow(ui, "/json")).toHaveCount(1);
+  await expect(historyRow(ui, "/json").locator(".c-status")).toHaveText("200");
+});
+
+test("closing the attached tab reports detached (tab closed)", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.close();
+  await expect(ui.getByTestId("session-status")).toHaveText("detached (tab closed)");
+});
+
+test("Detach button reports reason user, not tab closed", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await ui.getByTestId("detach-button").click();
+  // Finding: chrome.debugger.onDetach does not override the user-initiated reason.
+  await expect(ui.getByTestId("session-status")).toHaveText("detached (detached by user)");
+  await expect(ui.getByTestId("attach-button")).toBeVisible();
+});
+
+test("UI reconnects after the extension service worker stops", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.reload();
+  await expect(historyRow(ui, "/json")).toHaveCount(1);
+
+  // Record every bg-status text so the disconnect is observed, not assumed.
+  await ui.evaluate(() => {
+    const el = document.querySelector('[data-testid="bg-status"]') as HTMLElement;
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    new MutationObserver(() => seen.push(el.textContent ?? "")).observe(el, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+  // The worker "close" event does not fire for this stop, so do not wait on it.
+  const cdp = await context.newCDPSession(target);
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.stopAllWorkers");
+
+  // The UI port reconnects and wakes the worker again.
+  await expect
+    .poll(() => ui.evaluate(() => (window as unknown as { seen: string[] }).seen))
+    .toContain("disconnected");
+  await expect(ui.getByTestId("bg-status")).toHaveText(/^connected/);
+  // Actual behavior: the session is restored from chrome.storage.session and the debugger stays
+  // attached across the worker restart, but history is in worker memory (persistence is P7), so
+  // the earlier rows are gone and only traffic after the restart is captured.
+  await expect(ui.getByTestId("session-status")).toContainText("attached:");
+  await expect(ui.getByTestId("history-row")).toHaveCount(0);
+  await target.evaluate(() => fetch("/json?after=restart").then((r) => r.text()));
+  await expect(historyRow(ui, "/json?after=restart")).toHaveCount(1);
+  await expect(ui.getByTestId("history-row")).toHaveCount(1);
+});
