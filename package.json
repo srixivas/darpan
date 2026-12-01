@@ -29,6 +29,7 @@
     "@preact/preset-vite": "^2.10.6",
     "@types/chrome": "^0.3.9",
     "@types/node": "^22",
+    "devtools-protocol": "^0.0.1756183",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "prettier": "^3.10.1",

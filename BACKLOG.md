@@ -28,6 +28,11 @@ picked up; delete it when done.
 - Playwright traces for the custom persistent context; worker-scoped test server fixture once
   the suite grows.
 - CI builds twice (`check` then `test:e2e`); run `playwright test` directly in CI.
+- `restore()` doesn't relist children attached before restore. P3 needs child sessionIds for
+  `Fetch.enable`, so spike whether `setAutoAttach` re-emits them. _(target: P3)_
+- Per-call CDP timeout override, for large `getResponseBody` calls.
+- History memory budget: `maxBodyBytes` checks the encoded size, so add a total ring byte budget. _(target: P7)_
+- Prune descendant child targets when a parent child detaches.
 
 ## Release
 
