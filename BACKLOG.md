@@ -89,4 +89,4 @@ picked up; delete it when done.
   assets, review of the `debugger` permission; automated upload via OAuth secrets in Actions.
 
 - Choose a license and add `LICENSE` (package.json is `UNLICENSED` for now).
-- Write `README.md` and `DECISIONS.md`.
+- Write `DECISIONS.md` (README done).
