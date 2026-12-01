@@ -21,9 +21,7 @@ export function CurrentTab() {
           </>
         ) : (
           <span class="at-host">
-            {rel.kind === "elsewhere"
-              ? `Attached to ${rel.title}`
-              : "No debuggable tab is active"}
+            {rel.kind === "elsewhere" ? `Attached to ${rel.title}` : "No debuggable tab is active"}
           </span>
         )}
       </div>
