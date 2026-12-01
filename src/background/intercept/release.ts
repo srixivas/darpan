@@ -6,6 +6,13 @@ export type Outcome = { ok: boolean; warnings: string[]; error?: string };
 
 const HELD = "(request may still be held)";
 
+export const notPaused = (id: string): ForwardResult => ({
+  id,
+  ok: false,
+  warnings: [],
+  error: "not paused",
+});
+
 /**
  * Releases a pause unmodified. At the response stage Fetch.continueResponse is the documented
  * call; continueRequest also releases a response pause (P1 Probe 5), so it is the fallback for a

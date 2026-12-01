@@ -17,21 +17,28 @@ export function mergeMarks(a: InterceptMark, b: InterceptMark): MergedMark {
   };
 }
 
+export interface EarlyMarks {
+  add(requestId: string, mark: InterceptMark): void;
+  /** Removes and returns the merged marks of a requestId. */
+  take(requestId: string): MergedMark | undefined;
+  clear(): void;
+}
+
 /** Marks waiting for the entry of their requestId to appear. */
-export function createEarlyMarks() {
+export function createEarlyMarks(): EarlyMarks {
   const marks = new Map<string, MergedMark>();
   return {
-    add(requestId: string, mark: InterceptMark): void {
+    add(requestId, mark) {
       const merged = mergeMarks(marks.get(requestId) ?? {}, mark);
       marks.delete(requestId);
       while (marks.size >= MAX_EARLY_MARKS) marks.delete(marks.keys().next().value as string);
       marks.set(requestId, merged);
     },
-    take(requestId: string): MergedMark | undefined {
+    take(requestId) {
       const m = marks.get(requestId);
       marks.delete(requestId);
       return m;
     },
-    clear: (): void => marks.clear(),
+    clear: () => marks.clear(),
   };
 }

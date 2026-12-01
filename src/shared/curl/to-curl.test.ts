@@ -56,14 +56,31 @@ describe("toCurl", () => {
   it("pipes NUL-containing bodies through printf, never $'…'", () => {
     const body = { base64: bytesToBase64(new Uint8Array([0, 1, 0xff, 0x41])) };
     const out = toCurl({ ...base, method: "POST", body });
-    expect(out).toMatch(/^printf '%b' '\\x00\\x01\\xffA' \| curl /);
+    expect(out).toMatch(/^printf '%b' '\\0000\\0001\\0377A' \| curl /);
     expect(out).toContain("--data-binary @-");
     expect(out).not.toMatch(/\$'[^']*\\x00/);
   });
 
   it("treats text containing NUL as binary", () => {
     const out = toCurl({ ...base, method: "POST", body: text("a\0b") });
-    expect(out).toContain("printf '%b' 'a\\x00b'");
+    expect(out).toContain("printf '%b' 'a\\0000b'");
+  });
+
+  it("printf form escapes quote, backslash and keeps following digits literal", () => {
+    const body = { base64: bytesToBase64(new Uint8Array([0, 0x31, 0x27, 0x5c])) };
+    const out = toCurl({ ...base, method: "POST", body });
+    expect(out).toMatch(/^printf '%b' '\\00001\\0047\\0134' \| curl /);
+  });
+
+  it("ANSI-C quotes C1 controls as their UTF-8 bytes", () => {
+    const out = toCurl({ ...base, headers: [{ name: "X-A", value: "a\u009bb" }] });
+    expect(out).toContain("-H $'X-A: a\\xc2\\x9bb'");
+  });
+
+  it("replaces NUL in the method with %00", () => {
+    const out = toCurl({ ...base, method: "GE\0T" });
+    expect(out).toContain("-X 'GE%00T'");
+    expect(out).not.toContain("\0");
   });
 
   it("always quotes the method and flags unusual ones", () => {

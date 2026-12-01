@@ -1,11 +1,13 @@
-import { base64ToBytes, utf8Decode } from "../http/bytes";
+import { base64ToBytes, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Header, HttpRequest } from "../http/types";
 
 // RFC 9110 token. Anything else in a method or header name is not safe to show as a plain word.
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-// C0 controls except tab/LF, plus DEL (ESC is C0). A terminal can act on these when pasted.
+// C0 controls except tab/LF, DEL and C1 controls (ESC, CSI...). A terminal can act on these when pasted.
 // eslint-disable-next-line no-control-regex
-const UNSAFE = /[\x00-\x08\x0b-\x1f\x7f]/;
+const UNSAFE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+
+const hex = (b: number): string => `\\x${b.toString(16).padStart(2, "0")}`;
 
 /** ANSI-C quoting for text: controls become \xHH so nothing raw reaches the terminal. */
 function ansiText(s: string): string {
@@ -16,7 +18,8 @@ function ansiText(s: string): string {
     else if (ch === "\\") out += "\\\\";
     else if (ch === "\n") out += "\\n";
     else if (ch === "\t") out += "\\t";
-    else if (c < 0x20 || c === 0x7f) out += `\\x${c.toString(16).padStart(2, "0")}`;
+    // C1 code points go out as their UTF-8 bytes: \u escapes are missing from older bash.
+    else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += [...utf8Encode(ch)].map(hex).join("");
     else out += ch;
   }
   return `$'${out}'`;
@@ -26,12 +29,23 @@ function shellQuote(s: string): string {
   return UNSAFE.test(s) ? ansiText(s) : `'${s.replaceAll("'", "'\\''")}'`;
 }
 
-/** Every non-printable byte as \xHH; shared by `$'…'` and `printf %b` forms. */
+const printable = (b: number): boolean => b >= 0x20 && b < 0x7f && b !== 0x27 && b !== 0x5c;
+
+/** Every non-printable byte, quote and backslash as \xHH, for `$'…'`. */
 function hexEscape(bytes: Uint8Array): string {
   let out = "";
+  for (const b of bytes) out += printable(b) ? String.fromCharCode(b) : hex(b);
+  return out;
+}
+
+/**
+ * The same as POSIX `printf %b` octal (\0ddd, always three digits so a following digit stays
+ * literal): unlike \xHH it works in dash/sh as well as bash and zsh.
+ */
+function octalEscape(bytes: Uint8Array): string {
+  let out = "";
   for (const b of bytes) {
-    const printable = b >= 0x20 && b < 0x7f && b !== 0x27 && b !== 0x5c;
-    out += printable ? String.fromCharCode(b) : `\\x${b.toString(16).padStart(2, "0")}`;
+    out += printable(b) ? String.fromCharCode(b) : `\\0${b.toString(8).padStart(3, "0")}`;
   }
   return out;
 }
@@ -71,7 +85,7 @@ export function toCurl(req: HttpRequest, opts: { includeCookies?: boolean } = {}
   const implied = body ? method === "POST" : method === "GET";
 
   const parts = [`curl --url ${shellQuote(req.url.replaceAll("\0", "%00"))}`];
-  if (!implied) parts.push(`-X ${shellQuote(req.method)}`);
+  if (!implied) parts.push(`-X ${shellQuote(req.method.replaceAll("\0", "%00"))}`);
   for (const h of headers) parts.push(`-H ${shellQuote(`${h.name}: ${h.value}`)}`);
   if (headers.some((h) => h.name.toLowerCase() === "accept-encoding")) parts.push("--compressed");
   if (body?.kind === "text") parts.push(`--data-raw ${shellQuote(body.value)}`);
@@ -79,9 +93,9 @@ export function toCurl(req: HttpRequest, opts: { includeCookies?: boolean } = {}
   else if (body) parts.push(`--data-binary $'${hexEscape(body.bytes)}'`);
 
   let command = parts.join(" \\\n  ");
-  // printf %b expands \x00 correctly where $'…' would be cut short.
+  // printf %b expands \0000 correctly where $'…' would be cut short.
   if (body?.kind === "binary" && nulBinary) {
-    command = `printf '%b' '${hexEscape(body.bytes)}' | ${command}`;
+    command = `printf '%b' '${octalEscape(body.bytes)}' | ${command}`;
   }
   return [...notes, command].join("\n");
 }

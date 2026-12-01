@@ -2,6 +2,7 @@ import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { buildContinue } from "./edit";
 import { pausedId } from "./paused";
+import type { ResponseFlags } from "./pause-handler";
 import type { Outcome } from "./release";
 import { buildResponseRelease, type ResponseSend } from "./response-edit";
 import type { PausedItem } from "./types";
@@ -24,28 +25,35 @@ function sendResponse(cdp: Pick<Cdp, "send">, target: CdpTarget, call: ResponseS
   }
 }
 
+export interface Forwarders {
+  request(item: PausedItem, raw?: string, targetResponse?: boolean): Promise<Outcome>;
+  response(item: PausedItem, raw?: string): Promise<Outcome>;
+}
+
 /** Forwarding per stage: builds the CDP call from an optional edit and hands it to `release`. */
 export function createForwarders(ctx: {
   cdp: Pick<Cdp, "send">;
   collector: Pick<Collector, "markIntercept">;
-  flag(key: string): void;
-  unflag(key: string): void;
-  isFlagged(key: string): boolean;
+  flags: ResponseFlags;
   /** Response interception is on: a held request must ask for its response explicitly (P3b Q2). */
   responsesOn(): boolean;
   release: Release;
-}) {
-  const { cdp, collector, release } = ctx;
+}): Forwarders {
+  const { cdp, collector, flags, release } = ctx;
 
-  async function request(item: PausedItem, raw?: string, targetResponse?: boolean) {
+  async function request(
+    item: PausedItem,
+    raw?: string,
+    targetResponse?: boolean,
+  ): Promise<Outcome> {
     const built = raw === undefined ? null : buildContinue(item, raw);
     if (built && !built.ok) return { ok: false, warnings: [], error: built.error };
     const params = built?.params ?? { requestId: item.fetchRequestId };
     const key = pausedId(item.target.sessionId, item.fetchRequestId);
     // Whether a response pauses is fixed when the request starts (P3b Q2), so a request held
     // before Responses was turned on needs interceptResponse; it never double-pauses (Q1).
-    const interceptResponse = !!targetResponse || ctx.responsesOn() || ctx.isFlagged(key);
-    if (targetResponse) ctx.flag(key);
+    const interceptResponse = !!targetResponse || ctx.responsesOn() || flags.has(key);
+    if (targetResponse) flags.add(key);
     const plain = Object.keys(params).length === 1 && !interceptResponse;
     const send = plain
       ? null
@@ -55,7 +63,7 @@ export function createForwarders(ctx: {
             ...(interceptResponse && { interceptResponse: true }),
           });
     const out = await release(item, send, built?.warnings ?? []);
-    if (!out.ok) ctx.unflag(key);
+    if (!out.ok) flags.delete(key);
     if (out.ok && built?.edited && item.networkId) {
       collector.markIntercept(item.networkId, { edited: true });
     }

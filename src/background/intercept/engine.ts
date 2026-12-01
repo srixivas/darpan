@@ -6,8 +6,9 @@ import { createForwarders } from "./forward";
 import { createPauseHandler } from "./pause-handler";
 import { createPausedQueue } from "./queue";
 import { releasePersisted } from "./recovery";
-import { eachId, releaseItem, type Outcome } from "./release";
-import { CHILD_FETCH_TYPES, createSerial, fetchPatterns, fetchTargets, sameTab } from "./targets";
+import { eachId, notPaused, releaseItem, type Outcome } from "./release";
+import { createSerial } from "./serial";
+import { CHILD_FETCH_TYPES, fetchPatterns, fetchTargets, sameTab } from "./targets";
 import type * as T from "./types";
 
 export type * from "./types";
@@ -24,8 +25,11 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const persisted: Promise<T.PausedRecord[]> = deps.store.load().catch(() => []);
   const queue = createPausedQueue({ store: deps.store, badge: deps.badge, ready: persisted });
   const { remove, notify } = queue;
-  // Ids whose release is running, so a second forward/drop cannot issue a second CDP call.
-  const inflight = new Set<string>();
+  // Releases running, by id: a second forward/drop of the same id gets "not paused" instead of a
+  // second CDP call, and bulk releases wait for them before Fetch.disable (which can't end a
+  // pause with a stuck body read, P3b Q7).
+  const inflight = new Map<string, Promise<T.ForwardResult>>();
+  const drain = (): Promise<unknown> => Promise.allSettled([...inflight.values()]);
   let recovered = false;
   // Toggles, scope changes and recovery run one at a time, so the wire always matches the state.
   const serial = createSerial();
@@ -45,25 +49,23 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   }
 
   /** Runs a release for a queued id at most once at a time. */
-  async function settle(
+  function settle(
     id: string,
     run: (item: T.PausedItem) => Promise<Outcome>,
   ): Promise<T.ForwardResult> {
-    if (!queue.get(id) || inflight.has(id)) {
-      return { id, ok: false, warnings: [], error: "not paused" };
-    }
-    inflight.add(id);
-    try {
-      // A body read still running decides how the item may be released (P3b Q7); wait for it.
-      await handler.settled(id);
-      const item = queue.get(id);
-      if (!item) return { id, ok: false, warnings: [], error: "not paused" };
-      return { id, ...(await run(item)) };
-    } catch (err) {
-      return { id, ok: false, warnings: [], error: errorMessage(err) };
-    } finally {
-      inflight.delete(id);
-    }
+    if (!queue.get(id) || inflight.has(id)) return Promise.resolve(notPaused(id));
+    const running = (async (): Promise<T.ForwardResult> => {
+      try {
+        // A body read still running decides how the item may be released (P3b Q7); wait for it.
+        await handler.settled(id);
+        const item = queue.get(id);
+        return item ? { id, ...(await run(item)) } : notPaused(id);
+      } catch (err) {
+        return { id, ok: false, warnings: [], error: errorMessage(err) };
+      }
+    })().finally(() => inflight.delete(id));
+    inflight.set(id, running);
+    return running;
   }
 
   /** The item leaves the queue whatever happens: after a failed plain continue nothing is left to try. */
@@ -92,9 +94,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const forwarders = createForwarders({
     cdp,
     collector: deps.collector,
-    flag: handler.flag,
-    unflag: handler.unflag,
-    isFlagged: handler.isFlagged,
+    flags: handler.flags,
     responsesOn: () => responses,
     release,
   });
@@ -112,17 +112,20 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       return release(item, () => cdp.send(item.target, "Fetch.failRequest", params), []);
     });
 
-  /** Continues every queued item (both stages) and forgets pending response flags. */
+  /** Continues every queued item (both stages), forgets response flags, waits for every release. */
   async function releaseAll(): Promise<void> {
     handler.forget();
     await Promise.allSettled(queue.ids().map((id) => forward(id)));
+    await drain();
   }
 
-  const releaseStage = (stage: T.Stage): Promise<unknown> =>
-    eachId(
+  async function releaseStage(stage: T.Stage): Promise<void> {
+    await eachId(
       queue.items().flatMap((i) => (i.stage === stage ? [i.id] : [])),
       (id) => forward(id),
     );
+    await drain();
+  }
 
   async function recoverNow(tabId: number): Promise<void> {
     if (recovered) return;
@@ -131,6 +134,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     const active = patterns().length > 0;
     // The backstop's Fetch.disable releases live pauses too; release them properly first.
     if (active) await releaseAll();
+    else await drain();
     const result = await releasePersisted({ cdp, records, tabId });
     for (const f of result.failed) log("recovery failed: Fetch.continueRequest", f.error);
     if (active) await apply();

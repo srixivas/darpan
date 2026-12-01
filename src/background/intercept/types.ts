@@ -76,8 +76,8 @@ export interface InterceptEngine {
   dropMany(ids: string[]): Promise<ForwardResult[]>;
   /** Continue everything (both stages), then disable request interception. */
   forwardAll(): Promise<void>;
-  /** Continue everything without changing the enabled state. */
-  releaseAll(reason: string): Promise<void>;
+  /** Continue everything without changing the enabled state; waits for releases in flight. */
+  releaseAll(): Promise<void>;
   /**
    * Releases pauses left by a previous service-worker lifetime on the restored tab, then clears
    * them from the store. Runs at most once; setEnabled(true) runs it first if it has not run yet.

@@ -382,7 +382,7 @@ describe("release paths", () => {
     h.setRespond((s) =>
       s.params?.requestId === "a" ? Promise.reject(new Error("gone")) : Promise.resolve({}),
     );
-    await h.engine.releaseAll("ui-disconnect");
+    await h.engine.releaseAll();
     expect(continued(h.sent)).toEqual(["a", "b"]);
     expect(h.engine.queue()).toEqual([]);
     expect(h.engine.getState().requests).toBe(true);
@@ -830,7 +830,7 @@ describe("response interception", () => {
     h.emitTargetDetached("F");
     h.pause({ requestId: "b" });
     await h.engine.forward("root:b", undefined, { interceptResponse: true });
-    await h.engine.releaseAll("ui-disconnect");
+    await h.engine.releaseAll();
     h.clearSent();
     h.pause(responsePause({ requestId: "a" }), { tabId: 1, sessionId: "F" });
     h.pause(responsePause({ requestId: "b" }));
@@ -898,7 +898,7 @@ describe("stuck body reads and streams", () => {
     h.pause(responsePause({ requestId: "b" }));
     await flush();
     h.clearSent();
-    await h.engine.releaseAll("ui-disconnect");
+    await h.engine.releaseAll();
     expect(methods(h.sent)).toEqual(["Fetch.failRequest", "Fetch.failRequest"]);
     h.pause(responsePause({ requestId: "c" }));
     await flush();
@@ -982,7 +982,7 @@ describe("response details", () => {
     h.clearSent();
     await h.engine.forward("root:a");
     await h.engine.forwardMany(["root:b"]);
-    await h.engine.releaseAll("ui-disconnect");
+    await h.engine.releaseAll();
     expect(h.sent.map((s) => s.params)).toEqual([
       { requestId: "a", interceptResponse: true },
       { requestId: "b", interceptResponse: true },
@@ -1006,7 +1006,7 @@ describe("response details", () => {
   });
 });
 
-describe("fix round 2", () => {
+describe("in-flight reads, redirect hops and failed fulfils", () => {
   it("persists terminate while a body read is in flight, and recovery fails it", async () => {
     const h = await withResponses();
     let resolveBody: (v: unknown) => void = () => undefined;
@@ -1084,5 +1084,29 @@ describe("fix round 2", () => {
     if (!item?.response) throw new Error("no response");
     await h.engine.forward(item.id, serializeResponse(item.response).replace("200 OK", "500 X"));
     expect(h.collector.markIntercept).toHaveBeenLastCalledWith("n1", { responseEdited: false });
+  });
+});
+
+describe("bulk releases wait for releases in flight", () => {
+  it("a forward waiting on a body read is failed before Fetch.disable is sent", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    let failRead: (e: unknown) => void = () => undefined;
+    h.setRespond((s) =>
+      s.method === "Fetch.getResponseBody"
+        ? new Promise((_, reject) => (failRead = reject))
+        : Promise.resolve({}),
+    );
+    h.pause(responsePause());
+    const forwarding = h.engine.forward("root:f1:response");
+    const off = Promise.all([h.engine.setEnabled(false), h.engine.setResponses(false)]);
+    await flush();
+    expect(methods(h.sent)).not.toContain("Fetch.disable");
+    failRead(new CdpTimeoutError("Fetch.getResponseBody", 5000));
+    await Promise.all([forwarding, off]);
+    const sent = methods(h.sent);
+    expect(sent).toContain("Fetch.failRequest");
+    expect(sent.indexOf("Fetch.failRequest")).toBeLessThan(sent.indexOf("Fetch.disable"));
+    expect(h.engine.getState()).toMatchObject({ requests: false, responses: false });
   });
 });

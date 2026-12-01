@@ -41,6 +41,18 @@ picked up; delete it when done.
 - Remove the redundant `structuredClone` in `dto-map`.
 - Prune descendant child targets when a parent child detaches.
 - **Never persist incognito traffic** when history persistence lands _(target: P7)_
+- **Regex safety for scope rules**: the nested-quantifier heuristic is bypassable (`((a+))+`,
+  `(a|aa)+`); a slow regex blocks the service worker and every pause — consider a linear-time
+  matcher or a time budget.
+- Intercept: replace `readPending`/`mustTerminate` with one `read?: "pending" | "stuck"`.
+- Intercept: hold the stage toggles in a `stages` record with one `setStage`.
+- Split `intercept/engine.test.ts` into request, response and recovery files.
+- `intercept/paused.ts` is a grab-bag (ids, conversion, records, scope checks); split it by concept.
+- Clear `mustTerminate` when a timed-out body read later resolves.
+- Start a response body read only after the `readPending` save has landed (`queue.saved()`).
+- Stop logging auto-continue errors for pauses Chrome no longer knows ("Invalid InterceptionId").
+- Surface a failed root `Fetch.enable` as intercept state, not a silent no-op.
+- Summarize the key CDP facts (P1 and P3b findings) in `DECISIONS.md`; `.plans/` is private.
 
 ## Release
 

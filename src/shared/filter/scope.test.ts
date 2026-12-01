@@ -28,62 +28,62 @@ describe("DEFAULT_SCOPE", () => {
 describe("matches", () => {
   it("skips noise types and non-http schemes when skipNoise", () => {
     for (const t of NOISE_TYPES)
-      expect(matches(DEFAULT_SCOPE, req("https://e.com/", "GET", t))).toBe(false);
+      expect(matches(DEFAULT_SCOPE, req("https://example.com/", "GET", t))).toBe(false);
     expect(matches(DEFAULT_SCOPE, req("data:text/plain,hi"))).toBe(false);
-    expect(matches(DEFAULT_SCOPE, req("blob:https://e.com/x"))).toBe(false);
+    expect(matches(DEFAULT_SCOPE, req("blob:https://example.com/x"))).toBe(false);
     expect(matches(DEFAULT_SCOPE, req("chrome-extension://abc/x.js"))).toBe(false);
   });
 
   it("keeps noise when skipNoise is off", () => {
     const s = scope({ skipNoise: false });
-    expect(matches(s, req("https://e.com/a.png", "GET", "Image"))).toBe(true);
+    expect(matches(s, req("https://example.com/a.png", "GET", "Image"))).toBe(true);
   });
 
   it("substring rules are case-insensitive", () => {
     const s = scope({ include: [{ pattern: "API", regex: false }] });
-    expect(matches(s, req("https://e.com/api/x"))).toBe(true);
-    expect(matches(s, req("https://e.com/web"))).toBe(false);
+    expect(matches(s, req("https://example.com/api/x"))).toBe(true);
+    expect(matches(s, req("https://example.com/web"))).toBe(false);
   });
 
   it("exclude wins over include", () => {
     const s = scope({
-      include: [{ pattern: "e.com", regex: false }],
-      exclude: [{ pattern: "^https://e\\.com/health", regex: true }],
+      include: [{ pattern: "example.com", regex: false }],
+      exclude: [{ pattern: "^https://example\\.com/health", regex: true }],
     });
-    expect(matches(s, req("https://e.com/health"))).toBe(false);
-    expect(matches(s, req("https://e.com/x"))).toBe(true);
+    expect(matches(s, req("https://example.com/health"))).toBe(false);
+    expect(matches(s, req("https://example.com/x"))).toBe(true);
   });
 
   it("filters by method case-insensitively", () => {
     const s = scope({ methods: ["POST"] });
-    expect(matches(s, req("https://e.com/", "post"))).toBe(true);
-    expect(matches(s, req("https://e.com/", "GET"))).toBe(false);
+    expect(matches(s, req("https://example.com/", "post"))).toBe(true);
+    expect(matches(s, req("https://example.com/", "GET"))).toBe(false);
   });
 
   it("explicit resourceTypes override noise defaults", () => {
     const s = scope({ resourceTypes: ["Image"] });
-    expect(matches(s, req("https://e.com/", "GET", "Image"))).toBe(true);
-    expect(matches(s, req("https://e.com/", "GET", "XHR"))).toBe(false);
+    expect(matches(s, req("https://example.com/", "GET", "Image"))).toBe(true);
+    expect(matches(s, req("https://example.com/", "GET", "XHR"))).toBe(false);
   });
 
   it("an invalid regex never throws and never matches", () => {
     const inc = scope({ include: [{ pattern: "(", regex: true }] });
-    expect(matches(inc, req("https://e.com/"))).toBe(false);
+    expect(matches(inc, req("https://example.com/"))).toBe(false);
     const exc = scope({ exclude: [{ pattern: "(", regex: true }] });
-    expect(matches(exc, req("https://e.com/"))).toBe(true);
+    expect(matches(exc, req("https://example.com/"))).toBe(true);
   });
 
   it("only tests the first 2 KB of the URL", () => {
     const s = scope({ include: [{ pattern: "TAIL$", regex: true }] });
-    expect(matches(s, req(`https://e.com/${"a".repeat(3000)}TAIL`))).toBe(false);
+    expect(matches(s, req(`https://example.com/${"a".repeat(3000)}TAIL`))).toBe(false);
   });
 
   it("compiles once per scope object (cached by identity)", () => {
     const s = scope({ include: [{ pattern: "a", regex: true }] });
-    expect(matches(s, req("https://e.com/a"))).toBe(true);
+    expect(matches(s, req("https://example.com/a"))).toBe(true);
     s.include[0] = { pattern: "zzz", regex: true };
-    expect(matches(s, req("https://e.com/a"))).toBe(true);
-    expect(matches({ ...s }, req("https://e.com/a"))).toBe(false);
+    expect(matches(s, req("https://example.com/a"))).toBe(true);
+    expect(matches({ ...s }, req("https://example.com/a"))).toBe(false);
   });
 });
 
@@ -107,7 +107,7 @@ describe("nested quantifiers", () => {
   });
   it("matches never runs them", () => {
     const s = scope({ include: [{ pattern: "(a+)+$", regex: true }] });
-    expect(matches(s, req(`https://e.com/${"a".repeat(40)}!`))).toBe(false);
+    expect(matches(s, req(`https://example.com/${"a".repeat(40)}!`))).toBe(false);
   });
 });
 

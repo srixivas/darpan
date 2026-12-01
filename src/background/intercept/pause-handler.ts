@@ -29,13 +29,26 @@ function setCookiesOf(extra: { headers: Record<string, string> } | undefined): s
   return entry ? entry[1].split("\n") : [];
 }
 
+/** Per-request "intercept the response" flags, keyed by pausedId(sessionId, fetchRequestId). */
+export type ResponseFlags = Pick<Set<string>, "add" | "delete" | "has">;
+
+export interface PauseHandler {
+  onPaused(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void;
+  /** Waits for a pending body read of this item (bounded by the read timeout). */
+  settled(id: string): Promise<void>;
+  flags: ResponseFlags;
+  /** Forgets flags of a detached session, or all of them. */
+  forget(sessionId?: string): void;
+}
+
 /**
  * Decides, for each Fetch.requestPaused, whether to queue it or release it at once. Every pause
  * that is not queued is continued immediately; one that was never ours must not hang either.
  * Also owns the per-request "intercept the response" flags (keyed by pausedId) and body reads.
  */
-export function createPauseHandler(ctx: PauseContext) {
+export function createPauseHandler(ctx: PauseContext): PauseHandler {
   const { cdp, queue, log } = ctx;
+  const isOurs = (target: CdpTarget): boolean => "tabId" in target && target.tabId === ctx.tabId();
   const flags = new BoundedSet<string>(MAX_FLAGS);
   // Flags spent on a redirect, waiting for the follow-up hop (`redirectedRequestId`, P3b Q9).
   const carried = new BoundedSet<string>(MAX_FLAGS);
@@ -62,9 +75,8 @@ export function createPauseHandler(ctx: PauseContext) {
     if (from === undefined || !carried.delete(pausedId(target.sessionId, from))) return false;
     const key = pausedId(target.sessionId, p.requestId);
     flags.add(key);
-    const ours = "tabId" in target && target.tabId === ctx.tabId();
     const { requests, scope } = ctx.state();
-    if (ours && requests && !outOfScope(p, scope)) return false;
+    if (isOurs(target) && requests && !outOfScope(p, scope)) return false;
     cdp
       .send(target, "Fetch.continueRequest", { requestId: p.requestId, interceptResponse: true })
       .catch((err: unknown) => {
@@ -77,7 +89,7 @@ export function createPauseHandler(ctx: PauseContext) {
 
   /** Whether to queue the pause, and whether a per-request flag asked for it. */
   function wanted(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent) {
-    const ours = "tabId" in target && target.tabId === ctx.tabId();
+    const ours = isOurs(target);
     const { requests, responses, scope } = ctx.state();
     if (!isResponseStage(p))
       return { queue: ours && requests && !outOfScope(p, scope), flagged: false };
@@ -107,12 +119,12 @@ export function createPauseHandler(ctx: PauseContext) {
   }
 
   function onPaused(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void {
-    if (!isResponseStage(p) && carryOver(target, p)) return;
-    const want = wanted(target, p);
-    if (!want.queue) return continueNow(target, p);
     const response = isResponseStage(p);
     const id = (response ? responseId : pausedId)(target.sessionId, p.requestId);
     try {
+      if (!response && carryOver(target, p)) return;
+      const want = wanted(target, p);
+      if (!want.queue) return continueNow(target, p);
       const cookies = response
         ? setCookiesOf(
             ctx.collector.pendingResponseExtra(p.networkId ?? "", p.responseStatusCode ?? 0),
@@ -126,7 +138,7 @@ export function createPauseHandler(ctx: PauseContext) {
       if (skip !== null && item.response) {
         item.response.body = { base64: "", unavailable: skip };
       } else if (item.response?.body) {
-        item.readPending = true; // persisted with the item, before the read can start
+        item.readPending = true; // its save is queued with the item, before the read starts
       }
       queue.add(item);
       if (item.redirect && want.flagged) carried.add(pausedId(target.sessionId, p.requestId));
@@ -140,13 +152,9 @@ export function createPauseHandler(ctx: PauseContext) {
 
   return {
     onPaused,
-    /** Waits for a pending body read of this item (bounded by the read timeout). */
-    settled: (id: string): Promise<void> => reads.get(id) ?? Promise.resolve(),
-    flag: (key: string): void => void flags.add(key),
-    unflag: (key: string): void => void flags.delete(key),
-    isFlagged: (key: string): boolean => flags.has(key),
-    /** Forgets flags of a detached session, or all of them. */
-    forget(sessionId?: string): void {
+    settled: (id) => reads.get(id) ?? Promise.resolve(),
+    flags,
+    forget(sessionId) {
       for (const set of [flags, carried]) {
         if (sessionId === undefined) set.clear();
         else for (const key of set) if (key.startsWith(`${sessionId}:`)) set.delete(key);
