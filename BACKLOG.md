@@ -29,7 +29,17 @@ picked up; delete it when done.
   the suite grows.
 - CI builds twice (`check` then `test:e2e`); run `playwright test` directly in CI.
 
+## Release
+
+- **GitHub Releases workflow** _(target: right after the P3 MVP check, first release `v0.1.0`)_:
+  `npm version` bumps `package.json` and a script syncs `manifest.json`; pushing a `v*` tag runs
+  full CI, builds, zips `dist/` as `darpan-vX.Y.Z.zip` and creates a GitHub Release with generated
+  notes. `contents: write` only on that job; no secrets.
+
 ## Before going public
+
+- **Chrome Web Store** publishing (unlisted first): developer account, privacy policy, listing
+  assets, review of the `debugger` permission; automated upload via OAuth secrets in Actions.
 
 - Choose a license and add `LICENSE` (package.json is `UNLICENSED` for now).
 - Write `README.md` and `DECISIONS.md`.
