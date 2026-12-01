@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Cdp } from "../session/cdp";
 import { responseEvent } from "./fixtures";
-import { loadResponseBody, skipReadReason, STREAMING, toResponseItem } from "./response";
+import {
+  COMPRESSED_UNKNOWN,
+  loadResponseBody,
+  skipReadReason,
+  STREAMING,
+  toResponseItem,
+} from "./response";
 
 const cdpReturning = (r: () => Promise<unknown>) => ({ send: vi.fn(() => r()) }) as unknown as Cdp;
 
@@ -125,5 +131,22 @@ describe("skipReadReason", () => {
       "too large to edit (11 bytes)",
     );
     expect(skipReadReason(withHeaders({ "Content-Type": "application/json" }))).toBeNull();
+  });
+
+  it("never reads a compressed body whose decoded size can't be bounded", () => {
+    // Without Content-Length nothing bounds what getResponseBody decodes into memory.
+    expect(skipReadReason(withHeaders({ "Content-Encoding": "gzip" }))).toBe(COMPRESSED_UNKNOWN);
+    // Compression ratios run far above 20x, so only a small compressed body is safe to decode.
+    const big = { "Content-Encoding": "br", "Content-Length": "51" };
+    expect(skipReadReason(withHeaders(big), 1000)).toBe(COMPRESSED_UNKNOWN);
+  });
+
+  it("reads a small compressed body with a declared length", () => {
+    const small = { "content-encoding": "gzip", "content-length": "50" };
+    expect(skipReadReason(withHeaders(small), 1000)).toBeNull();
+  });
+
+  it("treats an identity encoding as uncompressed", () => {
+    expect(skipReadReason(withHeaders({ "Content-Encoding": "identity" }))).toBeNull();
   });
 });

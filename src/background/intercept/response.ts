@@ -13,6 +13,12 @@ const STREAM_RESOURCES: ReadonlySet<string> = new Set(["EventSource", "Media", "
 
 export const LOADING = "loading";
 export const STREAMING = "streaming response — body not loaded";
+export const COMPRESSED_UNKNOWN = "compressed body not loaded (size unknown)";
+/**
+ * A compressed body is read only when its declared length is at most this share of the cap:
+ * getResponseBody returns it decoded, and nothing bounds the decoded size before it is in memory.
+ */
+const COMPRESSED_SHARE = 20;
 export const SET_COOKIE_NOTE =
   "Cookies from this response were already stored by Chrome before it paused; Set-Cookie isn't shown in the editable headers.";
 export const REDIRECT_NOTE =
@@ -55,14 +61,21 @@ export function toResponseItem(
 
 /**
  * Why the body must not be read at all. A read on a body that never ends can't be cancelled and
- * leaves the request undeliverable by any continue (P3b Q7), so streams are never read.
+ * leaves the request undeliverable by any continue (P3b Q7), so streams are never read; nor is a
+ * compressed body whose decoded size can't be bounded. Headers and status stay editable.
  */
 export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): string | null {
   const headers = item.response?.headers ?? [];
   if (STREAM_RESOURCES.has(item.resourceType)) return STREAMING;
   if (STREAM_TYPES.test(getHeader(headers, "Content-Type") ?? "")) return STREAMING;
-  const length = Number(getHeader(headers, "Content-Length") ?? NaN);
+  const declared = getHeader(headers, "Content-Length");
+  const length = Number(declared ?? NaN);
   if (length > maxBytes) return `too large to edit (${length} bytes)`;
+  const encoding = getHeader(headers, "Content-Encoding")?.trim().toLowerCase() ?? "identity";
+  if (encoding !== "" && encoding !== "identity") {
+    if (declared === undefined || !(length <= maxBytes / COMPRESSED_SHARE))
+      return COMPRESSED_UNKNOWN;
+  }
   return null;
 }
 

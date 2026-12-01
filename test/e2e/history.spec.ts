@@ -58,6 +58,24 @@ test("binary response shows in hex view", async ({ context, server, openUi }) =>
   await expect(response).toContainText("00 01 02");
 });
 
+test("a small compressed response that decodes past the cap is not loaded", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  const length = await target.evaluate(() =>
+    fetch("/gzip-large")
+      .then((r) => r.text())
+      .then((t) => t.length),
+  );
+  expect(length).toBe(11 * 1024 * 1024);
+  await historyRow(ui, "/gzip-large").click();
+  await expect(ui.getByTestId("detail-response")).toContainText(/body unavailable: too large/i);
+});
+
 test("POST request body is visible in the raw request view", async ({
   context,
   server,
