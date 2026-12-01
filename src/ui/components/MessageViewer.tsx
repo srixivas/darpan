@@ -5,7 +5,7 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import type { Language } from "../format/message-view";
-import { darkTheme } from "./cm-theme";
+import { editorTheme, followTheme } from "./cm-theme";
 
 const LANGS: Record<Language, () => Extension> = {
   json: json,
@@ -32,13 +32,17 @@ export function MessageViewer({ text, language, testId }: Props) {
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           EditorView.lineWrapping,
-          darkTheme,
+          editorTheme(),
           lang.current.of(LANGS[language]()),
         ],
       }),
     });
     view.current = v;
-    return () => v.destroy();
+    const unfollow = followTheme(v);
+    return () => {
+      unfollow();
+      v.destroy();
+    };
     // Mount-once on purpose; the effects below push changes into this view.
   }, []);
 

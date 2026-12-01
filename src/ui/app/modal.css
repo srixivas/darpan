@@ -1,0 +1,21 @@
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--backdrop);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(640px, 90vw);
+  padding: 16px;
+  background: var(--panel);
+}
+
+.modal textarea {
+  font-family: var(--mono);
+}

@@ -1,8 +1,24 @@
 import { render } from "preact";
 import { App } from "./app/App";
-import "./app/app.css";
+import "./theme/tokens.css";
+import "./theme/mono.css";
+import "./app/base.css";
+import "./app/history.css";
+import "./app/detail.css";
+import "./app/modal.css";
+import "./app/intercept.css";
+import "./app/shell.css";
+import "./app/narrow.css";
+import "./app/popup.css";
+import "./app/settings.css";
 import { detectSurface } from "./state/surface";
+import { initTheme } from "./theme/theme-state";
 
 const root = document.getElementById("app");
 if (!root) throw new Error("missing #app root element");
-render(<App surface={detectSurface(location.pathname, location.search)} />, root);
+const surface = detectSurface(location.pathname, location.search);
+// Apply the stored theme before the first render so the page never flashes the wrong colours.
+// A storage failure must not leave a blank page: fall back to the default theme.
+void initTheme()
+  .catch(() => undefined)
+  .then(() => render(<App surface={surface} />, root));

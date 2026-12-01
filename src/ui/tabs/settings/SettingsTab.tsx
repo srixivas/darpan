@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import { ICON_ACTIONS, type IconAction } from "../../../shared/dto";
 import { online, setIconAction, uiSettings } from "../../state/bg-client";
 import { ShortcutList } from "../intercept/ShortcutSheet";
+import { ThemePicker } from "./ThemePicker";
 import { ICON_ACTION_LABELS as LABELS, iconActionNote } from "./icon-action-note";
 
 /** What the user last picked here; the effective mode comes back from the background. */
@@ -46,9 +47,7 @@ export function SettingsTab() {
       </section>
       <section>
         <h2>Theme</h2>
-        <select disabled aria-label="Theme" data-testid="setting-theme">
-          <option>Default (more themes coming)</option>
-        </select>
+        <ThemePicker />
       </section>
       <section>
         <h2>About</h2>

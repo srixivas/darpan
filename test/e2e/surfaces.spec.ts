@@ -206,7 +206,7 @@ test("settings: icon click behaviour is applied to the toolbar", async ({ contex
   await ui.getByTestId("tab-settings").click();
   await expect(ui.getByTestId("settings")).toBeVisible();
   await expect(ui.getByTestId("about-version")).toContainText("Darpan v");
-  await expect(ui.getByTestId("setting-theme")).toBeDisabled();
+  await expect(ui.getByTestId("setting-theme")).toBeVisible();
   await expect(ui.getByTestId("settings").locator("kbd").first()).toBeVisible();
 
   const read = () =>
