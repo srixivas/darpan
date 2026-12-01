@@ -1,7 +1,8 @@
+import { Pill } from "../components/Pill";
 import { history } from "../state/bg-client";
 import { requestEntryFocus } from "../state/focus-entry";
 import { openSurface } from "../state/open-surface";
-import { splitUrl, statusClass } from "../tabs/history/columns";
+import { splitUrl } from "../tabs/history/columns";
 import { lastEntries } from "./recent";
 
 export function PopupRecent() {
@@ -25,11 +26,13 @@ export function PopupRecent() {
             requestEntryFocus(e.id);
           }}
         >
-          <span class="q-method">{e.method}</span>
+          <Pill kind="method" value={e.method} />
           <span class="q-url">{splitUrl(e.url).path}</span>
-          <span class={`c-status ${statusClass(e)}`}>
-            {e.state === "failed" ? "failed" : (e.status ?? "…")}
-          </span>
+          <Pill
+            kind="status"
+            value={e}
+            text={e.state === "failed" ? "failed" : (e.status ?? "…")}
+          />
         </button>
       ))}
     </section>

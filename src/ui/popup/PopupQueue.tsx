@@ -1,3 +1,4 @@
+import { Pill } from "../components/Pill";
 import { drop, forward } from "../state/intercept-actions";
 import { drafts, intercept, selectedId } from "../state/intercept-state";
 import { editedElsewhere } from "../state/intercept-store";
@@ -32,7 +33,7 @@ export function PopupQueue() {
           onClick={() => (selectedId.value = item.id)}
         >
           <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
-          <span class="q-method">{item.method}</span>
+          <Pill kind="method" value={item.method} />
           <span class="q-url" title={item.url}>
             {item.url}
           </span>

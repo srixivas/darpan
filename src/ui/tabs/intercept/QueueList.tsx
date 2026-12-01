@@ -1,3 +1,4 @@
+import { Pill } from "../../components/Pill";
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
@@ -154,8 +155,14 @@ export function QueueList() {
               onClick={(e) => click(e, item)}
             >
               <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
-              <span class="q-method">{item.method}</span>
-              {item.status !== undefined && <span class="q-status">{item.status}</span>}
+              <Pill kind="method" value={item.method} />
+              {item.status !== undefined && (
+                <Pill
+                  kind="status"
+                  value={{ state: "complete", status: item.status }}
+                  text={item.status}
+                />
+              )}
               <span class="q-url" title={item.url}>
                 {item.url}
               </span>

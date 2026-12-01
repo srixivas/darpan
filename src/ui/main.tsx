@@ -8,6 +8,7 @@ import "./app/detail.css";
 import "./app/modal.css";
 import "./app/intercept.css";
 import "./app/shell.css";
+import "./app/pill.css";
 import "./app/narrow.css";
 import "./app/popup.css";
 import "./app/settings.css";

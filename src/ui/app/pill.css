@@ -1,0 +1,99 @@
+/* Coloured chips for method, status and MIME; colours come from the --pill-* theme tokens. */
+.pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 8px;
+  color: var(--pill-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.pill-get {
+  background: var(--pill-get);
+}
+
+.pill-post {
+  background: var(--pill-post);
+}
+
+.pill-put {
+  background: var(--pill-put);
+}
+
+.pill-delete {
+  background: var(--pill-delete);
+}
+
+.pill-options {
+  background: var(--pill-options);
+}
+
+.pill-other {
+  background: var(--pill-other);
+}
+
+.pill-s2xx {
+  background: var(--pill-s2xx);
+}
+
+.pill-s3xx {
+  background: var(--pill-s3xx);
+}
+
+.pill-s4xx {
+  background: var(--pill-s4xx);
+}
+
+.pill-s5xx {
+  background: var(--pill-s5xx);
+}
+
+.pill-idle {
+  background: var(--pill-idle);
+}
+
+.pill-json {
+  background: var(--pill-json);
+}
+
+.pill-html {
+  background: var(--pill-html);
+}
+
+.pill-js {
+  background: var(--pill-js);
+}
+
+.pill-css {
+  background: var(--pill-css);
+}
+
+.pill-image {
+  background: var(--pill-image);
+}
+
+.pill-font {
+  background: var(--pill-font);
+}
+
+.pill-xml {
+  background: var(--pill-xml);
+}
+
+.pill-form {
+  background: var(--pill-form);
+}
+
+.pill-text {
+  background: var(--pill-text);
+}
+
+.pill-bin {
+  background: var(--pill-bin);
+}

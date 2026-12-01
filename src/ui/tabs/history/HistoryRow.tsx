@@ -1,6 +1,7 @@
 import type { HistorySummaryDto } from "../../../shared/dto";
 import { ROW_HEIGHT } from "../../components/VirtualTable";
-import { formatBytes, formatDuration, formatTime, splitUrl, statusClass } from "./columns";
+import { Pill } from "../../components/Pill";
+import { formatBytes, formatDuration, formatTime, splitUrl } from "./columns";
 
 const BADGES: Record<string, string> = {
   iframe: "iframe",
@@ -18,7 +19,6 @@ type Props = {
 
 export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) {
   const { host, path } = splitUrl(e.url);
-  const cls = statusClass(e);
   const badge = BADGES[e.contextType];
   return (
     <div
@@ -35,7 +35,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
         {e.id}
       </span>
       <span role="gridcell" class="c-method" title={e.method}>
-        {e.method}
+        <Pill kind="method" value={e.method} />
       </span>
       <span role="gridcell" class="c-host" title={host}>
         {host}
@@ -77,14 +77,18 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
         )}
         {path}
       </span>
-      <span role="gridcell" class={`c-status ${cls}`} title={e.error}>
-        {e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
+      <span role="gridcell" class="c-status" title={e.error}>
+        <Pill
+          kind="status"
+          value={e}
+          text={e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
+        />
       </span>
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
       <span role="gridcell" class="c-mime" title={e.mimeType}>
-        {e.mimeType ?? ""}
+        <Pill kind="mime" value={e.mimeType} />
       </span>
       <span role="gridcell" class="c-time">
         {formatTime(e.startedAt)}
