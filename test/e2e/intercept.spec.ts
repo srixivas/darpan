@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect, attachTo, historyRow } from "./fixtures";
 import {
   attachAndOpenIntercept,
   drainQueue,
@@ -38,7 +38,7 @@ test("edited request reaches the server with the new header and body", async ({
   await startFetch(target, "a", "/echo?edit=1", { method: "POST", body: "a=1" });
   await selectItem(ui, "edit=1");
   await expect(queueItem(ui, "edit=1")).toHaveAttribute("data-stage", "request");
-  expect(server.received).toHaveLength(0);
+  expect(server.received.filter((r) => r.path === "/echo?edit=1")).toHaveLength(0);
   expect(await isPending(target, "a")).toBe(true);
 
   await rewriteEditor(ui, (lines) => {
@@ -59,8 +59,8 @@ test("edited request reaches the server with the new header and body", async ({
 });
 
 test("selecting an item does not mark it as edited", async ({ context, server, openUi }) => {
-  // Product bug: RawEditor compares CodeMirror's LF text with the CRLF raw message, so merely
-  // opening an item creates a draft and the queue row shows the edited marker.
+  // Regression: the raw message is CRLF while CodeMirror's text is LF; opening an item must not
+  // be mistaken for an edit (no draft, no edited marker).
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
@@ -147,26 +147,14 @@ test("scope exclude lets /json through, keeps earlier pauses and skips images by
   await ui.getByTestId("scope-editor").locator("summary").click();
   await ui.getByTestId("scope-exclude").fill("/json");
 
-  // The scope is sent after a debounce; probe until a /json request is no longer paused.
-  let n = 0;
-  await expect
-    .poll(async () => {
-      n++;
-      await startFetch(target, `probe${n}`, `/json?probe=${n}`);
-      await startFetch(target, `marker${n}`, `/echo?marker=${n}`);
-      await expect(queueItem(ui, `marker=${n}`)).toHaveCount(1);
-      const probeQueued = await queueItem(ui, `probe=${n}`).count();
-      for (const t of [`probe=${n}`, `marker=${n}`]) {
-        if ((await queueItem(ui, t).count()) === 0) continue;
-        await selectItem(ui, t);
-        await ui.getByTestId("forward-button").click();
-        await expect(queueItem(ui, t)).toHaveCount(0);
-      }
-      return probeQueued;
-    })
-    .toBe(0);
-  const last = `probe${n}`;
-  expect(await pageResult(target, last)).toMatchObject({ ok: true, status: 200 });
+  // The form sends after a debounce. A second Darpan page seeds its scope form from the
+  // background, so it showing the exclude proves the new scope is applied.
+  const ui2 = await openUi();
+  await ui2.getByTestId("tab-intercept").click();
+  await expect(ui2.getByTestId("scope-exclude")).toHaveValue("/json");
+  await startFetch(target, "probe", "/json?probe=1");
+  expect(await pageResult(target, "probe")).toMatchObject({ ok: true, status: 200 });
+  await expect(queueItem(ui, "probe=1")).toHaveCount(0);
 
   // The pre-existing pauses survived the scope change and are still forwardable.
   await expect(queueItem(ui, "keep=1")).toHaveCount(1);
@@ -316,6 +304,7 @@ test("copy as curl puts the edited request on the clipboard", async ({
 
   await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
   await expect(ui.getByTestId("curl-fallback")).toHaveCount(0);
+  await ui.bringToFront();
   const text = await ui.evaluate(() => navigator.clipboard.readText());
   expect(text).toContain("curl");
   expect(text).toContain(`${server.url}/echo?curl=1`);
@@ -442,6 +431,296 @@ test("an event stream flows normally with response interception off", async ({
   await expect.poll(() => sseMessages(target)).toEqual(["hello"]);
   await expect(ui.getByTestId("queue-item")).toHaveCount(0);
   await closeEventSource(target);
+});
+
+test("global response interception: dropping a held response fails the page fetch", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-responses-toggle", true);
+
+  await startFetch(target, "d", "/json?respdrop=1");
+  await selectItem(ui, "respdrop=1");
+  await expect(queueItem(ui, "respdrop=1")).toHaveAttribute("data-stage", "response");
+  await ui.getByTestId("drop-button").click();
+
+  expect(await pageResult(target, "d")).toEqual({ ok: false, error: "TypeError" });
+  await expect(ui.getByTestId("queue-item")).toHaveCount(0);
+});
+
+test("a paused 302 response is followed when forwarded", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-responses-toggle", true);
+
+  await startFetch(target, "r", "/redirect");
+  await selectItem(ui, "/redirect");
+  await expect(queueItem(ui, "/redirect")).toHaveAttribute("data-stage", "response");
+  await expect(ui.getByTestId("intercept-detail")).toContainText("Redirect");
+  await ui.getByTestId("forward-button").click();
+
+  // The followed hop is a new response, paused in turn.
+  await selectItem(ui, "/json");
+  await expect(queueItem(ui, "/json")).toHaveAttribute("data-stage", "response");
+  await ui.getByTestId("forward-button").click();
+  const seen = await pageResult(target, "r");
+  expect(seen).toMatchObject({ ok: true, status: 200 });
+  expect(seen.ok && seen.text).toContain('"items"');
+});
+
+test("editing a 302 response to 200 delivers it without following", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-responses-toggle", true);
+  server.reset();
+
+  await startFetch(target, "r", "/redirect");
+  await selectItem(ui, "/redirect");
+  await rewriteEditor(ui, () => [
+    "HTTP/1.1 200 OK",
+    "Content-Type: text/plain",
+    "",
+    "edited-redirect",
+  ]);
+  await ui.getByTestId("forward-button").click();
+
+  expect(await pageResult(target, "r")).toMatchObject({
+    ok: true,
+    status: 200,
+    text: "edited-redirect",
+  });
+  expect(server.received.filter((r) => r.path === "/json")).toHaveLength(0);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(0);
+});
+
+test("Copy as curl from the History detail", async ({ context, server, openUi }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await startFetch(target, "h", "/echo?histcurl=1", {
+    method: "POST",
+    headers: { "x-darpan": "hist" },
+    body: "h=1",
+  });
+  await pageResult(target, "h");
+  await historyRow(ui, "/echo?histcurl=1").click();
+  await ui.getByTestId("copy-curl-button").click();
+
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
+  await ui.bringToFront();
+  const text = await ui.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain("curl");
+  expect(text).toContain(`${server.url}/echo?histcurl=1`);
+  expect(text).toContain("x-darpan: hist");
+  expect(text).toContain("h=1");
+});
+
+test("History marks intercepted and edited requests after an edited forward", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+
+  await startFetch(target, "e", "/echo?marks=edit", { method: "POST", body: "a=1" });
+  await selectItem(ui, "marks=edit");
+  await rewriteEditor(ui, (lines) => [...lines.slice(0, -1), "a=2"]);
+  await ui.getByTestId("forward-button").click();
+  await startFetch(target, "p", "/echo?marks=plain");
+  await selectItem(ui, "marks=plain");
+  await ui.getByTestId("forward-button").click();
+  await pageResult(target, "e");
+  await pageResult(target, "p");
+
+  await ui.getByTestId("tab-history").click();
+  const edited = historyRow(ui, "/echo?marks=edit");
+  await expect(edited.getByTestId("mark-intercepted")).toBeVisible();
+  await expect(edited.getByTestId("mark-edited")).toBeVisible();
+  const plain = historyRow(ui, "/echo?marks=plain");
+  await expect(plain.getByTestId("mark-intercepted")).toBeVisible();
+  await expect(plain.getByTestId("mark-edited")).toHaveCount(0);
+});
+
+test("bulk: forward selected, forward matching and the unsent-edits confirm", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+  server.reset();
+
+  for (const k of ["a", "b", "c"]) await startFetch(target, k, `/echo?bulk=${k}`);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(3);
+
+  // Forward selected: tick a and b, c stays paused.
+  for (const k of ["a", "b"]) {
+    await ui.getByRole("checkbox", { name: new RegExp(`bulk=${k} for bulk action`) }).check();
+  }
+  await ui.getByTestId("forward-selected-button").click();
+  for (const k of ["a", "b"])
+    expect(echoOf(await pageResult(target, k)).path).toBe(`/echo?bulk=${k}`);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(1);
+  expect(await isPending(target, "c")).toBe(true);
+  await drainQueue(ui);
+  await pageResult(target, "c");
+
+  // Forward matching: only items matching the filter are sent.
+  for (const k of ["m1", "m2", "x1"]) await startFetch(target, k, `/echo?sel=${k}`);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(3);
+  await ui.getByTestId("queue-filter").fill("sel=m");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(2);
+  await ui.getByTestId("forward-matching-button").click();
+  for (const k of ["m1", "m2"])
+    expect(echoOf(await pageResult(target, k)).path).toBe(`/echo?sel=${k}`);
+  await ui.getByTestId("queue-filter").fill("");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(1);
+  expect(await isPending(target, "x1")).toBe(true);
+  await drainQueue(ui);
+  await pageResult(target, "x1");
+
+  // Unsent edits: Cancel keeps everything; Forward edited sends the draft, the other as is.
+  for (const k of ["e1", "e2"]) await startFetch(target, k, `/echo?conf=${k}`);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(2);
+  await selectItem(ui, "conf=e1");
+  await rewriteEditor(ui, (lines) => {
+    const out = [...lines];
+    out.splice(1, 0, "X-Darpan: draft");
+    return out;
+  });
+  for (const k of ["e1", "e2"]) {
+    await ui.getByRole("checkbox", { name: new RegExp(`conf=${k} for bulk action`) }).check();
+  }
+  await ui.getByTestId("forward-selected-button").click();
+  await expect(ui.getByTestId("bulk-confirm")).toContainText("1 item(s) have unsent edits");
+  await ui.getByTestId("bulk-cancel").click();
+  await expect(ui.getByTestId("bulk-confirm")).toHaveCount(0);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(2);
+  expect(server.received.filter((r) => r.path.startsWith("/echo?conf="))).toHaveLength(0);
+
+  await ui.getByTestId("forward-selected-button").click();
+  await ui.getByTestId("bulk-forward-edited").click();
+  for (const k of ["e1", "e2"]) await pageResult(target, k);
+  const sent = server.received.filter((r) => r.path.startsWith("/echo?conf="));
+  expect(sent.find((r) => r.path.endsWith("e1"))?.headers["x-darpan"]).toBe("draft");
+  expect(sent.find((r) => r.path.endsWith("e2"))?.headers["x-darpan"]).toBeUndefined();
+});
+
+test("bulk: forward originals discards the draft", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+  server.reset();
+
+  await startFetch(target, "o", "/echo?orig=1");
+  await selectItem(ui, "orig=1");
+  await rewriteEditor(ui, (lines) => {
+    const out = [...lines];
+    out.splice(1, 0, "X-Darpan: draft");
+    return out;
+  });
+  await ui.getByTestId("forward-all-button").click();
+  await ui.getByTestId("bulk-forward-originals").click();
+  await pageResult(target, "o");
+  const got = server.received.filter((r) => r.path === "/echo?orig=1");
+  expect(got).toHaveLength(1);
+  expect(got[0]?.headers["x-darpan"]).toBeUndefined();
+});
+
+test("shortcut F on the focused queue list forwards the request", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+  server.reset();
+
+  await startFetch(target, "f", "/echo?key=f");
+  await queueItem(ui, "key=f").click();
+  await expect(ui.getByRole("listbox", { name: "Paused items" })).toBeFocused();
+  // Keys are ignored for a short window after the selection changes; repeating is harmless
+  // because the item is gone after the first one lands.
+  await expect(async () => {
+    await ui.keyboard.press("f");
+    expect(server.received.filter((r) => r.path === "/echo?key=f")).toHaveLength(1);
+  }).toPass();
+  expect(echoOf(await pageResult(target, "f")).path).toBe("/echo?key=f");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(0);
+});
+
+test("shortcut D on the focused queue list drops the request", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+  server.reset();
+
+  await startFetch(target, "d", "/echo?key=d");
+  await queueItem(ui, "key=d").click();
+  await expect(async () => {
+    await ui.keyboard.press("d");
+    await expect(ui.getByTestId("queue-item")).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  expect(await pageResult(target, "d")).toEqual({ ok: false, error: "TypeError" });
+  expect(server.received.filter((r) => r.path === "/echo?key=d")).toHaveLength(0);
+});
+
+test("single keys do nothing outside the queue list, and ? opens the shortcut sheet", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+
+  await startFetch(target, "k", "/echo?key=none");
+  await selectItem(ui, "key=none");
+  // Typing in the editor must edit, not forward.
+  await ui.getByTestId("raw-editor").locator(".cm-content").click();
+  await ui.keyboard.press("f");
+  await ui.keyboard.press("d");
+  await expect(queueItem(ui, "key=none")).toHaveCount(1);
+  expect(await isPending(target, "k")).toBe(true);
+
+  await queueItem(ui, "key=none").click();
+  await expect(ui.getByTestId("shortcuts-sheet")).toHaveCount(0);
+  await ui.keyboard.press("?");
+  await expect(ui.getByTestId("shortcuts-sheet")).toBeVisible();
+  await ui.keyboard.press("Escape");
+  await expect(ui.getByTestId("shortcuts-sheet")).toHaveCount(0);
+  await ui.getByTestId("shortcuts-button").click();
+  await expect(ui.getByTestId("shortcuts-sheet")).toBeVisible();
+  await ui.getByTestId("shortcuts-close").click();
+  await expect(ui.getByTestId("shortcuts-sheet")).toHaveCount(0);
+
+  await ui.getByTestId("forward-button").click();
+  await pageResult(target, "k");
 });
 
 // Playwright's persistent context cannot be launched incognito with an extension loaded, and the
