@@ -1,19 +1,19 @@
-import { StreamLanguage } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
-import { rawParser } from "../format/raw-lang";
+import { rawLanguage, type BodyKind } from "../format/raw-lang";
 import { editorTheme, followTheme } from "./cm-theme";
 
-type Props = { text: string; testId?: string };
+type Props = { text: string; kind: BodyKind; testId?: string };
 
 /**
  * Read-only CodeMirror view of one whole HTTP message, head and body in a single scroll. The head
  * is highlighted; the body stays plain because it may be any content type. Created once per mount; later props update it via transactions.
  */
-export function MessageViewer({ text, testId }: Props) {
+export function MessageViewer({ text, kind, testId }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const lang = useRef(new Compartment());
 
   useEffect(() => {
     const v = new EditorView({
@@ -26,7 +26,7 @@ export function MessageViewer({ text, testId }: Props) {
           EditorView.editable.of(false),
           EditorView.lineWrapping,
           editorTheme(),
-          StreamLanguage.define(rawParser),
+          lang.current.of(rawLanguage(kind)),
         ],
       }),
     });
@@ -44,6 +44,10 @@ export function MessageViewer({ text, testId }: Props) {
     if (!v || v.state.doc.toString() === text) return;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
   }, [text]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: lang.current.reconfigure(rawLanguage(kind)) });
+  }, [kind]);
 
   return <div class="cm-host" ref={host} data-testid={testId} />;
 }

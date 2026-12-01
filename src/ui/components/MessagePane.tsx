@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import type { MessageView } from "../format/message-view";
+import { bodyKindOf } from "../format/raw-lang";
 import { MessageViewer } from "./MessageViewer";
 
 type Mode = "raw" | "pretty" | "hex";
@@ -32,7 +33,7 @@ export function MessagePane({ title, testId, view }: Props) {
           </span>
         )}
       </div>
-      <MessageViewer text={doc} />
+      <MessageViewer text={doc} kind={mode === "hex" ? "plain" : bodyKindOf(view.language)} />
     </section>
   );
 }

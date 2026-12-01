@@ -10,7 +10,7 @@ import {
 } from "../../shared/http";
 import { prettyPrint } from "./pretty";
 
-export type Language = "json" | "html" | "xml" | "none";
+export type Language = "json" | "html" | "xml" | "form" | "none";
 
 export type BodyMode = "raw" | "pretty" | "hex";
 
@@ -43,6 +43,7 @@ function languageFor(mime: string): Language {
   if (/json/.test(mime)) return "json";
   if (/html/.test(mime)) return "html";
   if (/xml/.test(mime)) return "xml";
+  if (/x-www-form-urlencoded/.test(mime)) return "form";
   return "none";
 }
 

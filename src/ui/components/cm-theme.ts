@@ -3,6 +3,7 @@ import { effect } from "@preact/signals";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { status2xx, status3xx, status4xx, status5xx } from "../format/raw-tags";
 import { getProfile } from "../theme/profiles";
 import { activeTheme } from "../theme/theme-state";
 
@@ -36,6 +37,10 @@ function createEditorTheme(dark: boolean): Extension {
     { tag: [t.keyword, t.angleBracket], color: v("keyword") },
     { tag: [t.comment], color: v("comment") },
     { tag: [t.meta, t.processingInstruction, t.documentMeta], color: v("meta") },
+    { tag: status2xx, color: "var(--s2xx)" },
+    { tag: status3xx, color: "var(--s3xx)" },
+    { tag: status4xx, color: "var(--s4xx)" },
+    { tag: status5xx, color: "var(--s5xx)" },
     { tag: [t.invalid], color: v("invalid") },
   ]);
 
