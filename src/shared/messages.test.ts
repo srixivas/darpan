@@ -27,6 +27,8 @@ describe("isUiToBg", () => {
     { type: "attach" },
     { type: "attach", tabId: "3" },
     { type: "attach", tabId: 1.5 },
+    { type: "attach", tabId: 0 },
+    { type: "attach", tabId: -1 },
     { type: "getEntry" },
     { type: "getEntry", id: null },
   ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));

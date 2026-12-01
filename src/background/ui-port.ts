@@ -51,6 +51,13 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     entries: collector.entries().map((e) => toSummaryDto(toSummary(e))),
   });
 
+  const reportFailure =
+    (port: PortLike) =>
+    (err: unknown): void => {
+      const message = err instanceof Error ? err.message : String(err);
+      post(port, { type: "error", message });
+    };
+
   function flush(): void {
     timer = undefined;
     if (pending.size === 0) return;
@@ -72,13 +79,10 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
         post(port, { type: "pong", version: deps.version() });
         return;
       case "attach":
-        manager.attach(msg.tabId).catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
-          post(port, { type: "error", message });
-        });
+        manager.attach(msg.tabId).catch(reportFailure(port));
         return;
       case "detach":
-        void manager.detach();
+        manager.detach().catch(reportFailure(port));
         return;
       case "getSnapshot":
         post(port, snapshot());
@@ -109,6 +113,12 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     port.onMessage.addListener((msg) => {
       if (isUiToBg(msg)) handle(port, msg);
     });
-    port.onDisconnect.addListener(() => ports.delete(port));
+    port.onDisconnect.addListener(() => {
+      ports.delete(port);
+      if (ports.size > 0) return;
+      clearTimeout(timer);
+      timer = undefined;
+      pending.clear();
+    });
   });
 }

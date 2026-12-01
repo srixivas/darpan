@@ -21,6 +21,7 @@ export type BgToUi =
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
+const isPositiveInt = (v: unknown): v is number => isInt(v) && v > 0;
 
 export function isUiToBg(value: unknown): value is UiToBg {
   if (!isObject(value)) return false;
@@ -31,7 +32,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "clearHistory":
       return true;
     case "attach":
-      return isInt(value["tabId"]);
+      return isPositiveInt(value["tabId"]);
     case "getEntry":
       return isInt(value["id"]);
     default:

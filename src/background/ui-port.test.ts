@@ -110,6 +110,14 @@ describe("requests", () => {
     expect(h.manager.attach).toHaveBeenCalledWith(4);
     expect(h.manager.detach).toHaveBeenCalled();
   });
+  it("reports a detach rejection as an error message", async () => {
+    const h = setup();
+    h.manager.detach.mockRejectedValueOnce(new Error("nope"));
+    const c = h.connect();
+    c.send({ type: "detach" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([{ type: "error", message: "nope" }]);
+  });
   it("reports an attach rejection as an error message", async () => {
     const h = setup();
     h.manager.attach.mockRejectedValueOnce(new Error("nope"));
@@ -190,6 +198,25 @@ describe("fan-out", () => {
 });
 
 describe("history batching", () => {
+  it("drops the pending batch when the last port disconnects", () => {
+    const h = setup();
+    const c = h.connect();
+    h.change([mkEntry(1)]);
+    c.drop();
+    vi.advanceTimersByTime(1000);
+    expect(c.sent).toEqual([]);
+  });
+  it("keeps working for a new port after every port has gone", () => {
+    const h = setup();
+    const old = h.connect();
+    h.change([mkEntry(1)]);
+    old.drop();
+    const fresh = h.connect();
+    h.change([mkEntry(2)]);
+    vi.advanceTimersByTime(250);
+    expect(old.sent).toEqual([]);
+    expect(fresh.sent).toEqual([{ type: "history", upserts: [toSummary(mkEntry(2))] }]);
+  });
   it("sends nothing before the window ends, then one batch", () => {
     const h = setup();
     const c = h.connect();
