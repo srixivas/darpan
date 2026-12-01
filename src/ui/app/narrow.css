@@ -32,7 +32,7 @@
 }
 
 .layout-narrow .hrow {
-  grid-template-columns: 52px minmax(0, 1fr) 48px;
+  --cols: 52px minmax(0, 1fr) 48px;
   padding: 0 8px;
 }
 

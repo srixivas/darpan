@@ -34,7 +34,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       <span role="gridcell" class="c-id">
         {e.id}
       </span>
-      <span role="gridcell" class="c-method">
+      <span role="gridcell" class="c-method" title={e.method}>
         {e.method}
       </span>
       <span role="gridcell" class="c-host" title={host}>
@@ -83,7 +83,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
-      <span role="gridcell" class="c-mime">
+      <span role="gridcell" class="c-mime" title={e.mimeType}>
         {e.mimeType ?? ""}
       </span>
       <span role="gridcell" class="c-time">

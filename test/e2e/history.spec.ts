@@ -212,3 +212,48 @@ test("narrow drawer shows each message as one view with all headers", async ({
   const lines = await editor.locator(".cm-line").allInnerTexts();
   expect(lines.some((l) => /^content-type:/i.test(l))).toBe(true);
 });
+
+for (const width of [1280, 800, 640, 420]) {
+  test(`history columns stay inside the pane at ${width}px`, async ({
+    context,
+    server,
+    openUi,
+  }) => {
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    await ui.setViewportSize({ width, height: 720 });
+    await attachTo(ui, target);
+    const long = "x".repeat(500);
+    await target.evaluate((q) => fetch(`/echo?${q}`).then((r) => r.text()), long);
+    const row = ui
+      .getByTestId("history-row")
+      .filter({ has: ui.locator(".c-path[title*='/echo?']") });
+    await expect(row).toHaveCount(1);
+    const m = await ui.evaluate(() => {
+      const list = document.querySelector(".history-list") as HTMLElement;
+      const scroller = document.querySelector(".vtable-scroll") as HTMLElement;
+      const head = document.querySelector(".hhead") as HTMLElement;
+      const first = document.querySelector('[data-testid="history-row"]') as HTMLElement;
+      const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+      const cols = [...head.children]
+        .filter((c) => getComputedStyle(c).display !== "none")
+        .map((c) => ({
+          cls: c.className.split(" ")[0],
+          head: left(c),
+          row: left(first.querySelector(`.${c.className.split(" ")[0]}`) as Element),
+        }));
+      const path = first.querySelector(".c-path") as HTMLElement;
+      return {
+        list: { sw: list.scrollWidth, cw: list.clientWidth },
+        scroller: { sw: scroller.scrollWidth, cw: scroller.clientWidth },
+        path: { sw: path.scrollWidth, cw: path.clientWidth },
+        cols,
+      };
+    });
+    expect(m.list.sw).toBeLessThanOrEqual(m.list.cw + 1);
+    expect(m.scroller.sw).toBeLessThanOrEqual(m.scroller.cw + 1);
+    expect(m.path.sw).toBeGreaterThan(m.path.cw);
+    expect(m.cols.length).toBeGreaterThanOrEqual(3);
+    for (const c of m.cols) expect(c.row, c.cls).toBe(c.head);
+  });
+}
