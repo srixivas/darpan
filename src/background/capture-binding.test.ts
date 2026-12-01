@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from "vitest";
+import { bindCapture } from "./capture-binding";
+import type { SessionState } from "./session/state";
+
+function setup() {
+  let listener!: (s: SessionState) => void;
+  const stops: Array<ReturnType<typeof vi.fn>> = [];
+  const collector = {
+    start: vi.fn((tabId: number) => {
+      void tabId;
+      const stop = vi.fn();
+      stops.push(stop);
+      return stop;
+    }),
+  };
+  bindCapture({ onState: (l) => ((listener = l), () => undefined) }, collector);
+  return { emit: (s: SessionState) => listener(s), collector, stops };
+}
+
+const attached = (tabId: number): SessionState => ({
+  kind: "attached",
+  tabId,
+  title: "t",
+  url: "https://example.com/",
+  children: [],
+});
+
+describe("bindCapture", () => {
+  it("starts on attaching, not later, so first requests are kept", () => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    expect(h.collector.start).toHaveBeenCalledWith(1);
+  });
+  it("does not restart on attached or child updates for the same tab", () => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    h.emit(attached(1));
+    h.emit(attached(1));
+    expect(h.collector.start).toHaveBeenCalledTimes(1);
+  });
+  it("starts for a new tab when attaching elsewhere", () => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    h.emit({ kind: "attaching", tabId: 2 });
+    expect(h.collector.start).toHaveBeenCalledTimes(2);
+    expect(h.collector.start).toHaveBeenLastCalledWith(2);
+  });
+  it.each<SessionState>([
+    { kind: "detached", reason: "user" },
+    { kind: "error", tabId: 1, message: "x" },
+  ])("stops on %j", (s) => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    h.emit(s);
+    expect(h.stops[0]).toHaveBeenCalledTimes(1);
+    h.emit(s);
+    expect(h.stops[0]).toHaveBeenCalledTimes(1);
+  });
+  it("starts if attached is the first state seen", () => {
+    const h = setup();
+    h.emit(attached(5));
+    expect(h.collector.start).toHaveBeenCalledWith(5);
+  });
+});

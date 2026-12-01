@@ -321,6 +321,18 @@ describe("restore", () => {
     expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 3 });
   });
 
+  it("does not re-attach a tab the user detached while the store was loading", async () => {
+    const h = harness();
+    let release!: (rec: { tabId: number }) => void;
+    vi.mocked(h.store.load).mockImplementation(() => new Promise((r) => (release = r)));
+    const restoring = h.manager.restore();
+    await h.manager.detach();
+    release({ tabId: 3 });
+    await restoring;
+    expect(h.attachApi.attach).not.toHaveBeenCalled();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
+  });
+
   it("goes detached and clears the store on failure", async () => {
     const h = harness();
     vi.mocked(h.store.load).mockResolvedValue({ tabId: 3 });

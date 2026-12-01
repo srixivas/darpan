@@ -22,4 +22,8 @@ describe("isTrustedUiSender", () => {
     const url = `chrome-extension://${ID}/other/index.html`;
     expect(isTrustedUiSender({ id: ID, url }, ID, BASE)).toBe(false);
   });
+  it("rejects a sibling path that shares the UI directory prefix", () => {
+    const url = `chrome-extension://${ID}/src/ui-evil/index.html`;
+    expect(isTrustedUiSender({ id: ID, url }, ID, BASE)).toBe(false);
+  });
 });
