@@ -24,6 +24,8 @@ export type MessageView = {
   marker?: string | undefined;
   /** Computed on demand: only the active mode is ever built. */
   body: (mode: BodyMode) => string;
+  /** The whole message as one document: head, a blank line, then the body for the mode. */
+  doc: (mode: BodyMode) => string;
 };
 
 type Input =
@@ -45,6 +47,13 @@ function languageFor(mime: string): Language {
 }
 
 export function buildMessageView(input: Input): MessageView {
+  const view = buildParts(input);
+  return { ...view, doc: (mode) => `${view.head}\r\n\r\n${view.body(mode)}` };
+}
+
+type Parts = Omit<MessageView, "doc">;
+
+function buildParts(input: Input): Parts {
   const { message } = input;
   const full =
     input.kind === "request" ? serializeRequest(input.message) : serializeResponse(input.message);

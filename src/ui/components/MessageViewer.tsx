@@ -1,26 +1,19 @@
-import { html } from "@codemirror/lang-html";
-import { json } from "@codemirror/lang-json";
-import { xml } from "@codemirror/lang-xml";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { StreamLanguage } from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
-import type { Language } from "../format/message-view";
+import { rawParser } from "../format/raw-lang";
 import { editorTheme, followTheme } from "./cm-theme";
 
-const LANGS: Record<Language, () => Extension> = {
-  json: json,
-  html: html,
-  xml: xml,
-  none: () => [],
-};
+type Props = { text: string; testId?: string };
 
-type Props = { text: string; language: Language; testId?: string };
-
-/** Read-only CodeMirror view. Created once per mount; later props update it via transactions. */
-export function MessageViewer({ text, language, testId }: Props) {
+/**
+ * Read-only CodeMirror view of one whole HTTP message, head and body in a single scroll. The head
+ * is highlighted; the body stays plain because it may be any content type. Created once per mount; later props update it via transactions.
+ */
+export function MessageViewer({ text, testId }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const lang = useRef(new Compartment());
 
   useEffect(() => {
     const v = new EditorView({
@@ -33,7 +26,7 @@ export function MessageViewer({ text, language, testId }: Props) {
           EditorView.editable.of(false),
           EditorView.lineWrapping,
           editorTheme(),
-          lang.current.of(LANGS[language]()),
+          StreamLanguage.define(rawParser),
         ],
       }),
     });
@@ -51,10 +44,6 @@ export function MessageViewer({ text, language, testId }: Props) {
     if (!v || v.state.doc.toString() === text) return;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
   }, [text]);
-
-  useEffect(() => {
-    view.current?.dispatch({ effects: lang.current.reconfigure(LANGS[language]()) });
-  }, [language]);
 
   return <div class="cm-host" ref={host} data-testid={testId} />;
 }
