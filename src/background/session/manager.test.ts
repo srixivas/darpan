@@ -200,7 +200,10 @@ describe("child targets", () => {
   });
 
   it("ignores events from other tabs", async () => {
-    h.emit({ tabId: 9 }, "Target.attachedToTarget", info("iframe"));
+    h.emit({ tabId: 9 }, "Target.attachedToTarget", {
+      ...info("iframe"),
+      waitingForDebugger: false,
+    });
     await flush();
     expect(h.sent).toHaveLength(0);
   });
@@ -267,6 +270,115 @@ describe("restore", () => {
     await h.manager.restore();
     expect(h.manager.getState().kind).toBe("detached");
     expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+});
+
+const deferred = () => {
+  let resolve!: () => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<void>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+};
+
+describe("concurrency", () => {
+  it("attach(2) during attach(1) leaves only tab 2 attached", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.attachApi.attach).mockImplementationOnce(() => gate.promise);
+    const p1 = h.manager.attach(1);
+    const p2 = h.manager.attach(2);
+    gate.resolve();
+    await Promise.all([p1, p2]);
+    expect(h.attachApi.detach).toHaveBeenCalledWith(1);
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 2 });
+    expect(h.store.save).toHaveBeenLastCalledWith({ tabId: 2 });
+    expect(vi.mocked(h.store.save).mock.calls).not.toContainEqual([{ tabId: 1 }]);
+  });
+
+  it("detach() while attaching releases the tab and keeps the store empty", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.attachApi.attach).mockImplementationOnce(() => gate.promise);
+    const p1 = h.manager.attach(1);
+    const p2 = h.manager.detach();
+    gate.resolve();
+    await Promise.all([p1, p2]);
+    expect(h.attachApi.detach).toHaveBeenCalledWith(1);
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
+    expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("enableRoot failing after a user detach does not overwrite detached", async () => {
+    const h = harness();
+    const gate = deferred();
+    h.setRespond(() => gate.promise.then(() => Promise.reject(new Error("late failure"))));
+    const p1 = h.manager.attach(1);
+    await flush();
+    await h.manager.detach();
+    gate.resolve();
+    await p1;
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
+    expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("onDetach during attaching wins over the late attach", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.attachApi.attach).mockImplementationOnce(() => gate.promise);
+    const p1 = h.manager.attach(1);
+    h.emitDetach({ tabId: 1 });
+    gate.resolve();
+    await p1;
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "tab-closed" });
+    expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("attach failure clears the store", async () => {
+    const h = harness();
+    vi.mocked(h.attachApi.attach).mockRejectedValue(new Error("boom"));
+    await h.manager.attach(1);
+    expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("attaching the same tab again is a no-op", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    await h.manager.attach(1);
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
+    expect(h.attachApi.detach).not.toHaveBeenCalled();
+  });
+
+  it("a throwing listener does not block child resume", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.manager.onState(() => {
+      throw new Error("ui bug");
+    });
+    h.sent.length = 0;
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(methods(h.sent)).toContain("Runtime.runIfWaitingForDebugger");
+  });
+
+  it("resumes a waiting child that arrives before restore() resolves", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.store.load).mockImplementation(() => gate.promise.then(() => ({ tabId: 3 })));
+    const p = h.manager.restore();
+    h.emit({ tabId: 3 }, "Target.attachedToTarget", info("service_worker"));
+    await flush();
+    expect(methods(h.sent)).toContain("Runtime.runIfWaitingForDebugger");
+    gate.resolve();
+    await p;
+  });
+
+  it("restore failure releases the debugger it attached", async () => {
+    const h = harness();
+    vi.mocked(h.store.load).mockResolvedValue({ tabId: 3 });
+    h.setRespond(() => Promise.reject(new Error("nope")));
+    await h.manager.restore();
+    expect(h.attachApi.detach).toHaveBeenCalledWith(3);
   });
 });
 
