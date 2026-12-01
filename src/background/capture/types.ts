@@ -27,6 +27,10 @@ export type HistoryEntry = {
     fromCache: boolean;
     redirected: boolean;
     requestBodyIncomplete: boolean;
+    /** Paused by intercept (absent when never paused). */
+    intercepted?: boolean;
+    /** Forwarded with a user edit. */
+    edited?: boolean;
   };
 };
 
@@ -59,4 +63,6 @@ export interface Collector {
   get(id: number): HistoryEntry | undefined;
   onChange(l: (changed: HistoryEntry[]) => void): () => void;
   clear(): void;
+  /** Flags the entry for a Network requestId (== Fetch networkId); applied on arrival if it is not seen yet. */
+  markIntercept(requestId: string, mark: { edited: boolean }): void;
 }

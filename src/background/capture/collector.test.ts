@@ -584,3 +584,35 @@ describe("collector", () => {
     expect(s.collector.entries()[1]?.response?.body?.unavailable).toBe("detached");
   });
 });
+
+describe("markIntercept", () => {
+  it("flags the current entry as intercepted, then edited", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.collector.markIntercept("r1", { edited: false });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: false });
+    s.collector.markIntercept("r1", { edited: true });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: true });
+    expect(s.changes.at(-1)?.[0]?.flags.edited).toBe(true);
+  });
+
+  it("applies a mark that arrives before requestWillBeSent", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r2" }));
+    expect(s.collector.entries()[1]?.flags.intercepted).toBeUndefined();
+  });
+
+  it("an edited mark is never downgraded by a late unedited one", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { edited: true });
+    s.collector.markIntercept("r1", { edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: true });
+  });
+});

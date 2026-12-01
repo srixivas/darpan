@@ -28,6 +28,8 @@ export type { Collector, CollectorDeps } from "./types";
 
 const DEFAULT_CAPACITY = 5000;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
+/** Fetch.requestPaused can precede requestWillBeSent; bounded so unmatched marks can't accumulate. */
+const MAX_EARLY_MARKS = 256;
 
 type Events = ProtocolMapping.Events;
 
@@ -52,6 +54,7 @@ export function createCollector(deps: CollectorDeps): Collector {
   // Entries whose response body fetch is in flight, so stop() can say why the body never came.
   const fetching = new Set<number>();
   const listeners = new Set<(changed: HistoryEntry[]) => void>();
+  const earlyMarks = new Map<string, { edited: boolean }>();
 
   const emit = (changed: HistoryEntry[]): void => {
     if (changed.length === 0) return;
@@ -121,6 +124,11 @@ export function createCollector(deps: CollectorDeps): Collector {
       },
     };
     if (target.sessionId) entry.sessionId = target.sessionId;
+    const early = earlyMarks.get(p.requestId);
+    if (early) {
+      earlyMarks.delete(p.requestId);
+      entry.flags = { ...entry.flags, intercepted: true, edited: early.edited };
+    }
     slot.id = id;
     slot.target = target;
     slot.startTs = p.timestamp;
@@ -241,7 +249,27 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (next) emit([next]);
   }
 
+  function markIntercept(requestId: string, mark: { edited: boolean }): void {
+    const id = slots.get(requestId)?.id;
+    const current = id === undefined ? undefined : ring.get(id);
+    if (current?.state === "pending") {
+      const next = ring.update(current.id, (e) => ({
+        ...e,
+        flags: { ...e.flags, intercepted: true, edited: !!e.flags.edited || mark.edited },
+      }));
+      if (next) emit([next]);
+      return;
+    }
+    const edited = !!earlyMarks.get(requestId)?.edited || mark.edited;
+    earlyMarks.delete(requestId);
+    while (earlyMarks.size >= MAX_EARLY_MARKS) {
+      earlyMarks.delete(earlyMarks.keys().next().value as string);
+    }
+    earlyMarks.set(requestId, { edited });
+  }
+
   return {
+    markIntercept,
     start(tabId: number): () => void {
       stopCurrent?.();
       const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tabId;
@@ -264,6 +292,7 @@ export function createCollector(deps: CollectorDeps): Collector {
         for (const off of offs) off();
         gen++;
         slots = new Map();
+        earlyMarks.clear();
         emit(abandonOpen(ring, fetching));
         fetching.clear();
         if (stopCurrent === stop) stopCurrent = undefined;
@@ -282,6 +311,7 @@ export function createCollector(deps: CollectorDeps): Collector {
       fetching.clear();
       ring.clear();
       slots = new Map();
+      earlyMarks.clear();
     },
   };
 }

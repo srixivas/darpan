@@ -6,7 +6,9 @@ import type { AttachApi, SessionState, SessionStore, TabInfo } from "./state";
 type Sent = { target: CdpTarget; method: string; params?: object };
 type Handler = (target: CdpTarget, method: string, params?: unknown) => void;
 
-function harness(opts: { timeoutMs?: number } = {}) {
+type Extras = Parameters<typeof createSessionManager>[0]["childSetupExtras"];
+
+function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
   const sent: Sent[] = [];
   const handlers = new Set<Handler>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
@@ -38,6 +40,7 @@ function harness(opts: { timeoutMs?: number } = {}) {
     attachApi,
     store,
     tabs,
+    ...(opts.extras && { childSetupExtras: opts.extras }),
   });
   return {
     sent,
@@ -481,6 +484,79 @@ describe("concurrency", () => {
     h.setRespond(() => Promise.reject(new Error("nope")));
     await h.manager.restore();
     expect(h.attachApi.detach).toHaveBeenCalledWith(3);
+  });
+});
+
+describe("child setup extras", () => {
+  const fetchEnable: Extras = (child) =>
+    child.type === "iframe" ? [{ method: "Fetch.enable", params: { patterns: [] } }] : [];
+
+  it("sends extras concurrently with the child setup, resume first", async () => {
+    const extras = vi.fn(fetchEnable);
+    const h = harness({ extras });
+    await h.manager.attach(1);
+    h.sent.length = 0;
+    const pending: Array<() => void> = [];
+    h.setRespond(() => new Promise((r) => pending.push(() => r({}))));
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(extras).toHaveBeenCalledWith({ sessionId: "S1", type: "iframe" });
+    expect(methods(h.sent)[0]).toBe("Runtime.runIfWaitingForDebugger");
+    expect(h.sent).toContainEqual({
+      target: { tabId: 1, sessionId: "S1" },
+      method: "Fetch.enable",
+      params: { patterns: [] },
+    });
+    expect(pending).toHaveLength(4);
+    pending.forEach((r) => r());
+  });
+
+  it("a failing or throwing extra never blocks the resume", async () => {
+    const h = harness({
+      extras: () => {
+        throw new Error("boom");
+      },
+    });
+    await h.manager.attach(1);
+    h.sent.length = 0;
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(methods(h.sent)).toContain("Runtime.runIfWaitingForDebugger");
+
+    const h2 = harness({ extras: fetchEnable });
+    await h2.manager.attach(1);
+    h2.setRespond((s) =>
+      s.method === "Fetch.enable" ? Promise.reject(new Error("nope")) : Promise.resolve({}),
+    );
+    h2.emit({ tabId: 1 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(h2.manager.getState().kind).toBe("attached");
+  });
+
+  it("asks for extras for unknown child types too", async () => {
+    const extras = vi.fn(() => []);
+    const h = harness({ extras });
+    await h.manager.attach(1);
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", info("shared_worker"));
+    await flush();
+    expect(extras).toHaveBeenCalledWith({ sessionId: "S1", type: "shared_worker" });
+  });
+});
+
+describe("sessions", () => {
+  it("lists the root and recorded children of the attached tab", async () => {
+    const h = harness();
+    expect(h.manager.sessions()).toEqual([]);
+    await h.manager.attach(1);
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", info("iframe"));
+    h.emit({ tabId: 1 }, "Target.attachedToTarget", { ...info("worker"), sessionId: "S2" });
+    expect(h.manager.sessions()).toEqual([
+      { target: { tabId: 1 }, type: "page" },
+      { target: { tabId: 1, sessionId: "S1" }, type: "iframe" },
+      { target: { tabId: 1, sessionId: "S2" }, type: "worker" },
+    ]);
+    await h.manager.detach();
+    expect(h.manager.sessions()).toEqual([]);
   });
 });
 

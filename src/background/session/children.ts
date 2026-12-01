@@ -1,4 +1,9 @@
-import type { Cdp } from "./cdp";
+import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
+import type { Cdp, CdpTarget } from "./cdp";
+
+/** An additional command a feature (e.g. intercept) needs on every new child session. */
+export type ChildExtra = { method: keyof ProtocolMapping.Commands; params: object };
+export type ChildSetupExtras = (child: { sessionId: string; type: string }) => ChildExtra[];
 
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } as const;
 const FULL_SETUP_TYPES = new Set(["iframe", "worker", "service_worker"]);
@@ -12,23 +17,44 @@ export async function enableRoot(cdp: Cdp, tabId: number): Promise<void> {
 /**
  * Child targets are paused waiting for the debugger. All commands are sent at once, because a
  * waiting service worker never answers Network.enable until it has been resumed. A failed child
- * must not affect the root session, so failures are swallowed.
+ * must not affect the root session, so failures are swallowed. Extras are sent alongside, after
+ * the resume, and are equally unable to block it.
  */
 export async function setupChild(
   cdp: Cdp,
   tabId: number,
   sessionId: string,
   type: string,
+  extras?: ChildSetupExtras,
 ): Promise<void> {
   const target = { tabId, sessionId };
   const resume = cdp.send(target, "Runtime.runIfWaitingForDebugger");
+  const extraSends = sendExtras(cdp, target, extras, { sessionId, type });
   if (!FULL_SETUP_TYPES.has(type)) {
-    await Promise.allSettled([resume]);
+    await Promise.allSettled([resume, ...extraSends]);
     return;
   }
   await Promise.allSettled([
     cdp.send(target, "Network.enable"),
     cdp.send(target, "Target.setAutoAttach", AUTO_ATTACH),
     resume,
+    ...extraSends,
   ]);
+}
+
+function sendExtras(
+  cdp: Cdp,
+  target: CdpTarget,
+  extras: ChildSetupExtras | undefined,
+  child: { sessionId: string; type: string },
+): Promise<unknown>[] {
+  let list: ChildExtra[];
+  try {
+    list = extras?.(child) ?? [];
+  } catch {
+    return [];
+  }
+  // The method/params pairing is the provider's contract; the wrapper's tuple typing can't express a union.
+  const send = cdp.send as (t: CdpTarget, method: string, params: object) => Promise<unknown>;
+  return list.map((e) => send(target, e.method, e.params));
 }
