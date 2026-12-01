@@ -25,9 +25,17 @@ export function applyUpserts(store: HistoryStore, upserts: HistorySummaryDto[]):
   return { byId, ids };
 }
 
-/** Merge, not replace: upserts that raced ahead of the snapshot reply must survive. */
-export const applySnapshot = (store: HistoryStore, entries: HistorySummaryDto[]): HistoryStore =>
-  applyUpserts(store, entries);
+/**
+ * Default merges: upserts that raced ahead of the snapshot reply must survive. With `replace`
+ * the snapshot is authoritative (used after a clear, where older upserts are stale).
+ */
+export function applySnapshot(
+  store: HistoryStore,
+  entries: HistorySummaryDto[],
+  opts: { replace?: boolean } = {},
+): HistoryStore {
+  return applyUpserts(opts.replace ? emptyStore() : store, entries);
+}
 
 function lowerBound(ids: number[], id: number): number {
   let lo = 0;

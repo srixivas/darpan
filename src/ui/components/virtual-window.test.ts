@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAtBottom, visibleRange } from "./virtual-window";
+import { isAtBottom, nextView, visibleRange } from "./virtual-window";
 
 describe("visibleRange", () => {
   const base = { rowHeight: 24, overscan: 2 };
@@ -36,5 +36,13 @@ describe("isAtBottom", () => {
     expect(isAtBottom(760, 240, 1000)).toBe(true);
     expect(isAtBottom(755, 240, 1000)).toBe(true);
     expect(isAtBottom(500, 240, 1000)).toBe(false);
+  });
+});
+
+describe("nextView", () => {
+  it("returns the same object when unchanged", () => {
+    const prev = { scrollTop: 10, height: 200 };
+    expect(nextView(prev, 10, 200)).toBe(prev);
+    expect(nextView(prev, 11, 200)).toEqual({ scrollTop: 11, height: 200 });
   });
 });

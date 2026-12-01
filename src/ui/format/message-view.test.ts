@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bytesToBase64, utf8Encode, type HttpResponse } from "../../shared/http";
-import { buildMessageView } from "./message-view";
+import { TEXT_LIMIT, buildMessageView } from "./message-view";
 
 const res = (body: HttpResponse["body"] | undefined, type = "application/json"): HttpResponse => ({
   status: 200,
@@ -17,8 +17,8 @@ describe("buildMessageView", () => {
       message: res({ base64: bytesToBase64(utf8Encode('{"a":1}')) }),
     });
     expect(v.head).toBe("HTTP/1.1 200 OK\r\nContent-Type: application/json");
-    expect(v.raw).toBe('{"a":1}');
-    expect(v.pretty).toBe('{\n  "a": 1\n}');
+    expect(v.body("raw")).toBe('{"a":1}');
+    expect(v.body("pretty")).toBe('{\n  "a": 1\n}');
     expect(v.binary).toBe(false);
     expect(v.language).toBe("json");
   });
@@ -28,7 +28,7 @@ describe("buildMessageView", () => {
       message: res({ base64: bytesToBase64(new Uint8Array([0, 1, 2, 255])) }, "image/png"),
     });
     expect(v.binary).toBe(true);
-    expect(v.hex).toContain("00 01 02 ff");
+    expect(v.body("hex")).toContain("00 01 02 ff");
   });
   it("reports truncated and unavailable markers", () => {
     expect(
@@ -39,11 +39,24 @@ describe("buildMessageView", () => {
       message: res({ base64: "", unavailable: "evicted" }),
     });
     expect(u.marker).toMatch(/evicted/);
-    expect(u.raw).toBe("");
+    expect(u.body("raw")).toBe("");
   });
   it("handles a missing body", () => {
     const v = buildMessageView({ kind: "response", message: res(undefined) });
-    expect(v.raw).toBe("");
+    expect(v.body("raw")).toBe("");
+    expect(v.marker).toBeUndefined();
+  });
+  it("caps large text bodies, skips pretty printing and says so", () => {
+    const big = new Uint8Array(TEXT_LIMIT * 2).fill(97);
+    big[0] = 123; // looks like JSON, but must not be parsed
+    const v = buildMessageView({ kind: "response", message: res({ base64: bytesToBase64(big) }) });
+    expect(v.body("raw")).toHaveLength(TEXT_LIMIT);
+    expect(v.body("pretty")).toBe(v.body("raw"));
+    expect(v.marker).toMatch(/first 1 MB of 2\.0 MB/);
+  });
+  it("does not cap bodies at the limit", () => {
+    const ok = new Uint8Array(TEXT_LIMIT).fill(97);
+    const v = buildMessageView({ kind: "response", message: res({ base64: bytesToBase64(ok) }) });
     expect(v.marker).toBeUndefined();
   });
 });

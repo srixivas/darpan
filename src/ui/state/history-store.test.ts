@@ -28,6 +28,11 @@ describe("history store", () => {
     expect(s.ids).toEqual([1, 2, 3, 5]);
     expect(s.byId.get(3)?.status).toBe(404);
   });
+  it("replace makes the snapshot authoritative", () => {
+    const s = applyUpserts(emptyStore(), [e(1), e(2)]);
+    expect(applySnapshot(s, [e(3)], { replace: true }).ids).toEqual([3]);
+    expect(applySnapshot(s, [], { replace: true }).ids).toEqual([]);
+  });
   it("does not mutate the previous store", () => {
     const a = applyUpserts(emptyStore(), [e(1)]);
     applyUpserts(a, [e(2)]);

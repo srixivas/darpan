@@ -17,9 +17,21 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
   if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
   return (
     <div class="detail">
-      {request && <MessagePane title="Request" testId="detail-request" view={request} />}
+      {request && (
+        <MessagePane
+          key={`${entry.id}-request`}
+          title="Request"
+          testId="detail-request"
+          view={request}
+        />
+      )}
       {response ? (
-        <MessagePane title="Response" testId="detail-response" view={response} />
+        <MessagePane
+          key={`${entry.id}-response`}
+          title="Response"
+          testId="detail-response"
+          view={response}
+        />
       ) : (
         <div class="detail-empty" data-testid="detail-response">
           {entry.state === "failed"

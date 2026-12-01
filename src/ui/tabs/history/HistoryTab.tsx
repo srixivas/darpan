@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useMemo } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
-import { clearHistory, history, loadedEntry, send } from "../../state/bg-client";
+import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { DetailPane } from "./DetailPane";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
@@ -32,8 +32,10 @@ export function HistoryTab() {
   useEffect(() => {
     if (id === null) return;
     if (summary) send({ type: "getEntry", id });
-    else selectedId.value = null;
-  }, [id, summary]);
+    // Only a synced store can say an id is gone; after a reconnect it is empty until the snapshot.
+    else if (synced.value) selectedId.value = null;
+  }, [id, summary, synced.value]);
+  const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
   return (
     <div class="history">
@@ -50,7 +52,7 @@ export function HistoryTab() {
         ) : (
           <VirtualTable
             total={ids.length}
-            revealIndex={id === null ? undefined : ids.indexOf(id)}
+            revealIndex={revealIndex}
             onKeyDown={onKeyDown}
             renderRow={(i, top) => {
               const rowId = ids[i] as number;
@@ -58,6 +60,7 @@ export function HistoryTab() {
               return entry ? (
                 <HistoryRow
                   key={rowId}
+                  index={i}
                   entry={entry}
                   top={top}
                   selected={rowId === id}

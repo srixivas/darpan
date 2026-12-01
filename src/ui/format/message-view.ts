@@ -5,7 +5,6 @@ import {
   serializeRequest,
   serializeResponse,
   toHex,
-  utf8Decode,
   type HttpRequest,
   type HttpResponse,
 } from "../../shared/http";
@@ -13,23 +12,28 @@ import { prettyPrint } from "./pretty";
 
 export type Language = "json" | "html" | "xml" | "none";
 
+export type BodyMode = "raw" | "pretty" | "hex";
+
 export type MessageView = {
   /** Start line and headers. */
   head: string;
-  raw: string;
-  pretty: string;
-  hex: string;
   /** Binary bodies default to the hex view. */
   binary: boolean;
   language: Language;
-  /** Visible note when the body is incomplete or missing. */
+  /** Visible note when the body is incomplete, capped or missing. */
   marker?: string | undefined;
+  /** Computed on demand: only the active mode is ever built. */
+  body: (mode: BodyMode) => string;
 };
 
 type Input =
   { kind: "request"; message: HttpRequest } | { kind: "response"; message: HttpResponse };
 
+/** Raw and pretty views show at most this many bytes of text. */
+export const TEXT_LIMIT = 1024 * 1024;
+
 // Hex of a multi-megabyte body would freeze the editor; show the first slice only.
+const SNIFF_BYTES = 8192;
 const HEX_LIMIT = 256 * 1024;
 
 function languageFor(mime: string): Language {
@@ -51,21 +55,42 @@ export function buildMessageView(input: Input): MessageView {
   if (!body || body.unavailable !== undefined) {
     const marker =
       body?.unavailable !== undefined ? `Body unavailable: ${body.unavailable}` : undefined;
-    return { head, raw: "", pretty: "", hex: "", binary: false, language: "none", marker };
+    return { head, binary: false, language: "none", marker, body: () => "" };
   }
 
   const bytes = base64ToBytes(body.base64);
-  const binary = bytes.length > 0 && !isLikelyText(bytes);
-  const text = binary ? "" : (utf8Decode(bytes) ?? "");
-  const hexNote =
-    bytes.length > HEX_LIMIT ? `\n… ${bytes.length - HEX_LIMIT} more bytes not shown` : "";
+  // Sample only the start: scanning megabytes just to classify the body is wasted work.
+  const binary = bytes.length > 0 && !isLikelyText(bytes.subarray(0, SNIFF_BYTES));
+  const capped = bytes.length > TEXT_LIMIT;
+  const notes = [
+    body.truncated ? "Body truncated: only part of it was captured" : "",
+    capped ? `Showing first 1 MB of ${(bytes.length / TEXT_LIMIT).toFixed(1)} MB` : "",
+  ].filter(Boolean);
+
+  const rawText = (): string =>
+    new TextDecoder().decode(capped ? bytes.subarray(0, TEXT_LIMIT) : bytes);
+  const build = (mode: BodyMode): string => {
+    if (mode === "hex") {
+      const more = bytes.length - HEX_LIMIT;
+      return toHex(bytes, 0, HEX_LIMIT) + (more > 0 ? `\n… ${more} more bytes not shown` : "");
+    }
+    if (binary) return `[binary body: ${bytes.length} bytes — switch to hex]`;
+    const text = rawText();
+    // Pretty-printing a capped body would parse a cut-off document, so fall back to raw.
+    return mode === "pretty" && !capped ? prettyPrint(text, mime) : text;
+  };
+  const cache = new Map<BodyMode, string>();
   return {
     head,
-    raw: binary ? `[binary body: ${bytes.length} bytes — switch to hex]` : text,
-    pretty: binary ? "" : prettyPrint(text, mime),
-    hex: toHex(bytes, 0, HEX_LIMIT) + hexNote,
     binary,
     language: languageFor(mime),
-    marker: body.truncated ? "Body truncated: only part of it was captured" : undefined,
+    marker: notes.length > 0 ? notes.join("; ") : undefined,
+    body: (mode) => {
+      const hit = cache.get(mode);
+      if (hit !== undefined) return hit;
+      const text = build(mode);
+      cache.set(mode, text);
+      return text;
+    },
   };
 }

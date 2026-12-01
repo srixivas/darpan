@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { MessageView } from "../format/message-view";
 import { MessageViewer } from "./MessageViewer";
 
@@ -9,10 +9,7 @@ type Props = { title: string; testId: string; view: MessageView };
 
 export function MessagePane({ title, testId, view }: Props) {
   const [mode, setMode] = useState<Mode>(view.binary ? "hex" : "pretty");
-  // A different message may be binary or not; reset the default when it changes.
-  useEffect(() => setMode(view.binary ? "hex" : "pretty"), [view.binary, view.head]);
-
-  const body = mode === "hex" ? view.hex : mode === "pretty" ? view.pretty || view.raw : view.raw;
+  const body = view.body(mode);
   return (
     <section class="pane" data-testid={testId}>
       <div class="pane-bar">

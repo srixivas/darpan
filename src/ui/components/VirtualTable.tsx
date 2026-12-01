@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { isAtBottom, visibleRange } from "./virtual-window";
+import { isAtBottom, nextView, visibleRange, type ViewState } from "./virtual-window";
 
 export const ROW_HEIGHT = 24;
 const OVERSCAN = 8;
@@ -16,29 +16,32 @@ type Props = {
 export function VirtualTable({ total, revealIndex, onKeyDown, renderRow }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const [view, setView] = useState({ scrollTop: 0, height: 400 });
-
-  const measure = () => {
-    const el = ref.current;
-    if (!el) return;
-    stick.current = isAtBottom(el.scrollTop, el.clientHeight, total * ROW_HEIGHT);
-    setView({ scrollTop: el.scrollTop, height: el.clientHeight });
-  };
+  const totalRef = useRef(total);
+  totalRef.current = total;
+  const [view, setView] = useState<ViewState>({ scrollTop: 0, height: 400 });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const measure = () => {
+      stick.current = isAtBottom(el.scrollTop, el.clientHeight, totalRef.current * ROW_HEIGHT);
+      setView((prev) => nextView(prev, el.scrollTop, el.clientHeight));
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
-  });
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, []);
 
   // Sticky tail: follow new rows only while the user was already at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && stick.current) {
       el.scrollTop = total * ROW_HEIGHT;
-      setView({ scrollTop: el.scrollTop, height: el.clientHeight });
+      setView((prev) => nextView(prev, el.scrollTop, el.clientHeight));
     }
   }, [total]);
 
@@ -66,7 +69,9 @@ export function VirtualTable({ total, revealIndex, onKeyDown, renderRow }: Props
       class="vtable-scroll"
       ref={ref}
       tabIndex={0}
-      onScroll={measure}
+      role="grid"
+      aria-label="HTTP history"
+      aria-rowcount={total}
       onKeyDown={onKeyDown}
       data-testid="history-table"
     >

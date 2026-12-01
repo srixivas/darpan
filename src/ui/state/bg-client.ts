@@ -6,6 +6,10 @@ import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
 export const connection = signal("connecting…");
 export const session = signal<SessionStateDto>({ kind: "detached" });
 export const history = signal(emptyStore());
+/** True once the snapshot for the current connection has been applied. */
+export const synced = signal(false);
+/** True while the port is open; commands sent while offline would be dropped. */
+export const online = signal(false);
 export const lastError = signal<string | null>(null);
 /** Latest `entry` reply; the detail pane compares its id with the selection. */
 export const loadedEntry = signal<{ id: number; entry: HistoryEntryDto | null } | null>(null);
@@ -14,6 +18,8 @@ const MAX_BACKOFF_MS = 5000;
 let port: chrome.runtime.Port | null = null;
 let stopped = true;
 let attempt = 0;
+/** After a clear, history upserts are stale until the follow-up snapshot arrives. */
+let awaitingClear = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function send(msg: UiToBg): void {
@@ -40,10 +46,12 @@ function handle(msg: BgToUi): void {
       break;
     case "snapshot":
       session.value = msg.state;
-      history.value = applySnapshot(history.value, msg.entries);
+      history.value = applySnapshot(history.value, msg.entries, { replace: awaitingClear });
+      awaitingClear = false;
+      synced.value = true;
       break;
     case "history":
-      history.value = applyUpserts(history.value, msg.upserts);
+      if (!awaitingClear) history.value = applyUpserts(history.value, msg.upserts);
       break;
     case "entry":
       loadedEntry.value = { id: msg.id, entry: msg.entry };
@@ -54,19 +62,33 @@ function handle(msg: BgToUi): void {
   }
 }
 
+function scheduleReconnect(): void {
+  if (stopped) return;
+  const delay = Math.min(MAX_BACKOFF_MS, 250 * 2 ** attempt++);
+  timer = setTimeout(open, delay);
+}
+
 function open(): void {
-  const p = chrome.runtime.connect({ name: PORT_NAME });
+  let p: chrome.runtime.Port;
+  try {
+    p = chrome.runtime.connect({ name: PORT_NAME });
+  } catch {
+    scheduleReconnect();
+    return;
+  }
   port = p;
+  online.value = true;
+  awaitingClear = false;
   // A fresh connection starts from an empty store; upserts may arrive before the snapshot reply.
   history.value = emptyStore();
+  synced.value = false;
   p.onMessage.addListener(onMessage);
   p.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     if (port === p) port = null;
+    online.value = false;
     connection.value = "disconnected";
-    if (stopped) return;
-    const delay = Math.min(MAX_BACKOFF_MS, 250 * 2 ** attempt++);
-    timer = setTimeout(open, delay);
+    scheduleReconnect();
   });
   send({ type: "ping" });
   send({ type: "getSnapshot" });
@@ -80,11 +102,13 @@ export function startClient(): () => void {
     clearTimeout(timer);
     port?.disconnect();
     port = null;
+    online.value = false;
   };
 }
 
 export function clearHistory(): void {
   history.value = emptyStore();
+  awaitingClear = true;
   send({ type: "clearHistory" });
   send({ type: "getSnapshot" });
 }

@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { send, session } from "../state/bg-client";
+import { online, send, session } from "../state/bg-client";
 import { describeSession } from "./attach-state";
 
 type TabOption = { id: number; label: string };
@@ -35,7 +35,7 @@ export function AttachBar() {
       <select
         data-testid="attach-select"
         value={selected.value ?? ""}
-        disabled={busy}
+        disabled={busy || !online.value}
         onFocus={() => void refreshTabs()}
         onChange={(e) => (selected.value = Number(e.currentTarget.value))}
       >
@@ -46,21 +46,26 @@ export function AttachBar() {
         ))}
       </select>
       {busy ? (
-        <button type="button" data-testid="detach-button" onClick={() => send({ type: "detach" })}>
+        <button
+          type="button"
+          data-testid="detach-button"
+          disabled={!online.value}
+          onClick={() => send({ type: "detach" })}
+        >
           Detach
         </button>
       ) : (
         <button
           type="button"
           data-testid="attach-button"
-          disabled={selected.value === null}
+          disabled={selected.value === null || !online.value}
           onClick={() => selected.value !== null && send({ type: "attach", tabId: selected.value })}
         >
           Attach
         </button>
       )}
       <span class="session-status" data-testid="session-status">
-        {describeSession(s)}
+        {online.value ? describeSession(s) : "disconnected from background, reconnecting…"}
       </span>
     </div>
   );

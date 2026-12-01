@@ -25,3 +25,10 @@ export function isAtBottom(
 ): boolean {
   return scrollTop + viewportHeight >= contentHeight - BOTTOM_TOLERANCE;
 }
+
+export type ViewState = { scrollTop: number; height: number };
+
+/** Returns `prev` when nothing changed so a state setter bails out of re-rendering. */
+export function nextView(prev: ViewState, scrollTop: number, height: number): ViewState {
+  return prev.scrollTop === scrollTop && prev.height === height ? prev : { scrollTop, height };
+}
