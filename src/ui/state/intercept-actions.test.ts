@@ -119,7 +119,25 @@ describe("bulk", () => {
     edit(a);
     actions.forwardMany(["a", "b"], true);
     actions.resolveBulk("edited");
-    expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.forwardAll"]);
+    expect(sent.map((m) => m.type)).toEqual([
+      "intercept.forward",
+      "intercept.forwardMany",
+      "intercept.set",
+    ]);
+  });
+  it("forward all with nothing individual still uses forwardAll", () => {
+    setQueue([item("a"), item("b")]);
+    actions.forwardMany(["a", "b"], true);
+    expect(sent).toEqual([{ type: "intercept.forwardAll" }]);
+  });
+  it("an oversized draft stays paused: no forwardAll and interception stays on", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    drafts.value = new Map([["a", "x".repeat(MAX_RAW_CHARS + 1)]]);
+    actions.forwardMany(["a", "b"], true);
+    actions.resolveBulk("edited");
+    expect(sent).toEqual([{ type: "intercept.forwardMany", ids: ["b"] }]);
+    expect(results.value[0]).toMatchObject({ id: "a", ok: false });
   });
   it("ticked response interception survives bulk paths", () => {
     const a = item("a");
@@ -130,7 +148,11 @@ describe("bulk", () => {
     expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
     sent.length = 0;
     actions.forwardMany(["a", "b"], true);
-    expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.forwardAll"]);
+    expect(sent.map((m) => m.type)).toEqual([
+      "intercept.forward",
+      "intercept.forwardMany",
+      "intercept.set",
+    ]);
   });
 });
 
@@ -148,6 +170,18 @@ describe("disableRequests", () => {
     expect(sent).toEqual([]);
     actions.resolveBulk("edited");
     expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.set"]);
+  });
+});
+
+describe("disable with an oversized draft", () => {
+  it("keeps interception on so the item stays paused", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    drafts.value = new Map([["a", "x".repeat(MAX_RAW_CHARS + 1)]]);
+    actions.disableRequests();
+    actions.resolveBulk("edited");
+    expect(sent.some((m) => m.type === "intercept.set")).toBe(false);
+    expect(sent).toEqual([{ type: "intercept.forwardMany", ids: ["b"] }]);
   });
 });
 

@@ -17,8 +17,11 @@ function beginAction(): void {
   resultLabels.value = new Map(intercept.value.queue.map((i) => [i.id, `${i.method} ${i.url}`]));
 }
 
-/** Sends one item. `withDraft` false forwards the original even when an edit exists. */
-function sendForward(item: PausedItemDto, interceptResponse = false, withDraft = true): void {
+/**
+ * Sends one item. `withDraft` false forwards the original even when an edit exists. Returns
+ * false when the item was refused locally and stays paused.
+ */
+function sendForward(item: PausedItemDto, interceptResponse = false, withDraft = true): boolean {
   const want = (interceptResponse || wantResponse.value.has(item.id)) && item.stage === "request";
   const raw = withDraft && drafts.value.has(item.id) ? draftText(drafts.value, item) : undefined;
   if (raw !== undefined && raw.length > MAX_RAW_CHARS) {
@@ -27,7 +30,7 @@ function sendForward(item: PausedItemDto, interceptResponse = false, withDraft =
       ...results.value,
       { id: item.id, ok: false, warnings: [], error: "Edited message is over 10 MB; not sent" },
     ];
-    return;
+    return false;
   }
   send({
     type: "intercept.forward",
@@ -35,6 +38,7 @@ function sendForward(item: PausedItemDto, interceptResponse = false, withDraft =
     ...(raw !== undefined ? { raw } : {}),
     ...(want ? { interceptResponse: true } : {}),
   });
+  return true;
 }
 
 export function forward(item: PausedItemDto, interceptResponse = false): void {
@@ -71,14 +75,16 @@ function execute(ids: readonly string[], plan: Plan): void {
     (i.stage === "request" && wantResponse.value.has(i.id));
   const individual = live.filter(single);
   beginAction();
-  for (const item of individual) sendForward(item, false, plan.withDrafts);
-  if (plan.all) send({ type: "intercept.forwardAll" });
-  else
-    chunked(
-      "forwardMany",
-      live.filter((i) => !single(i)).map((i) => i.id),
-    );
-  if (plan.disable) send({ type: "intercept.set", requests: false });
+  const refused = individual.filter((i) => !sendForward(i, false, plan.withDrafts)).length;
+  const rest = live.filter((i) => !single(i)).map((i) => i.id);
+  // A refused item must stay paused with its error, so nothing that releases the whole queue or
+  // turns interception off may follow.
+  if (refused > 0) return chunked("forwardMany", rest);
+  // forwardAll would clear a response flag an individual forward has just set, so it is only used
+  // when there is nothing individual to protect.
+  if (plan.all && individual.length === 0) return send({ type: "intercept.forwardAll" });
+  chunked("forwardMany", rest);
+  if (plan.all || plan.disable) send({ type: "intercept.set", requests: false });
 }
 
 /** Forwards a set of items; when some have unsent edits, asks which version to send first. */
