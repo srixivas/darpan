@@ -1,5 +1,6 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
+import { continueAt } from "./release";
 import type { PausedRecord } from "./types";
 
 export type RecoveryResult = {
@@ -29,9 +30,7 @@ export async function releasePersisted(deps: {
   const outcomes = await Promise.allSettled(
     mine.map((r) =>
       Promise.resolve().then(() =>
-        cdp.send(targetOf(tabId, r.sessionId), "Fetch.continueRequest", {
-          requestId: r.fetchRequestId,
-        }),
+        continueAt(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId, r.stage ?? "request"),
       ),
     ),
   );

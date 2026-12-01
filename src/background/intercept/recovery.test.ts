@@ -51,6 +51,16 @@ describe("releasePersisted", () => {
     ]);
   });
 
+  it("continues a persisted response-stage pause with continueResponse", async () => {
+    const s = setup();
+    await run(s.cdp, [{ fetchRequestId: "r", tabId: 1, stage: "response" }]);
+    expect(s.sent[0]).toEqual({
+      target: { tabId: 1 },
+      method: "Fetch.continueResponse",
+      params: { requestId: "r" },
+    });
+  });
+
   it("tolerates ids Chrome no longer knows and reports other errors", async () => {
     const s = setup((m, id) =>
       id === "gone"

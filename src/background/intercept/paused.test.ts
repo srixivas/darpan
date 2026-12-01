@@ -25,6 +25,7 @@ describe("toPausedItem", () => {
     const item = toPausedItem({ tabId: 1, sessionId: "S1" }, event({ postData: "hi" }), 5);
     expect(item).toEqual({
       id: "S1:f1",
+      stage: "request",
       fetchRequestId: "f1",
       networkId: "n1",
       target: { tabId: 1, sessionId: "S1" },
@@ -66,5 +67,11 @@ describe("toPausedItem", () => {
     expect(toRecord(root, 1)).toEqual({ fetchRequestId: "f1", tabId: 1 });
     const child = toPausedItem({ tabId: 1, sessionId: "S1" }, event(), 0);
     expect(toRecord(child, 1)).toEqual({ fetchRequestId: "f1", sessionId: "S1", tabId: 1 });
+    expect(toRecord({ ...child, stage: "response" }, 1)).toEqual({
+      fetchRequestId: "f1",
+      sessionId: "S1",
+      tabId: 1,
+      stage: "response",
+    });
   });
 });

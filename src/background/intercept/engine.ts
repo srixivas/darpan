@@ -2,32 +2,28 @@ import type { Protocol } from "devtools-protocol";
 import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { buildContinue } from "./edit";
-import { autoContinues, pausedId, toPausedItem } from "./paused";
+import { createForwarders } from "./forward";
+import { createPauseHandler } from "./pause-handler";
 import { createPausedQueue } from "./queue";
 import { releasePersisted } from "./recovery";
 import { eachId, releaseItem, type Outcome } from "./release";
 import { CHILD_FETCH_TYPES, fetchTargets, sameTab } from "./targets";
-import type {
-  ForwardResult,
-  InterceptDeps,
-  InterceptEngine,
-  PausedItem,
-  PausedRecord,
-} from "./types";
+import type * as T from "./types";
 
 export type * from "./types";
 
 const noop = (): void => undefined;
 const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] ${msg}`, err);
 
-export function createInterceptEngine(deps: InterceptDeps): InterceptEngine {
+export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine {
   const { cdp } = deps;
   const log = deps.log ?? defaultLog;
-  let enabled = false;
+  let requests = false;
+  let responses = false;
   let scope: Scope = DEFAULT_SCOPE;
+  const flags = new Set<string>();
   // Records of the previous worker lifetime, read once; no save may land before this load.
-  const persisted: Promise<PausedRecord[]> = deps.store.load().catch(() => []);
+  const persisted: Promise<T.PausedRecord[]> = deps.store.load().catch(() => []);
   const queue = createPausedQueue({ store: deps.store, badge: deps.badge, ready: persisted });
   const { remove, notify } = queue;
   // Ids whose release is running, so a second forward/drop cannot issue a second CDP call.
@@ -42,20 +38,29 @@ export function createInterceptEngine(deps: InterceptDeps): InterceptEngine {
     return run;
   }
 
-  const patterns = (): Protocol.Fetch.RequestPattern[] => patternsFor(scope, "Request");
+  const patterns = (): Protocol.Fetch.RequestPattern[] => [
+    ...(requests ? patternsFor(scope, "Request") : []),
+    ...(responses ? patternsFor(scope, "Response") : []),
+  ];
 
   async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<void> {
     await Promise.allSettled(fetchTargets(deps.sessions()).map(send));
   }
 
-  const enableAll = (): Promise<void> =>
-    eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: patterns() }));
+  /** Puts the wire in line with the state: enable with the current patterns, or disable. */
+  async function apply(): Promise<void> {
+    const list = patterns();
+    if (list.length > 0) return eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }));
+    // Fetch.disable also releases pauses, but continuing first keeps the queue and store in step.
+    await releaseAll();
+    await eachSession((t) => cdp.send(t, "Fetch.disable"));
+  }
 
   /** Runs a release for a queued id at most once at a time. */
   async function settle(
     id: string,
-    run: (item: PausedItem) => Promise<Outcome>,
-  ): Promise<ForwardResult> {
+    run: (item: T.PausedItem) => Promise<Outcome>,
+  ): Promise<T.ForwardResult> {
     const item = queue.get(id);
     if (!item || inflight.has(id)) return { id, ok: false, warnings: [], error: "not paused" };
     inflight.add(id);
@@ -70,86 +75,92 @@ export function createInterceptEngine(deps: InterceptDeps): InterceptEngine {
 
   /** The item leaves the queue whatever happens: after a failed plain continue nothing is left to try. */
   async function release(
-    item: PausedItem,
+    item: T.PausedItem,
     first: (() => Promise<unknown>) | null,
     warnings: string[],
-  ) {
+  ): Promise<Outcome> {
     try {
       return await releaseItem(cdp, item, first, warnings);
     } finally {
-      remove((i) => i === item);
+      remove((i) => i.id === item.id);
     }
   }
 
-  const forward = (id: string, editedRaw?: string): Promise<ForwardResult> =>
-    settle(id, async (item) => {
-      if (editedRaw === undefined) return release(item, null, []);
-      const built = buildContinue(item, editedRaw);
-      if (!built.ok) return { ok: false, warnings: [], error: built.error };
-      const send = () => cdp.send(item.target, "Fetch.continueRequest", built.params);
-      const out = await release(item, send, built.warnings);
-      if (out.ok && built.edited && item.networkId) {
-        deps.collector.markIntercept(item.networkId, { edited: true });
-      }
-      return out;
-    });
+  const forwarders = createForwarders({ cdp, collector: deps.collector, flags, release });
 
-  const drop = (id: string): Promise<ForwardResult> =>
+  const forward: T.InterceptEngine["forward"] = (id, raw, opts) =>
+    settle(id, (item) =>
+      item.stage === "response"
+        ? forwarders.response(item, raw)
+        : forwarders.request(item, raw, opts?.interceptResponse),
+    );
+
+  const drop = (id: string): Promise<T.ForwardResult> =>
     settle(id, (item) => {
       const params = { requestId: item.fetchRequestId, errorReason: "BlockedByClient" as const };
       return release(item, () => cdp.send(item.target, "Fetch.failRequest", params), []);
     });
 
+  /** Continues every queued item (both stages) and forgets pending response flags. */
   async function releaseAll(): Promise<void> {
+    flags.clear();
     await Promise.allSettled(queue.ids().map((id) => forward(id)));
   }
 
-  async function disable(): Promise<void> {
-    enabled = false;
-    notify();
-    // Fetch.disable also releases pauses, but continuing first keeps the queue and store in step.
-    await releaseAll();
-    await eachSession((t) => cdp.send(t, "Fetch.disable"));
-  }
+  const releaseStage = (stage: T.Stage): Promise<unknown> =>
+    eachId(
+      queue.items().flatMap((i) => (i.stage === stage ? [i.id] : [])),
+      (id) => forward(id),
+    );
 
   async function recoverNow(tabId: number): Promise<void> {
     if (recovered) return;
     recovered = true;
     const records = await persisted;
+    const active = patterns().length > 0;
     // The backstop's Fetch.disable releases live pauses too; release them properly first.
-    if (enabled) await releaseAll();
+    if (active) await releaseAll();
     const result = await releasePersisted({ cdp, records, tabId });
     for (const f of result.failed) log("recovery failed: Fetch.continueRequest", f.error);
-    if (enabled) await enableAll();
+    if (active) await apply();
     queue.changed();
   }
 
-  function onPaused(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void {
-    const continueIt = (): void => {
-      cdp
-        .send(target, "Fetch.continueRequest", { requestId: p.requestId })
-        .catch((err: unknown) => log("auto-continue failed: Fetch.continueRequest", err));
-    };
-    const ours = "tabId" in target && target.tabId === deps.tabId();
-    // Every pause we do not queue is released at once; one that was never ours must not hang either.
-    if (!enabled || !ours || autoContinues(p, scope)) return continueIt();
-    try {
-      const item = toPausedItem(target, p, deps.now());
-      if (item.networkId) deps.collector.markIntercept(item.networkId, { edited: false });
-      queue.add(item);
-    } catch (err) {
-      log("queueing a pause failed; continuing it", err);
-      remove((i) => i.id === pausedId(target.sessionId, p.requestId));
-      continueIt();
-    }
+  /** Shared by both stage toggles: recover first on the first enable, then sync the wire. */
+  async function toggle(set: () => void, on: boolean, stage: T.Stage): Promise<void> {
+    const tabId = deps.tabId();
+    if (on && !recovered && tabId !== null) await recoverNow(tabId);
+    set();
+    notify();
+    if (!on) await releaseStage(stage);
+    await apply();
   }
+
+  const onPaused = createPauseHandler({
+    cdp,
+    queue,
+    collector: deps.collector,
+    log,
+    now: deps.now,
+    tabId: deps.tabId,
+    state: () => ({ requests, responses, scope }),
+    flags,
+    busy: (id) => inflight.has(id),
+  });
+
+  const forgetSession = (sessionId: string): void => {
+    for (const key of flags) if (key.startsWith(`${sessionId}:`)) flags.delete(key);
+  };
 
   cdp.on("Fetch.requestPaused", onPaused);
   cdp.on("Target.detachedFromTarget", (target, p) => {
+    forgetSession(p.sessionId);
     remove((i) => i.target.sessionId === p.sessionId && sameTab(i.target, target));
   });
   // The debugger is gone, and with it every pause on that session: just forget them.
   cdp.onDetach((target) => {
+    if (target.sessionId) forgetSession(target.sessionId);
+    else flags.clear();
     remove(
       (i) =>
         sameTab(i.target, target) && (!target.sessionId || i.target.sessionId === target.sessionId),
@@ -157,22 +168,15 @@ export function createInterceptEngine(deps: InterceptDeps): InterceptEngine {
   });
 
   return {
-    getState: () => ({ requests: enabled, scope }),
+    getState: () => ({ requests, responses, scope }),
     queue: () => queue.items(),
-    setEnabled: (requests) =>
-      serial(async () => {
-        if (!requests) return disable();
-        const tabId = deps.tabId();
-        if (!recovered && tabId !== null) await recoverNow(tabId);
-        enabled = true;
-        notify();
-        await enableAll();
-      }),
+    setEnabled: (on) => serial(() => toggle(() => (requests = on), on, "request")),
+    setResponses: (on) => serial(() => toggle(() => (responses = on), on, "response")),
     setScope: (next) =>
       serial(async () => {
         scope = next;
         notify();
-        if (enabled) await enableAll();
+        if (patterns().length > 0) await apply();
       }),
     forward,
     drop,
@@ -181,14 +185,15 @@ export function createInterceptEngine(deps: InterceptDeps): InterceptEngine {
     forwardAll: () =>
       serial(async () => {
         await releaseAll();
-        await disable();
+        await toggle(() => (requests = false), false, "request");
       }),
     releaseAll,
     recover: (tabId) => serial(() => recoverNow(tabId)),
     onChange: (l) => queue.onChange(l),
     childExtras(child) {
-      if (!enabled || !CHILD_FETCH_TYPES.has(child.type)) return [];
-      return [{ method: "Fetch.enable", params: { patterns: patterns() } }];
+      const list = patterns();
+      if (list.length === 0 || !CHILD_FETCH_TYPES.has(child.type)) return [];
+      return [{ method: "Fetch.enable", params: { patterns: list } }];
     },
   };
 }

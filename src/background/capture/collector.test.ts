@@ -616,3 +616,30 @@ describe("markIntercept", () => {
     expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: true });
   });
 });
+
+describe("markIntercept responseEdited", () => {
+  it("flags an edited response, early or late, without downgrading", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({
+      intercepted: true,
+      edited: false,
+      responseEdited: true,
+    });
+    s.collector.markIntercept("r1", { edited: true });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ edited: true, responseEdited: true });
+  });
+});
+
+it("marks an edited response on an entry that already completed", async () => {
+  const s = setup();
+  s.collector.start(TAB);
+  s.emit("requestWillBeSent", fx.requestWillBeSent());
+  s.emit("responseReceived", fx.responseReceived("r1"));
+  s.emit("loadingFinished", fx.loadingFinished("r1"));
+  await s.flush();
+  s.collector.markIntercept("r1", { responseEdited: true });
+  expect(s.collector.entries()[0]?.flags.responseEdited).toBe(true);
+});

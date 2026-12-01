@@ -22,14 +22,13 @@ import {
 import { createRing, type Ring } from "./ring";
 import { finishEntry } from "./finish";
 import { abandonOpen } from "./abandon";
-import type { Collector, CollectorDeps, HistoryEntry } from "./types";
+import { createEarlyMarks, mergeMarks } from "./marks";
+import type { Collector, CollectorDeps, HistoryEntry, InterceptMark } from "./types";
 
 export type { Collector, CollectorDeps } from "./types";
 
 const DEFAULT_CAPACITY = 5000;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
-/** Fetch.requestPaused can precede requestWillBeSent; bounded so unmatched marks can't accumulate. */
-const MAX_EARLY_MARKS = 256;
 
 type Events = ProtocolMapping.Events;
 
@@ -54,7 +53,7 @@ export function createCollector(deps: CollectorDeps): Collector {
   // Entries whose response body fetch is in flight, so stop() can say why the body never came.
   const fetching = new Set<number>();
   const listeners = new Set<(changed: HistoryEntry[]) => void>();
-  const earlyMarks = new Map<string, { edited: boolean }>();
+  const earlyMarks = createEarlyMarks();
 
   const emit = (changed: HistoryEntry[]): void => {
     if (changed.length === 0) return;
@@ -124,11 +123,8 @@ export function createCollector(deps: CollectorDeps): Collector {
       },
     };
     if (target.sessionId) entry.sessionId = target.sessionId;
-    const early = earlyMarks.get(p.requestId);
-    if (early) {
-      earlyMarks.delete(p.requestId);
-      entry.flags = { ...entry.flags, intercepted: true, edited: early.edited };
-    }
+    const early = earlyMarks.take(p.requestId);
+    if (early) entry.flags = { ...entry.flags, ...early };
     slot.id = id;
     slot.target = target;
     slot.startTs = p.timestamp;
@@ -249,23 +245,28 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (next) emit([next]);
   }
 
-  function markIntercept(requestId: string, mark: { edited: boolean }): void {
+  function latestFor(requestId: string): HistoryEntry | undefined {
     const id = slots.get(requestId)?.id;
-    const current = id === undefined ? undefined : ring.get(id);
-    if (current?.state === "pending") {
+    if (id !== undefined) return ring.get(id);
+    // The slot is released once a response settles; an edited response is marked after that.
+    const all = ring.entries();
+    for (let i = all.length - 1; i >= 0; i--) if (all[i]?.requestId === requestId) return all[i];
+    return undefined;
+  }
+
+  function markIntercept(requestId: string, mark: InterceptMark): void {
+    const current = latestFor(requestId);
+    // A request-stage mark may precede its own requestWillBeSent, so only a live entry takes it;
+    // a response-stage mark always follows its request.
+    if (current && (current.state === "pending" || mark.responseEdited)) {
       const next = ring.update(current.id, (e) => ({
         ...e,
-        flags: { ...e.flags, intercepted: true, edited: !!e.flags.edited || mark.edited },
+        flags: { ...e.flags, ...mergeMarks(e.flags, mark) },
       }));
       if (next) emit([next]);
       return;
     }
-    const edited = !!earlyMarks.get(requestId)?.edited || mark.edited;
-    earlyMarks.delete(requestId);
-    while (earlyMarks.size >= MAX_EARLY_MARKS) {
-      earlyMarks.delete(earlyMarks.keys().next().value as string);
-    }
-    earlyMarks.set(requestId, { edited });
+    earlyMarks.add(requestId, mark);
   }
 
   return {

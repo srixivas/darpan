@@ -2,6 +2,8 @@ import type { Cdp } from "../session/cdp";
 import type { ContextType } from "../session/state";
 import type { HttpRequest, HttpResponse } from "../../shared/http";
 
+export type InterceptMark = { edited?: boolean; responseEdited?: boolean };
+
 export type EntryState = "pending" | "complete" | "failed";
 
 export type HistoryEntry = {
@@ -31,6 +33,8 @@ export type HistoryEntry = {
     intercepted?: boolean;
     /** Forwarded with a user edit. */
     edited?: boolean;
+    /** Response replaced by a user edit (fulfilled). */
+    responseEdited?: boolean;
   };
 };
 
@@ -64,5 +68,5 @@ export interface Collector {
   onChange(l: (changed: HistoryEntry[]) => void): () => void;
   clear(): void;
   /** Flags the entry for a Network requestId (== Fetch networkId); applied on arrival if it is not seen yet. */
-  markIntercept(requestId: string, mark: { edited: boolean }): void;
+  markIntercept(requestId: string, mark: InterceptMark): void;
 }

@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
-import { serializeRequest } from "../../shared/http";
+import { serializeRequest, serializeResponse } from "../../shared/http";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { createInterceptEngine } from "./engine";
 import type { PausedRecord } from "./types";
@@ -129,7 +129,7 @@ describe("enable / disable", () => {
       { target: { tabId: 1, sessionId: "F" }, method: "Fetch.enable", params: { patterns } },
       { target: { tabId: 1, sessionId: "SW" }, method: "Fetch.enable", params: { patterns } },
     ]);
-    expect(h.engine.getState()).toEqual({ requests: true, scope: DEFAULT_SCOPE });
+    expect(h.engine.getState()).toEqual({ requests: true, responses: false, scope: DEFAULT_SCOPE });
   });
 
   it("childExtras enables Fetch on new iframe/SW children only while enabled", async () => {
@@ -200,7 +200,7 @@ describe("requestPaused", () => {
       { fetchRequestId: "b", sessionId: "F", tabId: 1 },
     ]);
     expect(h.badge).toHaveBeenLastCalledWith(2);
-    expect(h.collector.markIntercept).toHaveBeenCalledWith("na", { edited: false });
+    expect(h.collector.markIntercept).toHaveBeenCalledWith("na", {});
   });
 
   it("auto-continues out-of-scope requests", async () => {
@@ -225,7 +225,10 @@ describe("requestPaused", () => {
     const h = await enabled();
     h.pause({ responseStatusCode: 200 });
     h.pause({ requestId: "f2", responseErrorReason: "Failed" });
-    expect(continued(h.sent)).toEqual(["f1", "f2"]);
+    expect(h.sent.map((s) => [s.method, s.params?.requestId])).toEqual([
+      ["Fetch.continueResponse", "f1"],
+      ["Fetch.continueRequest", "f2"],
+    ]);
     expect(h.engine.queue()).toEqual([]);
   });
 
@@ -596,5 +599,258 @@ describe("bulk", () => {
     expect(r.every((x) => x.ok)).toBe(true);
     expect(methods(h.sent)).toEqual(["Fetch.failRequest", "Fetch.failRequest"]);
     expect(h.engine.queue()).toEqual([]);
+  });
+});
+
+const RESP_PATTERNS = patternsFor(DEFAULT_SCOPE, "Response");
+const respond200 = (s: Sent) =>
+  Promise.resolve(
+    s.method === "Fetch.getResponseBody" ? { body: '{"a":1}', base64Encoded: false } : {},
+  );
+const responsePause = (o: Partial<Protocol.Fetch.RequestPausedEvent> = {}) => ({
+  responseStatusCode: 200,
+  responseStatusText: "OK",
+  responseHeaders: [
+    { name: "Content-Type", value: "application/json" },
+    { name: "Content-Encoding", value: "gzip" },
+  ],
+  ...o,
+});
+
+async function withResponses() {
+  const h = harness();
+  h.setRespond(respond200);
+  await h.engine.recover(1);
+  await h.engine.setResponses(true);
+  h.clearSent();
+  return h;
+}
+
+describe("response interception", () => {
+  it("global: enables Response patterns and queues in-scope responses with their body", async () => {
+    const h = harness();
+    h.setRespond(respond200);
+    await h.engine.recover(1);
+    h.clearSent();
+    await h.engine.setResponses(true);
+    expect(h.sent[0]).toEqual({
+      target: { tabId: 1 },
+      method: "Fetch.enable",
+      params: { patterns: RESP_PATTERNS },
+    });
+    expect(h.engine.getState()).toMatchObject({ requests: false, responses: true });
+    h.clearSent();
+    h.pause();
+    expect(continued(h.sent)).toEqual(["f1"]);
+    h.pause(responsePause());
+    const [item] = h.engine.queue();
+    expect(item).toMatchObject({ id: "root:f1:response", stage: "response" });
+    expect(item?.response?.body?.unavailable).toBe("loading");
+    await flush();
+    expect(h.engine.queue()[0]?.response?.body).toEqual({ base64: "eyJhIjoxfQ==" });
+    expect(h.collector.markIntercept).toHaveBeenCalledWith("n1", {});
+    expect(h.saved.at(-1)).toEqual([{ fetchRequestId: "f1", tabId: 1, stage: "response" }]);
+  });
+
+  it("combines Request and Response patterns", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    expect(h.sent[0]?.params).toEqual({
+      patterns: [...patternsFor(DEFAULT_SCOPE, "Request"), ...RESP_PATTERNS],
+    });
+    expect(h.engine.childExtras({ sessionId: "X", type: "iframe" })[0]?.params).toEqual({
+      patterns: [...patternsFor(DEFAULT_SCOPE, "Request"), ...RESP_PATTERNS],
+    });
+  });
+
+  it("per request: only the flagged request's response pauses", async () => {
+    const h = await enabled();
+    h.setRespond(respond200);
+    h.pause({ requestId: "a" });
+    const r = await h.engine.forward("root:a", undefined, { interceptResponse: true });
+    expect(r.ok).toBe(true);
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.continueRequest",
+        params: { requestId: "a", interceptResponse: true },
+      },
+    ]);
+    h.clearSent();
+    h.pause(responsePause({ requestId: "b" }));
+    h.pause(responsePause({ requestId: "a" }));
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:a:response"]);
+    expect(h.sent[0]).toMatchObject({
+      method: "Fetch.continueResponse",
+      params: { requestId: "b" },
+    });
+    await h.engine.forward("root:a:response");
+    h.clearSent();
+    h.pause(responsePause({ requestId: "a" }));
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+  });
+
+  it("an edited forward with interceptResponse carries both", async () => {
+    const h = await enabled();
+    h.pause();
+    await h.engine.forward("root:f1", firstRaw(h).replace(/^GET/, "PUT"), {
+      interceptResponse: true,
+    });
+    expect(h.sent[0]?.params).toEqual({
+      requestId: "f1",
+      method: "PUT",
+      postData: "",
+      interceptResponse: true,
+    });
+  });
+
+  it("forwarding an edited response fulfils it and marks the entry", async () => {
+    const h = await withResponses();
+    h.pause(responsePause());
+    await flush();
+    h.clearSent();
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    const raw = serializeResponse(item.response).replace('{"a":1}', '{"a":2}');
+    const r = await h.engine.forward(item.id, raw);
+    expect(r).toEqual({ id: "root:f1:response", ok: true, warnings: [] });
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.fulfillRequest",
+        params: {
+          requestId: "f1",
+          responseCode: 200,
+          responsePhrase: "OK",
+          responseHeaders: [
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Length", value: "7" },
+          ],
+          body: "eyJhIjoyfQ==",
+        },
+      },
+    ]);
+    expect(h.collector.markIntercept).toHaveBeenLastCalledWith("n1", { responseEdited: true });
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("an unedited response continues with continueResponse", async () => {
+    const h = await withResponses();
+    h.pause(responsePause());
+    await flush();
+    h.clearSent();
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    await h.engine.forward(item.id, serializeResponse(item.response));
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+  });
+
+  it("a 3xx is queued without a body fetch and rejects a Location edit", async () => {
+    const h = await withResponses();
+    h.pause(
+      responsePause({
+        responseStatusCode: 302,
+        responseStatusText: "Found",
+        responseHeaders: [{ name: "Location", value: "/a" }],
+      }),
+    );
+    await flush();
+    expect(methods(h.sent)).toEqual([]);
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    expect(item.redirect).toBe(true);
+    const r = await h.engine.forward(item.id, serializeResponse(item.response).replace("/a", "/b"));
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/original redirect/);
+    expect(h.engine.queue()).toHaveLength(1);
+  });
+
+  it("drops a response with failRequest", async () => {
+    const h = await withResponses();
+    h.pause(responsePause());
+    h.clearSent();
+    await h.engine.drop("root:f1:response");
+    expect(methods(h.sent)).toEqual(["Fetch.failRequest"]);
+  });
+
+  it("a failing fulfil falls back to continueResponse", async () => {
+    const h = await withResponses();
+    h.pause(responsePause());
+    await flush();
+    h.setRespond((s) =>
+      s.method === "Fetch.fulfillRequest" ? Promise.reject(new Error("bad")) : Promise.resolve({}),
+    );
+    h.clearSent();
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    const r = await h.engine.forward(
+      item.id,
+      serializeResponse(item.response).replace("200 OK", "500 X"),
+    );
+    expect(r).toMatchObject({ ok: false, error: "bad" });
+    expect(methods(h.sent)).toEqual(["Fetch.fulfillRequest", "Fetch.continueResponse"]);
+  });
+
+  it("releaseAll and forwardAll cover both stages and clear response flags", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    h.pause({ requestId: "q" });
+    h.pause(responsePause({ requestId: "r" }));
+    h.clearSent();
+    await h.engine.forwardAll();
+    expect(methods(h.sent).slice(0, 2).sort()).toEqual([
+      "Fetch.continueRequest",
+      "Fetch.continueResponse",
+    ]);
+    expect(h.engine.getState()).toMatchObject({ requests: false, responses: true });
+    expect(h.sent.at(-1)?.params).toEqual({ patterns: RESP_PATTERNS });
+  });
+
+  it("turning responses off releases only response items", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    h.pause({ requestId: "q" });
+    h.pause(responsePause({ requestId: "r" }));
+    h.clearSent();
+    await h.engine.setResponses(false);
+    expect(methods(h.sent)[0]).toBe("Fetch.continueResponse");
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:q"]);
+    expect(h.sent.at(-1)?.params).toEqual({ patterns: patternsFor(DEFAULT_SCOPE, "Request") });
+  });
+
+  it("a flag is forgotten when its session detaches or everything is released", async () => {
+    const h = await enabled();
+    h.pause({ requestId: "a" }, { tabId: 1, sessionId: "F" });
+    await h.engine.forward("F:a", undefined, { interceptResponse: true });
+    h.emitTargetDetached("F");
+    h.pause({ requestId: "b" });
+    await h.engine.forward("root:b", undefined, { interceptResponse: true });
+    await h.engine.releaseAll("ui-disconnect");
+    h.clearSent();
+    h.pause(responsePause({ requestId: "a" }), { tabId: 1, sessionId: "F" });
+    h.pause(responsePause({ requestId: "b" }));
+    expect(h.engine.queue()).toEqual([]);
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse", "Fetch.continueResponse"]);
+  });
+
+  it("a body that loads after the item was forwarded does not bring it back", async () => {
+    const h = await withResponses();
+    let resolveBody: (v: unknown) => void = () => undefined;
+    h.setRespond((s) =>
+      s.method === "Fetch.getResponseBody"
+        ? new Promise((r) => (resolveBody = r))
+        : Promise.resolve({}),
+    );
+    h.pause(responsePause());
+    await h.engine.forward("root:f1:response");
+    resolveBody({ body: "x", base64Encoded: false });
+    await flush();
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("recovers a persisted response-stage pause with continueResponse", async () => {
+    const h = harness({ persisted: [{ fetchRequestId: "r", tabId: 1, stage: "response" }] });
+    await h.engine.recover(1);
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse", "Fetch.disable"]);
   });
 });

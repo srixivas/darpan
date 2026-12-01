@@ -8,6 +8,8 @@ export interface PausedQueue {
   ids(): string[];
   items(): PausedItem[];
   add(item: PausedItem): void;
+  /** Replaces a queued item in place (same position); a no-op once it has left the queue. */
+  update(id: string, fn: (i: PausedItem) => PausedItem): void;
   remove(pred: (i: PausedItem) => boolean): void;
   /** Persists, badges and notifies the current queue. */
   changed(): void;
@@ -67,6 +69,12 @@ export function createPausedQueue(deps: {
     items: () => [...queue.values()],
     add(item) {
       queue.set(item.id, item);
+      changed();
+    },
+    update(id, fn) {
+      const item = queue.get(id);
+      if (!item) return;
+      queue.set(id, fn(item));
       changed();
     },
     remove(pred) {

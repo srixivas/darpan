@@ -8,6 +8,7 @@ const b64 = (s: string): string => bytesToBase64(utf8Encode(s));
 function item(request: Partial<HttpRequest> = {}): PausedItem {
   return {
     id: "root:f1",
+    stage: "request",
     fetchRequestId: "f1",
     target: { tabId: 1 },
     resourceType: "Fetch",

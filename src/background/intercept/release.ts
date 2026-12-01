@@ -1,10 +1,26 @@
-import type { Cdp } from "../session/cdp";
+import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import type { ForwardResult, PausedItem } from "./types";
+import type { ForwardResult, PausedItem, Stage } from "./types";
 
 export type Outcome = { ok: boolean; warnings: string[]; error?: string };
 
 const HELD = "(request may still be held)";
+
+/**
+ * Releases a pause unmodified. At the response stage Fetch.continueResponse is the documented
+ * call; continueRequest also releases a response pause (P1 Probe 5), so it is the fallback for a
+ * Chrome that lacks continueResponse and for network-error pauses.
+ */
+export function continueAt(
+  cdp: Pick<Cdp, "send">,
+  target: CdpTarget,
+  requestId: string,
+  stage: Stage,
+): Promise<unknown> {
+  const plain = (): Promise<unknown> => cdp.send(target, "Fetch.continueRequest", { requestId });
+  if (stage === "request") return plain();
+  return cdp.send(target, "Fetch.continueResponse", { requestId }).catch(plain);
+}
 
 /**
  * Sends `first` (or a plain continue when null). If it fails, falls back to a plain continue so
@@ -17,7 +33,7 @@ export async function releaseItem(
   warnings: string[],
 ): Promise<Outcome> {
   const plain = (): Promise<unknown> =>
-    cdp.send(item.target, "Fetch.continueRequest", { requestId: item.fetchRequestId });
+    continueAt(cdp, item.target, item.fetchRequestId, item.stage);
   try {
     await (first ?? plain)();
     return { ok: true, warnings };

@@ -35,6 +35,7 @@ export function toPausedItem(
   }
   const item: PausedItem = {
     id: pausedId(target.sessionId, p.requestId),
+    stage: "request",
     fetchRequestId: p.requestId,
     target,
     request,
@@ -48,16 +49,17 @@ export function toPausedItem(
 export function toRecord(item: PausedItem, tabId: number): PausedRecord {
   const rec: PausedRecord = { fetchRequestId: item.fetchRequestId, tabId };
   if (item.target.sessionId !== undefined) rec.sessionId = item.target.sessionId;
+  if (item.stage === "response") rec.stage = "response";
   return rec;
 }
 
-/**
- * Pauses released without queueing: response-stage ones (never requested here, so continuing is
- * purely defensive), CORS preflights (Fetch reports them as XHR) and anything out of scope.
- */
-export function autoContinues(p: Protocol.Fetch.RequestPausedEvent, scope: Scope): boolean {
+/** Any pause after the request was sent: a response, or a network error (`responseErrorReason`). */
+export const isResponseStage = (p: Protocol.Fetch.RequestPausedEvent): boolean =>
+  p.responseStatusCode !== undefined || p.responseErrorReason !== undefined;
+
+/** CORS preflights (Fetch reports them as XHR) and anything out of scope are never queued. */
+export function outOfScope(p: Protocol.Fetch.RequestPausedEvent, scope: Scope): boolean {
   const { url, method, headers } = p.request;
-  const responseStage = p.responseStatusCode !== undefined || p.responseErrorReason !== undefined;
-  if (responseStage || isPreflight({ method, headers })) return true;
+  if (isPreflight({ method, headers })) return true;
   return !matches(scope, { url, method, resourceType: p.resourceType });
 }

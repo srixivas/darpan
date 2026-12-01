@@ -68,10 +68,11 @@ function fail(error: string): { ok: false; error: string } {
   return { ok: false, error };
 }
 
-function parseHeaderLines(lines: string[]): ParseResult<Header[]> {
+/** Header lines of a raw message; the start line is line 1 in error messages. */
+export function parseHeaderLines(lines: string[]): ParseResult<Header[]> {
   const headers: Header[] = [];
   for (const [i, line] of lines.entries()) {
-    const lineNo = i + 2; // the request line is line 1
+    const lineNo = i + 2; // the start line is line 1
     if (line.startsWith(" ") || line.startsWith("\t")) {
       return fail(`line ${lineNo}: obsolete line folding is not supported`);
     }
