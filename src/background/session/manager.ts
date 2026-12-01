@@ -5,19 +5,32 @@ import {
   isRestrictedMessage,
   type AttachApi,
   type ChildTarget,
+  type ContextType,
   type SessionState,
   type SessionStore,
   type TabInfo,
 } from "./state";
 
-export type { AttachApi, ChildTarget, SessionState, SessionStore, TabInfo } from "./state";
+export type {
+  AttachApi,
+  ChildTarget,
+  ContextType,
+  SessionState,
+  SessionStore,
+  TabInfo,
+} from "./state";
 
 class Stale extends Error {}
+
+const noop = (): void => undefined;
+const CHILD_CONTEXTS: ReadonlySet<string> = new Set(["iframe", "worker", "service_worker"]);
 
 export interface SessionManager {
   attach(tabId: number): Promise<void>;
   detach(): Promise<void>;
   restore(): Promise<void>;
+  /** Context of the session that reported an event; reads live children, which precede their events. */
+  contextOf(sessionId?: string): ContextType;
   getState(): SessionState;
   onState(l: (s: SessionState) => void): () => void;
 }
@@ -33,6 +46,8 @@ export function createSessionManager(deps: {
   let tabId: number | null = null;
   let children: ChildTarget[] = [];
   const listeners = new Set<(s: SessionState) => void>();
+  // The running attach, so a repeated attach of the same tab joins it instead of attaching twice.
+  let inflight: { id: number; promise: Promise<void> } | null = null;
 
   // Every operation takes a new epoch; a continuation from an older epoch must not touch shared state.
   let epoch = 0;
@@ -66,6 +81,7 @@ export function createSessionManager(deps: {
       if (gen !== epoch) throw new Stale();
       await enableRoot(cdp, id);
       if (gen !== epoch) throw new Stale();
+      // An empty title/url is temporary: onDetach or restore() correct the state if the tab is gone.
       const info = (await tabs.get(id)) ?? { title: "", url: "" };
       if (gen !== epoch) throw new Stale();
       publishAttached(id, info);
@@ -87,8 +103,26 @@ export function createSessionManager(deps: {
     }
   }
 
-  async function attach(id: number): Promise<void> {
-    if (state.kind === "attached" && tabId === id) return;
+  // After a service-worker restart the debugger session usually still exists.
+  const attachOrAdopt = (id: number): Promise<void> =>
+    attachApi.attach(id).catch((err: unknown) => {
+      if (!/already attached/i.test(errorMessage(err))) throw err;
+    });
+
+  function attach(id: number): Promise<void> {
+    if (state.kind === "attached" && tabId === id) return Promise.resolve();
+    if (state.kind === "attaching" && tabId === id && inflight?.id === id) return inflight.promise;
+    const promise = runAttach(id);
+    const mine = { id, promise };
+    inflight = mine;
+    const clear = (): void => {
+      if (inflight === mine) inflight = null;
+    };
+    void promise.then(clear, clear);
+    return promise;
+  }
+
+  async function runAttach(id: number): Promise<void> {
     const gen = ++epoch;
     const previous = tabId;
     tabId = id;
@@ -96,7 +130,7 @@ export function createSessionManager(deps: {
     set({ kind: "attaching", tabId: id });
     if (previous !== null && previous !== id) await releaseTab(previous);
     if (gen !== epoch) return;
-    const result = await bringUp(id, gen, () => attachApi.attach(id));
+    const result = await bringUp(id, gen, () => attachOrAdopt(id));
     if (result.status !== "failed") return;
     const message = errorMessage(result.err);
     set(
@@ -113,25 +147,21 @@ export function createSessionManager(deps: {
     children = [];
     if (id !== null) await releaseTab(id);
     if (gen !== epoch) return;
-    await store.save(null);
+    await store.save(null).catch(noop);
     if (gen !== epoch) return;
     set({ kind: "detached", reason: "user" });
   }
 
   async function restore(): Promise<void> {
-    const gen = ++epoch;
+    // Load first: an epoch taken with nothing to restore would strand an attach already in flight.
     const rec = await store.load();
-    if (!rec || gen !== epoch) return;
+    if (!rec || state.kind !== "detached") return;
+    const gen = ++epoch;
     const id = rec.tabId;
     tabId = id;
     children = [];
     set({ kind: "attaching", tabId: id });
-    const result = await bringUp(id, gen, () =>
-      // After a service-worker restart the debugger session usually still exists.
-      attachApi.attach(id).catch((err: unknown) => {
-        if (!/already attached/i.test(errorMessage(err))) throw err;
-      }),
-    );
+    const result = await bringUp(id, gen, () => attachOrAdopt(id));
     if (result.status === "failed") set({ kind: "detached" });
   }
 
@@ -159,18 +189,24 @@ export function createSessionManager(deps: {
   });
 
   cdp.onDetach((target) => {
-    if (!isOurTab(target)) return;
+    // A child-scoped detach must never drop the root session.
+    if (target.sessionId || !isOurTab(target)) return;
     epoch++;
     tabId = null;
     children = [];
     set({ kind: "detached", reason: "tab-closed" });
-    void store.save(null);
+    store.save(null).catch(noop);
   });
 
   return {
     attach,
     detach,
     restore,
+    contextOf(sessionId) {
+      if (sessionId === undefined) return "page";
+      const type = children.find((c) => c.sessionId === sessionId)?.type;
+      return type !== undefined && CHILD_CONTEXTS.has(type) ? (type as ContextType) : "other";
+    },
     getState: () => state,
     onState(l) {
       listeners.add(l);

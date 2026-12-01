@@ -409,12 +409,15 @@ describe("collector", () => {
     s.emit("requestWillBeSent", fx.requestWillBeSent());
     s.emit("responseReceived", fx.responseReceived("r1"));
     s.emit("loadingFinished", fx.loadingFinished("r1"));
-    const n = s.changes.length;
     stop();
+    const n = s.changes.length;
     release({ body: "late", base64Encoded: false });
     await s.flush();
     expect(s.changes.length).toBe(n);
-    expect(s.collector.entries()[0]?.response?.body).toBeUndefined();
+    expect(s.collector.entries()[0]?.response?.body).toEqual({
+      base64: "",
+      unavailable: "detached",
+    });
   });
 
   it("does not inherit slots across restart", () => {
@@ -481,5 +484,103 @@ describe("collector", () => {
     expect(req && serializeRequest(req)).toBe(
       "GET /p HTTP/1.1\r\nHost: example.com\r\naccept: */*\r\n\r\n",
     );
+  });
+
+  it("queues response ExtraInfo whose status matches no waiting entry instead of misattributing it", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("requestWillBeSent", redirect302());
+    s.emit("responseReceivedExtraInfo", sc200());
+    let [a] = s.collector.entries();
+    expect(a?.response?.headers).not.toContainEqual({ name: "set-cookie", value: "t=2" });
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    [a] = s.collector.entries();
+    expect(s.collector.entries()[1]?.response?.headers).toEqual([
+      { name: "set-cookie", value: "t=2" },
+    ]);
+    expect(a?.response?.headers).not.toContainEqual({ name: "set-cookie", value: "t=2" });
+  });
+
+  it("finds a queued ExtraInfo by status even when another one heads the queue", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("responseReceivedExtraInfo", sc200());
+    s.emit("responseReceivedExtraInfo", sc302());
+    s.emit("requestWillBeSent", redirect302());
+    expect(s.collector.entries()[0]?.response?.headers).toContainEqual({
+      name: "set-cookie",
+      value: "s=1",
+    });
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    expect(s.collector.entries()[1]?.response?.headers).toEqual([
+      { name: "set-cookie", value: "t=2" },
+    ]);
+  });
+
+  it("does not await request ExtraInfo for the hop after a cached redirect", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r1", { Cookie: "hop=1" }));
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        timestamp: 100.1,
+        redirectResponse: fx.response({ status: 301, fromDiskCache: true }),
+      }),
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        timestamp: 100.2,
+        redirectResponse: fx.response({ status: 302 }),
+      }),
+    );
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r1", { Cookie: "hop=3" }));
+    const [, b, c] = s.collector.entries();
+    expect(b?.request.headers).not.toContainEqual({ name: "Cookie", value: "hop=3" });
+    expect(c?.request.headers).toEqual([{ name: "Cookie", value: "hop=3" }]);
+  });
+
+  it("a throwing listener neither breaks capture nor cancels body fetches", async () => {
+    const s = setup();
+    s.collector.onChange(() => {
+      throw new Error("ui bug");
+    });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ method: "POST", hasPostData: true }));
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("loadingFinished", fx.loadingFinished("r1"));
+    await s.flush();
+    const methods = s.sent.map((c) => c.method);
+    expect(methods).toContain("Network.getRequestPostData");
+    expect(methods).toContain("Network.getResponseBody");
+    expect(s.collector.entries()[0]?.response?.body).toEqual({ base64: "aGVsbG8=" });
+  });
+
+  it("stop() fails pending entries and marks in-flight bodies unavailable, emitting once", async () => {
+    const s = setup();
+    let release!: (v: unknown) => void;
+    s.setRespond(() => new Promise((r) => (release = r)) as never);
+    const stop = s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }));
+    s.emit("responseReceived", fx.responseReceived("b"));
+    s.emit("loadingFinished", fx.loadingFinished("b"));
+    await s.flush();
+    s.changes.length = 0;
+    stop();
+    expect(s.changes).toHaveLength(1);
+    const [a, b] = s.collector.entries();
+    expect(a).toMatchObject({ state: "failed", error: "detached" });
+    expect(b).toMatchObject({
+      state: "complete",
+      response: { body: { base64: "", unavailable: "detached" } },
+    });
+    release({ body: "late", base64Encoded: false });
+    await s.flush();
+    expect(s.collector.entries()[1]?.response?.body?.unavailable).toBe("detached");
   });
 });

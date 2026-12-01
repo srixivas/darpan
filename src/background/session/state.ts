@@ -1,3 +1,5 @@
+export type ContextType = "page" | "iframe" | "worker" | "service_worker" | "other";
+
 export type ChildTarget = { sessionId: string; type: string; url: string };
 
 export type SessionState =

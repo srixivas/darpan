@@ -1,3 +1,5 @@
+import type { Cdp } from "../session/cdp";
+import type { ContextType } from "../session/state";
 import type { HttpRequest, HttpResponse } from "../../shared/http";
 
 export type EntryState = "pending" | "complete" | "failed";
@@ -9,7 +11,7 @@ export type HistoryEntry = {
   requestId: string;
   /** Session that reported the Network events (page, frame, worker or SW context). */
   sessionId?: string;
-  contextType: "page" | "iframe" | "worker" | "service_worker" | "other";
+  contextType: ContextType;
   resourceType: string;
   /** Epoch ms (wallTime * 1000). */
   startedAt: number;
@@ -41,4 +43,20 @@ export function toSummary(e: HistoryEntry): HistorySummary {
   if (response) summary.status = response.status;
   if (e.encodedBytes !== undefined) summary.responseBytes = e.encodedBytes;
   return summary;
+}
+
+export type CollectorDeps = {
+  cdp: Cdp;
+  contextTypeOf(sessionId?: string): HistoryEntry["contextType"];
+  capacity?: number;
+  maxBodyBytes?: number;
+};
+
+export interface Collector {
+  /** Starts capturing the tab's Network events; the returned function stops it (and supersedes any earlier start). */
+  start(tabId: number): () => void;
+  entries(): readonly HistoryEntry[];
+  get(id: number): HistoryEntry | undefined;
+  onChange(l: (changed: HistoryEntry[]) => void): () => void;
+  clear(): void;
 }

@@ -1,5 +1,5 @@
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
-import type { Cdp, CdpTarget } from "../session/cdp";
+import type { CdpTarget } from "../session/cdp";
 import { fetchRequestBody, fetchResponseBody } from "./bodies";
 import {
   inlineRequestBody,
@@ -8,54 +8,60 @@ import {
   responseFromCdp,
   wireHeaders,
 } from "./convert";
-import { createRing } from "./ring";
-import type { HistoryEntry } from "./types";
+import {
+  abandonResponses,
+  claimRequestExtra,
+  claimResponseExtra,
+  createHops,
+  resolveRequestExtra,
+  resolveResponseExtra,
+  responseSettled,
+  skipsRequestExtra,
+  type Hops,
+} from "./extra-info";
+import { createRing, type Ring } from "./ring";
+import { finishEntry } from "./finish";
+import { abandonOpen } from "./abandon";
+import type { Collector, CollectorDeps, HistoryEntry } from "./types";
+
+export type { Collector, CollectorDeps } from "./types";
 
 const DEFAULT_CAPACITY = 5000;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
 
 type Events = ProtocolMapping.Events;
-type Extra = { headers: Record<string, string>; statusCode: number };
-
-// ExtraInfo travels on a separate pipe, so for each hop it may arrive before or after its main
-// event. `queue` holds ExtraInfo that came first; `awaiting` holds entry ids whose main event
-// came first. Hops of one requestId (redirects) are matched in order.
-type Hop = { awaiting: number[]; queue: Extra[] };
 
 type Slot = {
   id?: number; // latest entry for this requestId
   target: CdpTarget;
   startTs: number;
   done: boolean;
-  req: Hop;
-  resp: Hop;
+  hops: Hops;
 };
 
-export type CollectorDeps = {
-  cdp: Cdp;
-  contextTypeOf(sessionId?: string): HistoryEntry["contextType"];
-  capacity?: number;
-  maxBodyBytes?: number;
-};
-
-const hop = (): Hop => ({ awaiting: [], queue: [] });
-const bodyless = (e: HistoryEntry): boolean =>
-  e.request.method === "HEAD" || e.response?.status === 204 || e.response?.status === 304;
-
-export function createCollector(deps: CollectorDeps) {
+export function createCollector(deps: CollectorDeps): Collector {
   const { cdp } = deps;
   const capacity = deps.capacity ?? DEFAULT_CAPACITY;
   const maxBody = deps.maxBodyBytes ?? DEFAULT_MAX_BODY;
-  const ring = createRing(capacity);
+  const ring: Ring<HistoryEntry> = createRing(capacity);
   let nextId = 1;
   let slots = new Map<string, Slot>();
   // Bumped by stop()/clear(): async work that started earlier must not touch newer state.
   let gen = 0;
   let stopCurrent: (() => void) | undefined;
+  // Entries whose response body fetch is in flight, so stop() can say why the body never came.
+  const fetching = new Set<number>();
   const listeners = new Set<(changed: HistoryEntry[]) => void>();
 
   const emit = (changed: HistoryEntry[]): void => {
-    if (changed.length > 0) for (const l of listeners) l(changed);
+    if (changed.length === 0) return;
+    for (const l of listeners) {
+      try {
+        l(changed);
+      } catch {
+        // a faulty listener must not break capture
+      }
+    }
   };
 
   function slotFor(requestId: string, target: CdpTarget): Slot {
@@ -63,22 +69,16 @@ export function createCollector(deps: CollectorDeps) {
     if (!s) {
       // Bounded: requests that never finish and stray ExtraInfo must not accumulate.
       while (slots.size >= capacity) slots.delete(slots.keys().next().value as string);
-      s = { target, startTs: 0, done: false, req: hop(), resp: hop() };
+      s = { target, startTs: 0, done: false, hops: createHops() };
       slots.set(requestId, s);
     }
     return s;
   }
 
   function release(requestId: string, slot: Slot): void {
-    if (slot.done && slot.resp.awaiting.length === 0 && slots.get(requestId) === slot) {
+    if (slot.done && responseSettled(slot.hops) && slots.get(requestId) === slot) {
       slots.delete(requestId);
     }
-  }
-
-  function takeQueued(h: Hop, statusCode?: number): Extra | undefined {
-    const head = h.queue[0];
-    if (!head || (statusCode !== undefined && head.statusCode !== statusCode)) return undefined;
-    return h.queue.shift();
   }
 
   function onRequest(target: CdpTarget, p: Events["Network.requestWillBeSent"][0]): void {
@@ -89,8 +89,7 @@ export function createCollector(deps: CollectorDeps) {
       const prevId = slot.id;
       const prevTs = slot.startTs;
       const expectExtra = p.redirectHasExtraInfo !== false;
-      const extra = expectExtra ? takeQueued(slot.resp, redirect.status) : undefined;
-      if (expectExtra && !extra) slot.resp.awaiting.push(prevId);
+      const extra = claimResponseExtra(slot.hops, prevId, redirect.status, expectExtra);
       const done = ring.update(prevId, (e) => ({
         ...e,
         state: "complete",
@@ -101,8 +100,8 @@ export function createCollector(deps: CollectorDeps) {
       if (done) changed.push(done);
     }
     const id = nextId++;
-    const queuedReq = takeQueued(slot.req);
-    if (!queuedReq) slot.req.awaiting.push(id);
+    const queuedReq =
+      redirect && skipsRequestExtra(redirect) ? undefined : claimRequestExtra(slot.hops, id);
     const request = requestFromCdp(p.request, queuedReq?.headers);
     const body = inlineRequestBody(p.request);
     if (body) request.body = body;
@@ -131,8 +130,9 @@ export function createCollector(deps: CollectorDeps) {
       if (s?.id === old.id) slots.delete(old.requestId);
     }
     changed.push(entry);
-    emit(changed);
+    // Start fetches before emitting: a throwing listener must not cancel them.
     if (p.request.hasPostData && !body) void completeRequestBody(id, target, p.requestId);
+    emit(changed);
   }
 
   async function completeRequestBody(id: number, target: CdpTarget, requestId: string) {
@@ -149,11 +149,8 @@ export function createCollector(deps: CollectorDeps) {
 
   function onRequestExtra(target: CdpTarget, p: Events["Network.requestWillBeSentExtraInfo"][0]) {
     const slot = slotFor(p.requestId, target);
-    const id = slot.req.awaiting.shift();
-    if (id === undefined) {
-      slot.req.queue.push({ headers: p.headers, statusCode: 0 });
-      return;
-    }
+    const id = resolveRequestExtra(slot.hops, p.headers);
+    if (id === undefined) return;
     const next = ring.update(id, (e) => ({
       ...e,
       request: { ...e.request, headers: wireHeaders(p.headers) },
@@ -167,8 +164,7 @@ export function createCollector(deps: CollectorDeps) {
     const id = slot.id;
     const r = p.response;
     const expectExtra = p.hasExtraInfo !== false;
-    const extra = expectExtra ? takeQueued(slot.resp, r.status) : undefined;
-    if (expectExtra && !extra) slot.resp.awaiting.push(id);
+    const extra = claimResponseExtra(slot.hops, id, r.status, expectExtra);
     const response = responseFromCdp(r, extra?.headers);
     const next = ring.update(id, (e) => ({
       ...e,
@@ -186,16 +182,12 @@ export function createCollector(deps: CollectorDeps) {
 
   function onResponseExtra(target: CdpTarget, p: Events["Network.responseReceivedExtraInfo"][0]) {
     const slot = slotFor(p.requestId, target);
-    const at = slot.resp.awaiting.findIndex(
-      (id) => ring.get(id)?.response?.status === p.statusCode,
+    const id = resolveResponseExtra(
+      slot.hops,
+      { headers: p.headers, statusCode: p.statusCode },
+      (awaitingId) => ring.get(awaitingId)?.response?.status,
     );
-    const idx = at >= 0 ? at : 0;
-    const id = slot.resp.awaiting[idx];
-    if (id === undefined) {
-      slot.resp.queue.push({ headers: p.headers, statusCode: p.statusCode });
-      return;
-    }
-    slot.resp.awaiting.splice(idx, 1);
+    if (id === undefined) return;
     const next = ring.update(id, (e) => ({
       ...e,
       ...(e.response && { response: { ...e.response, headers: wireHeaders(p.headers) } }),
@@ -212,30 +204,20 @@ export function createCollector(deps: CollectorDeps) {
     release(p.requestId, slot);
     let fetchBody = false;
     const next = ring.update(id, (e) => {
-      fetchBody = !!e.response && !bodyless(e) && p.encodedDataLength <= maxBody;
-      const response =
-        e.response && !fetchBody
-          ? {
-              ...e.response,
-              body: bodyless(e) ? { base64: "" } : { base64: "", unavailable: "too large" },
-            }
-          : e.response;
-      return {
-        ...e,
-        state: "complete",
-        durationMs: (p.timestamp - startTs) * 1000,
-        encodedBytes: p.encodedDataLength,
-        ...(response && { response }),
-      };
+      const done = finishEntry(e, p.encodedDataLength, (p.timestamp - startTs) * 1000, maxBody);
+      fetchBody = done.fetchBody;
+      return done.entry;
     });
     if (!next) return;
-    emit([next]);
     if (fetchBody) void completeResponseBody(id, target, p.requestId);
+    emit([next]);
   }
 
   async function completeResponseBody(id: number, target: CdpTarget, requestId: string) {
     const g = gen;
+    fetching.add(id);
     const body = await fetchResponseBody(cdp, target, requestId);
+    fetching.delete(id);
     if (g !== gen) return;
     const next = ring.update(id, (e) => ({
       ...e,
@@ -248,7 +230,7 @@ export function createCollector(deps: CollectorDeps) {
     const slot = slots.get(p.requestId);
     if (slot?.id === undefined) return;
     slot.done = true;
-    slot.resp.awaiting = [];
+    abandonResponses(slot.hops);
     release(p.requestId, slot);
     const next = ring.update(slot.id, (e) => ({
       ...e,
@@ -282,6 +264,8 @@ export function createCollector(deps: CollectorDeps) {
         for (const off of offs) off();
         gen++;
         slots = new Map();
+        emit(abandonOpen(ring, fetching));
+        fetching.clear();
         if (stopCurrent === stop) stopCurrent = undefined;
       };
       stopCurrent = stop;
@@ -295,6 +279,7 @@ export function createCollector(deps: CollectorDeps) {
     },
     clear(): void {
       gen++;
+      fetching.clear();
       ring.clear();
       slots = new Map();
     },

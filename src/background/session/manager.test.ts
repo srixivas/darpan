@@ -207,6 +207,40 @@ describe("child targets", () => {
     await flush();
     expect(h.sent).toHaveLength(0);
   });
+
+  it("resumes but does not record or publish a waiting child from a foreign tab", async () => {
+    h.emit({ tabId: 9 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(methods(h.sent)).toContain("Runtime.runIfWaitingForDebugger");
+    const s = h.manager.getState();
+    expect(s.kind === "attached" && s.children).toEqual([]);
+    expect(h.manager.contextOf("S1")).toBe("other");
+  });
+});
+
+describe("contextOf", () => {
+  it("maps sessions to contexts from the live children list", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    expect(h.manager.contextOf()).toBe("page");
+    expect(h.manager.contextOf("nope")).toBe("other");
+    for (const [sid, type] of [
+      ["A", "iframe"],
+      ["B", "worker"],
+      ["C", "service_worker"],
+      ["D", "shared_worker"],
+    ] as const) {
+      h.emit({ tabId: 1 }, "Target.attachedToTarget", { ...info(type), sessionId: sid });
+    }
+    expect(["A", "B", "C", "D"].map((s) => h.manager.contextOf(s))).toEqual([
+      "iframe",
+      "worker",
+      "service_worker",
+      "other",
+    ]);
+    h.emit({ tabId: 1 }, "Target.detachedFromTarget", { sessionId: "A" });
+    expect(h.manager.contextOf("A")).toBe("other");
+  });
 });
 
 describe("detach", () => {
@@ -224,6 +258,30 @@ describe("detach", () => {
     await h.manager.attach(1);
     h.emitDetach({ tabId: 2 });
     expect(h.manager.getState().kind).toBe("attached");
+  });
+
+  it("ignores child-scoped onDetach", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDetach({ tabId: 1, sessionId: "S1" });
+    expect(h.manager.getState().kind).toBe("attached");
+  });
+
+  it("does not leak a rejection when clearing the store on onDetach", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    vi.mocked(h.store.save).mockRejectedValue(new Error("quota"));
+    h.emitDetach({ tabId: 1 });
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "tab-closed" });
+  });
+
+  it("publishes detached even if store.save rejects", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    vi.mocked(h.store.save).mockRejectedValue(new Error("quota"));
+    await h.manager.detach();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
   });
 
   it("user detach sets state itself", async () => {
@@ -339,6 +397,38 @@ describe("concurrency", () => {
     vi.mocked(h.attachApi.attach).mockRejectedValue(new Error("boom"));
     await h.manager.attach(1);
     expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("attach(1) while attach(1) is in flight joins it", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.attachApi.attach).mockImplementationOnce(() => gate.promise);
+    const p1 = h.manager.attach(1);
+    const p2 = h.manager.attach(1);
+    gate.resolve();
+    await Promise.all([p1, p2]);
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 1 });
+  });
+
+  it("attach treats already-attached as success", async () => {
+    const h = harness();
+    vi.mocked(h.attachApi.attach).mockRejectedValue(
+      new Error("Another debugger is already attached"),
+    );
+    await h.manager.attach(1);
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 1 });
+  });
+
+  it("an empty-store restore() does not strand an attach in flight", async () => {
+    const h = harness();
+    const gate = deferred();
+    vi.mocked(h.attachApi.attach).mockImplementationOnce(() => gate.promise);
+    const p1 = h.manager.attach(1);
+    await h.manager.restore();
+    gate.resolve();
+    await p1;
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 1 });
   });
 
   it("attaching the same tab again is a no-op", async () => {
