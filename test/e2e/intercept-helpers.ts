@@ -117,3 +117,28 @@ export async function drainQueue(ui: Page): Promise<void> {
     await expect(items).toHaveCount(before - 1);
   }
 }
+
+/**
+ * The toggles tick instantly in the UI but the background applies them a moment later, and
+ * nothing in the page says when. Probe with a throwaway request until one is actually paused
+ * (the queue shows it) rather than let through (it settles), then release it. Only for tests
+ * that have exactly one interception stage on.
+ */
+export async function waitUntilPausing(ui: Page, target: Page): Promise<void> {
+  let n = 0;
+  await expect
+    .poll(async () => {
+      const key = `ready${n++}`;
+      await startFetch(target, key, `/json?ready=${key}`);
+      const item = queueItem(ui, `ready=${key}`);
+      await expect
+        .poll(async () => (await item.count()) > 0 || !(await isPending(target, key)))
+        .toBe(true);
+      if ((await item.count()) === 0) return false;
+      await item.click();
+      await ui.getByTestId("forward-button").click();
+      await expect(item).toHaveCount(0);
+      return true;
+    })
+    .toBe(true);
+}

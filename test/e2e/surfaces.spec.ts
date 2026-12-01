@@ -114,7 +114,7 @@ test("popup: compact layout, one-click attach, queue, forward, drop and recent r
   await expect(popup.getByTestId("session-status")).toContainText("attached: page");
 
   // The toggle applies whether or not Chrome lets the popup open the side panel here.
-  await popup.getByTestId("intercept-toggle").check();
+  await popup.getByTestId("intercept-toggle").click();
   await expect(popup.getByTestId("intercept-toggle")).toBeChecked();
   server.reset();
   await startFetch(target, "f", "/echo?pop=forward");
@@ -208,7 +208,9 @@ test("settings: icon click behaviour is applied to the toolbar", async ({ contex
     { mode: "popup", label: "Popup", popup: true, onClick: false },
   ] as const;
   for (const c of cases) {
-    await ui.getByTestId(`setting-icon-action-${c.mode}`).check();
+    // click, not check(): the radio follows the background's echo, so it may not be ticked yet
+    // when the click returns, which check() reports as an error.
+    await ui.getByTestId(`setting-icon-action-${c.mode}`).click();
     await expect(ui.getByTestId("setting-icon-action-effective")).toHaveText(`Current: ${c.label}`);
     await expect(ui.getByTestId(`setting-icon-action-${c.mode}`)).toBeChecked();
     await expect
@@ -221,14 +223,18 @@ test("settings: icon click behaviour is applied to the toolbar", async ({ contex
   }
 });
 
-// Awaiting the UI fix that makes a popup-recent click open the drawer in the narrow panel.
-test.fixme("focus handoff: a recent request chosen in the popup is selected in the side panel", async ({
+test("focus handoff: a recent request chosen in the popup is selected in the side panel", async ({
   context,
   server,
   extensionId,
 }) => {
   const target = await openTarget(context, `${server.url}/page`);
   const popup = await openSurface(context, extensionId, "popup");
+  // Open the panel page first: the popup click also opens a real side panel (Chrome allows it
+  // for this click's gesture; it is not listed in context.pages()), and that one would take
+  // the request from storage before a panel opened afterwards could. Every open panel
+  // reacts to the storage change, so the page we hold sees it too.
+  const panel = await openSurface(context, extensionId, "sidepanel");
   await target.bringToFront();
   await popup.getByTestId("attach-this-tab").click();
   await expect(popup.getByTestId("session-status")).toContainText("attached: page");
@@ -237,14 +243,13 @@ test.fixme("focus handoff: a recent request chosen in the popup is selected in t
   const recent = popup.getByTestId("popup-recent-item").filter({ hasText: "handoff=1" });
   await expect(recent).toHaveCount(1);
   const id = await recent.getAttribute("data-id");
+  await expect(panel.getByTestId("history-row")).toHaveCount(1);
   await recent.click();
 
-  // A real panel may or may not open from this click; open the panel page ourselves so the
-  // handoff is checked either way. The focus request outlives the click for a few seconds.
-  const panel = await openSurface(context, extensionId, "sidepanel");
   await expect(panel.locator(`[data-testid="history-row"][data-id="${id}"]`)).toHaveAttribute(
     "aria-selected",
     "true",
   );
   await expect(panel.getByTestId("detail-drawer")).toBeVisible();
+  await expect(panel.getByTestId("drawer-back")).toBeFocused();
 });
