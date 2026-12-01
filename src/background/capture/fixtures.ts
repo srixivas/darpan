@@ -37,7 +37,8 @@ export function requestWillBeSent(
     wallTime: o.wallTime ?? 1700000000,
     initiator: { type: "other" },
     type: o.type ?? "Fetch",
-    ...(o.redirectResponse && { redirectResponse: o.redirectResponse }),
+    ...(o.redirectResponse && { redirectResponse: o.redirectResponse, redirectHasExtraInfo: true }),
+    hasUserGesture: false,
   } as unknown as Rwbs;
 }
 

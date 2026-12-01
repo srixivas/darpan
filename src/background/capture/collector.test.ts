@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { serializeRequest } from "../../shared/http";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { createCollector } from "./collector";
 import * as fx from "./fixtures";
@@ -305,5 +306,180 @@ describe("collector", () => {
     expect(s.collector.entries()).toHaveLength(3);
     s.collector.clear();
     expect(s.collector.entries()).toHaveLength(0);
+  });
+
+  const redirect302 = () =>
+    fx.requestWillBeSent({
+      url: "https://example.com/new",
+      timestamp: 100.1,
+      redirectResponse: fx.response({
+        status: 302,
+        statusText: "Found",
+        headers: { Location: "/new" },
+      }),
+    });
+  const first = () => fx.requestWillBeSent({ url: "https://example.com/login", method: "POST" });
+  const sc302 = () => fx.responseExtra("r1", { "set-cookie": "s=1", location: "/new" }, 302);
+  const sc200 = () => fx.responseExtra("r1", { "set-cookie": "t=2" }, 200);
+
+  it("handles redirect response ExtraInfo arriving after the redirect requestWillBeSent", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("requestWillBeSent", redirect302());
+    s.emit("responseReceivedExtraInfo", sc302());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("responseReceivedExtraInfo", sc200());
+    const [a, b] = s.collector.entries();
+    expect(a?.response?.headers).toContainEqual({ name: "set-cookie", value: "s=1" });
+    expect(b?.response?.headers).toEqual([{ name: "set-cookie", value: "t=2" }]);
+  });
+
+  it("handles redirect response ExtraInfo arriving before the redirect requestWillBeSent", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("responseReceivedExtraInfo", sc302());
+    s.emit("requestWillBeSent", redirect302());
+    s.emit("responseReceivedExtraInfo", sc200());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    const [a, b] = s.collector.entries();
+    expect(a?.response?.headers).toContainEqual({ name: "set-cookie", value: "s=1" });
+    expect(b?.response?.headers).toEqual([{ name: "set-cookie", value: "t=2" }]);
+  });
+
+  it("matches request ExtraInfo to the right redirect hop in both orders", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", first());
+    s.emit("requestWillBeSent", redirect302());
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r1", { Cookie: "hop=1" }));
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r1", { Cookie: "hop=2" }));
+    let [a, b] = s.collector.entries();
+    expect(a?.request.headers).toEqual([{ name: "Cookie", value: "hop=1" }]);
+    expect(b?.request.headers).toEqual([{ name: "Cookie", value: "hop=2" }]);
+
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r2", { Cookie: "hop=1" }));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r2" }));
+    s.emit("requestWillBeSentExtraInfo", fx.requestExtra("r2", { Cookie: "hop=2" }));
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r2",
+        timestamp: 101,
+        redirectResponse: fx.response({ status: 302 }),
+      }),
+    );
+    [a, b] = s.collector.entries().slice(2);
+    expect(a?.request.headers).toEqual([{ name: "Cookie", value: "hop=1" }]);
+    expect(b?.request.headers).toEqual([{ name: "Cookie", value: "hop=2" }]);
+  });
+
+  it("applies final ExtraInfo that arrives after loadingFinished", async () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("loadingFinished", fx.loadingFinished("r1"));
+    s.emit("responseReceivedExtraInfo", sc200());
+    await s.flush();
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "set-cookie", value: "t=2" },
+    ]);
+  });
+
+  it("skips ExtraInfo bookkeeping when hasExtraInfo is false", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", { ...fx.responseReceived("r1"), hasExtraInfo: false });
+    s.emit("loadingFinished", fx.loadingFinished("r1"));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r1" }));
+    s.emit("responseReceivedExtraInfo", sc200());
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "Content-Type", value: "text/plain" },
+    ]);
+  });
+
+  it("ignores body fetches that resolve after stop()", async () => {
+    const s = setup();
+    let release: (v: unknown) => void = () => undefined;
+    s.setRespond(() => new Promise((r) => (release = r)));
+    const stop = s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("loadingFinished", fx.loadingFinished("r1"));
+    const n = s.changes.length;
+    stop();
+    release({ body: "late", base64Encoded: false });
+    await s.flush();
+    expect(s.changes.length).toBe(n);
+    expect(s.collector.entries()[0]?.response?.body).toBeUndefined();
+  });
+
+  it("does not inherit slots across restart", () => {
+    const s = setup();
+    const stop = s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    stop();
+    s.collector.start(TAB);
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    expect(s.collector.entries()[0]?.response).toBeUndefined();
+  });
+
+  it("caps live slots", () => {
+    const s = setup({ capacity: 2 });
+    s.collector.start(TAB);
+    for (let i = 0; i < 5; i++) s.emit("requestWillBeSentExtraInfo", fx.requestExtra(`x${i}`, {}));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "x0" }));
+    // x0's stray ExtraInfo was dropped with its slot, so the entry keeps the event's headers.
+    expect(s.collector.entries()[0]?.request.headers).toEqual([{ name: "Accept", value: "*/*" }]);
+  });
+
+  it("drops the slot when its entry is evicted", () => {
+    const s = setup({ capacity: 1 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }));
+    s.emit("responseReceived", fx.responseReceived("a"));
+    expect(s.collector.entries().map((e) => e.requestId)).toEqual(["b"]);
+    expect(s.changes.at(-1)?.[0]?.requestId).toBe("b");
+  });
+
+  it("records empty bodies for 204 and HEAD without fetching", async () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", fx.responseReceived("r1", { status: 204 }));
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 0 }));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r2", method: "HEAD" }));
+    s.emit("responseReceived", fx.responseReceived("r2"));
+    s.emit("loadingFinished", fx.loadingFinished("r2"));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    for (const e of s.collector.entries()) expect(e.response?.body).toEqual({ base64: "" });
+  });
+
+  it("flags non-ASCII getRequestPostData fallback as incomplete", async () => {
+    const s = setup();
+    s.setRespond(() => ({ postData: "h\u00e9", base64Encoded: false }));
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ method: "POST", hasPostData: true }));
+    await s.flush();
+    expect(s.collector.entries()[0]?.flags.requestBodyIncomplete).toBe(true);
+  });
+
+  it("serializes an h2 request without Host using the URL host", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ url: "https://example.com/p" }));
+    s.emit(
+      "requestWillBeSentExtraInfo",
+      fx.requestExtra("r1", { ":authority": "example.com", ":method": "GET", accept: "*/*" }),
+    );
+    const req = s.collector.entries()[0]?.request;
+    expect(req && serializeRequest(req)).toBe(
+      "GET /p HTTP/1.1\r\nHost: example.com\r\naccept: */*\r\n\r\n",
+    );
   });
 });

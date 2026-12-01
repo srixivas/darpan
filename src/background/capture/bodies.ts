@@ -4,15 +4,22 @@ import { bodyFromCdp } from "./convert";
 
 const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Request body Chrome did not inline; undefined means it could not be fetched. */
+/**
+ * Request body Chrome did not inline; undefined means it could not be fetched.
+ * The CDP string is decoded text, so non-ASCII content may not match the wire bytes:
+ * `lossy` tells the caller to flag the body as incomplete.
+ */
 export async function fetchRequestBody(
   cdp: Cdp,
   target: CdpTarget,
   requestId: string,
-): Promise<Body | undefined> {
+): Promise<{ body: Body; lossy: boolean } | undefined> {
   try {
     const { postData } = await cdp.send(target, "Network.getRequestPostData", { requestId });
-    return bodyFromCdp(postData, false);
+    return {
+      body: bodyFromCdp(postData, false),
+      lossy: [...postData].some((c) => c.charCodeAt(0) > 0x7f),
+    };
   } catch {
     return undefined;
   }
