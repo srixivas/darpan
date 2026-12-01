@@ -34,10 +34,18 @@ export interface InterceptEngine {
   setScope(scope: Scope): Promise<void>;
   forward(id: string, editedRaw?: string): Promise<ForwardResult>;
   drop(id: string): Promise<ForwardResult>;
+  /** One result per id, in order; never rejects. */
+  forwardMany(ids: string[]): Promise<ForwardResult[]>;
+  dropMany(ids: string[]): Promise<ForwardResult[]>;
   /** Continue everything, then disable request interception. */
   forwardAll(): Promise<void>;
   /** Continue everything without changing the enabled state. */
   releaseAll(reason: string): Promise<void>;
+  /**
+   * Releases pauses left by a previous service-worker lifetime on the restored tab, then clears
+   * them from the store. Runs at most once; setEnabled(true) runs it first if it has not run yet.
+   */
+  recover(tabId: number): Promise<void>;
   onChange(l: () => void): () => void;
   childExtras(child: { sessionId: string; type: string }): Array<{
     method: "Fetch.enable";
@@ -53,4 +61,6 @@ export type InterceptDeps = {
   collector: Pick<Collector, "markIntercept">;
   badge: (count: number) => void;
   now(): number;
+  /** Failures nobody awaits. Gets the CDP method and error only, never request contents. */
+  log?: (msg: string, err: unknown) => void;
 };

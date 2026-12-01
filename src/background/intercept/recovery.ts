@@ -1,6 +1,6 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import type { PausedRecord, PausedStore } from "./types";
+import type { PausedRecord } from "./types";
 
 export type RecoveryResult = {
   released: number;
@@ -10,31 +10,32 @@ export type RecoveryResult = {
 // Chrome's answer for a pause it no longer holds (already released, or its page went away).
 const GONE = /invalid interception ?id/i;
 
-const targetOf = (r: PausedRecord): CdpTarget =>
-  r.sessionId === undefined ? { tabId: r.tabId } : { tabId: r.tabId, sessionId: r.sessionId };
+const targetOf = (tabId: number, sessionId?: string): CdpTarget =>
+  sessionId === undefined ? { tabId } : { tabId, sessionId };
 
 /**
- * Releases pauses persisted by a previous service-worker lifetime: Chrome keeps them paused and
- * does not redeliver their events (P1 Probe 6). Must run before interception is re-enabled, since
- * the engine overwrites the store on its first queue change. `tabId` is the restored session's tab
- * (null when none was restored: the debugger, and with it every pause, is gone).
+ * Releases pauses left by a previous service-worker lifetime: Chrome keeps them paused and does
+ * not redeliver their events (P1 Probe 6). Persisted ids are continued one by one; then, because a
+ * pause queued just before the worker died may never have been persisted, Fetch.disable is sent to
+ * the root and every persisted session, which releases everything paused there (Probe 6).
  */
-export async function recoverPaused(deps: {
+export async function releasePersisted(deps: {
   cdp: Pick<Cdp, "send">;
-  store: PausedStore;
-  tabId: number | null;
+  records: readonly PausedRecord[];
+  tabId: number;
 }): Promise<RecoveryResult> {
-  const records = await deps.store.load();
-  const result: RecoveryResult = { released: 0, failed: [] };
-  if (records.length === 0) return result;
-  const mine = records.filter((r) => r.tabId === deps.tabId);
+  const { cdp, tabId } = deps;
+  const mine = deps.records.filter((r) => r.tabId === tabId);
   const outcomes = await Promise.allSettled(
     mine.map((r) =>
       Promise.resolve().then(() =>
-        deps.cdp.send(targetOf(r), "Fetch.continueRequest", { requestId: r.fetchRequestId }),
+        cdp.send(targetOf(tabId, r.sessionId), "Fetch.continueRequest", {
+          requestId: r.fetchRequestId,
+        }),
       ),
     ),
   );
+  const result: RecoveryResult = { released: 0, failed: [] };
   outcomes.forEach((o, i) => {
     const rec = mine[i];
     if (!rec) return;
@@ -43,6 +44,10 @@ export async function recoverPaused(deps: {
       result.failed.push({ fetchRequestId: rec.fetchRequestId, error: errorMessage(o.reason) });
     }
   });
-  await deps.store.save([]);
+  const sessions = new Set(mine.flatMap((r) => (r.sessionId === undefined ? [] : [r.sessionId])));
+  const targets = [targetOf(tabId), ...[...sessions].map((s) => targetOf(tabId, s))];
+  await Promise.allSettled(
+    targets.map((t) => Promise.resolve().then(() => cdp.send(t, "Fetch.disable"))),
+  );
   return result;
 }

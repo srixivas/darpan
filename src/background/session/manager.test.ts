@@ -533,6 +533,18 @@ describe("child setup extras", () => {
     expect(h2.manager.getState().kind).toBe("attached");
   });
 
+  it("never asks for extras for a waiting child of a foreign tab", async () => {
+    const extras = vi.fn(fetchEnable);
+    const h = harness({ extras });
+    await h.manager.attach(1);
+    h.sent.length = 0;
+    h.emit({ tabId: 9 }, "Target.attachedToTarget", info("iframe"));
+    await flush();
+    expect(extras).not.toHaveBeenCalled();
+    expect(methods(h.sent)).toContain("Runtime.runIfWaitingForDebugger");
+    expect(methods(h.sent)).not.toContain("Fetch.enable");
+  });
+
   it("asks for extras for unknown child types too", async () => {
     const extras = vi.fn(() => []);
     const h = harness({ extras });

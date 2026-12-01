@@ -179,7 +179,9 @@ export function createSessionManager(deps: {
     // Resume any waiting child even before we know our tab (e.g. an event that woke a restarted
     // service worker); every event from chrome.debugger belongs to our own session.
     if ("tabId" in target && (params.waitingForDebugger || isOurTab(target))) {
-      void setupChild(cdp, target.tabId, sessionId, targetInfo.type, childSetupExtras);
+      // Extras (e.g. Fetch.enable) only for our own tab: a foreign child is resumed and left alone.
+      const extras = isOurTab(target) ? childSetupExtras : undefined;
+      void setupChild(cdp, target.tabId, sessionId, targetInfo.type, extras);
     }
     if (!isOurTab(target)) return;
     children.push({ sessionId, type: targetInfo.type, url: targetInfo.url });

@@ -9,7 +9,7 @@ import type { PausedRecord } from "./types";
 type Sent = { target: CdpTarget; method: string; params?: Record<string, unknown> };
 type Handler = (t: CdpTarget, p: unknown) => void;
 
-function harness() {
+function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void } = {}) {
   const handlers = new Map<string, Set<Handler>>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
   const sent: Sent[] = [];
@@ -35,11 +35,12 @@ function harness() {
   ];
   const saved: PausedRecord[][] = [];
   const store = {
-    load: vi.fn(() => Promise.resolve([])),
+    load: vi.fn(() => Promise.resolve(opts.persisted ?? [])),
     save: vi.fn((r: PausedRecord[]) => (saved.push(r), Promise.resolve())),
   };
   const collector = { markIntercept: vi.fn() };
-  const badge = vi.fn();
+  const badge = vi.fn(opts.badge ?? (() => undefined));
+  const log = vi.fn();
   let tabId: number | null = 1;
   const engine = createInterceptEngine({
     cdp,
@@ -48,6 +49,7 @@ function harness() {
     store,
     collector,
     badge,
+    log,
     now: () => 1000,
   });
   return {
@@ -56,6 +58,8 @@ function harness() {
     saved,
     collector,
     badge,
+    log,
+    store,
     setRespond: (r: typeof respond) => (respond = r),
     setTab: (id: number | null) => (tabId = id),
     setSessions: (s: typeof sessions) => (sessions = s),
@@ -106,6 +110,7 @@ const continued = (sent: Sent[]) =>
 
 async function enabled(scope: Scope = DEFAULT_SCOPE) {
   const h = harness();
+  await h.engine.recover(1);
   await h.engine.setScope(scope);
   await h.engine.setEnabled(true);
   h.clearSent();
@@ -115,6 +120,8 @@ async function enabled(scope: Scope = DEFAULT_SCOPE) {
 describe("enable / disable", () => {
   it("enables Fetch on root, iframe and service worker sessions only", async () => {
     const h = harness();
+    await h.engine.recover(1);
+    h.clearSent();
     await h.engine.setEnabled(true);
     const patterns = patternsFor(DEFAULT_SCOPE, "Request");
     expect(h.sent).toEqual([
@@ -153,6 +160,8 @@ describe("enable / disable", () => {
 
   it("a failing session does not stop the others", async () => {
     const h = harness();
+    await h.engine.recover(1);
+    h.clearSent();
     h.setRespond((s) =>
       s.target.sessionId === "F" ? Promise.reject(new Error("x")) : Promise.resolve({}),
     );
@@ -404,5 +413,188 @@ describe("release paths", () => {
     off();
     await h.engine.forward("root:f1");
     expect(l).toHaveBeenCalledTimes(1);
+  });
+});
+
+const ENABLE3 = ["Fetch.enable", "Fetch.enable", "Fetch.enable"];
+const DISABLE3 = ["Fetch.disable", "Fetch.disable", "Fetch.disable"];
+
+describe("serialized toggles", () => {
+  it("off then on with an empty queue ends enabled on the wire", async () => {
+    const h = await enabled();
+    await Promise.all([h.engine.setEnabled(false), h.engine.setEnabled(true)]);
+    expect(methods(h.sent)).toEqual([...DISABLE3, ...ENABLE3]);
+    expect(h.engine.getState().requests).toBe(true);
+  });
+
+  it("off then on with a queued item releases it, then ends enabled", async () => {
+    const h = await enabled();
+    h.pause();
+    await Promise.all([h.engine.setEnabled(false), h.engine.setEnabled(true)]);
+    expect(methods(h.sent)).toEqual(["Fetch.continueRequest", ...DISABLE3, ...ENABLE3]);
+    expect(h.engine.getState().requests).toBe(true);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("forwardAll racing an enable keeps the wire and state in step", async () => {
+    const h = await enabled();
+    h.pause();
+    await Promise.all([h.engine.forwardAll(), h.engine.setEnabled(true)]);
+    expect(methods(h.sent)).toEqual(["Fetch.continueRequest", ...DISABLE3, ...ENABLE3]);
+    expect(h.engine.getState().requests).toBe(true);
+  });
+
+  it("a scope change queued behind a disable does not re-enable", async () => {
+    const h = await enabled();
+    await Promise.all([
+      h.engine.setEnabled(false),
+      h.engine.setScope({ ...DEFAULT_SCOPE, methods: ["POST"] }),
+    ]);
+    expect(methods(h.sent)).toEqual(DISABLE3);
+  });
+});
+
+describe("recover", () => {
+  const old: PausedRecord[] = [
+    { fetchRequestId: "old", tabId: 1 },
+    { fetchRequestId: "old2", sessionId: "F", tabId: 1 },
+  ];
+
+  it("continues persisted pauses, disables Fetch as a backstop and clears the store", async () => {
+    const h = harness({ persisted: old });
+    await h.engine.recover(1);
+    expect(h.sent.map((s) => [s.target.sessionId ?? "root", s.method])).toEqual([
+      ["root", "Fetch.continueRequest"],
+      ["F", "Fetch.continueRequest"],
+      ["root", "Fetch.disable"],
+      ["F", "Fetch.disable"],
+    ]);
+    await flush();
+    expect(h.saved.at(-1)).toEqual([]);
+    await h.engine.recover(1);
+    expect(h.sent).toHaveLength(4);
+  });
+
+  it("enable before recover still recovers first and never wipes a live record", async () => {
+    const h = harness({ persisted: old });
+    await h.engine.setEnabled(true);
+    expect(methods(h.sent)).toEqual([
+      "Fetch.continueRequest",
+      "Fetch.continueRequest",
+      "Fetch.disable",
+      "Fetch.disable",
+      ...ENABLE3,
+    ]);
+    h.pause({ requestId: "live" });
+    await h.engine.recover(1);
+    expect(h.sent).toHaveLength(7);
+    await flush();
+    expect(h.saved.at(-1)).toEqual([{ fetchRequestId: "live", tabId: 1 }]);
+    expect(h.saved.flat().some((r) => r.fetchRequestId === "old")).toBe(false);
+  });
+
+  it("a recover that finds interception enabled releases, backstops and re-enables", async () => {
+    const h = harness({ persisted: old });
+    h.setTab(null);
+    await h.engine.setEnabled(true);
+    h.setTab(1);
+    h.pause({ requestId: "live" });
+    h.clearSent();
+    await h.engine.recover(1);
+    expect(continued(h.sent)).toEqual(["live", "old", "old2"]);
+    expect(methods(h.sent).slice(3)).toEqual(["Fetch.disable", "Fetch.disable", ...ENABLE3]);
+    expect(h.engine.queue()).toEqual([]);
+    expect(h.engine.getState().requests).toBe(true);
+  });
+
+  it("a failing store load still lets recovery and enable proceed", async () => {
+    const h = harness();
+    h.store.load.mockImplementationOnce(() => Promise.reject(new Error("quota")));
+    await h.engine.setEnabled(true);
+    expect(h.engine.getState().requests).toBe(true);
+  });
+});
+
+describe("hardening", () => {
+  it("clears a stale badge at creation", () => {
+    const h = harness();
+    expect(h.badge).toHaveBeenCalledWith(0);
+  });
+
+  it("a throwing badge does not stop queueing or listeners", async () => {
+    const h = harness({
+      badge: () => {
+        throw new Error("no action");
+      },
+    });
+    await h.engine.recover(1);
+    await h.engine.setEnabled(true);
+    const l = vi.fn();
+    h.engine.onChange(l);
+    h.pause();
+    expect(h.engine.queue()).toHaveLength(1);
+    expect(l).toHaveBeenCalled();
+  });
+
+  it("a failure while queueing falls back to a plain continue", async () => {
+    const h = await enabled();
+    h.collector.markIntercept.mockImplementationOnce(() => {
+      throw new Error("bad");
+    });
+    h.pause();
+    expect(continued(h.sent)).toEqual(["f1"]);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("logs a failed auto-continue with the method only", async () => {
+    const h = harness();
+    const err = new Error("gone");
+    h.setRespond(() => Promise.reject(err));
+    h.pause({ url: "https://example.com/secret?token=1" });
+    await flush();
+    expect(h.log).toHaveBeenCalledWith("auto-continue failed: Fetch.continueRequest", err);
+    expect(JSON.stringify(h.log.mock.calls[0]?.[0])).not.toContain("secret");
+  });
+
+  it("reports both errors when the fallback continue also fails", async () => {
+    const h = await enabled();
+    h.pause();
+    h.setRespond((s) => Promise.reject(new Error(s.params?.method ? "Unsafe" : "Detached")));
+    const r = await h.engine.forward("root:f1", firstRaw(h).replace(/^GET/, "PUT"));
+    expect(r.error).toBe("Unsafe; fallback continue failed: Detached (request may still be held)");
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("reports a failed unedited forward as possibly still held", async () => {
+    const h = await enabled();
+    h.pause();
+    h.setRespond(() => Promise.reject(new Error("Detached")));
+    const r = await h.engine.forward("root:f1");
+    expect(r.error).toBe("continue failed: Detached (request may still be held)");
+  });
+});
+
+describe("bulk", () => {
+  it("forwardMany returns a result per id", async () => {
+    const h = await enabled();
+    h.pause({ requestId: "a" });
+    h.pause({ requestId: "b" });
+    const r = await h.engine.forwardMany(["root:a", "root:x", "root:b"]);
+    expect(r.map((x) => [x.id, x.ok])).toEqual([
+      ["root:a", true],
+      ["root:x", false],
+      ["root:b", true],
+    ]);
+    expect(continued(h.sent)).toEqual(["a", "b"]);
+  });
+
+  it("dropMany fails each request", async () => {
+    const h = await enabled();
+    h.pause({ requestId: "a" });
+    h.pause({ requestId: "b" });
+    const r = await h.engine.dropMany(["root:a", "root:b"]);
+    expect(r.every((x) => x.ok)).toBe(true);
+    expect(methods(h.sent)).toEqual(["Fetch.failRequest", "Fetch.failRequest"]);
+    expect(h.engine.queue()).toEqual([]);
   });
 });

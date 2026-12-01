@@ -52,6 +52,15 @@ describe("toPausedItem", () => {
     expect(item.request.body).toEqual({ base64: "", unavailable: "not provided by Chrome" });
   });
 
+  it("marks a body with a file-backed entry as unavailable instead of truncating it", () => {
+    const bytes = bytesToBase64(new Uint8Array([1, 2]));
+    const item = toPausedItem({ tabId: 1 }, event({ postDataEntries: [{ bytes }, {}] }), 0);
+    expect(item.request.body).toEqual({
+      base64: "",
+      unavailable: "part of the body is not provided by Chrome (file upload)",
+    });
+  });
+
   it("records only what release needs", () => {
     const root = toPausedItem({ tabId: 1 }, event(), 0);
     expect(toRecord(root, 1)).toEqual({ fetchRequestId: "f1", tabId: 1 });

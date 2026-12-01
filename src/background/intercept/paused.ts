@@ -22,7 +22,13 @@ export function toPausedItem(
     headers: wireHeaders(p.request.headers),
   };
   const body = inlineRequestBody(p.request);
-  if (body) request.body = body;
+  if (p.request.postDataEntries?.some((e) => e.bytes === undefined)) {
+    // A file-backed part has no bytes here; a partial body must never be forwarded as if complete.
+    request.body = {
+      base64: "",
+      unavailable: "part of the body is not provided by Chrome (file upload)",
+    };
+  } else if (body) request.body = body;
   else if (p.request.hasPostData) {
     // Chrome omits large bodies from the event; the editor must not present them as empty.
     request.body = { base64: "", unavailable: "not provided by Chrome" };
