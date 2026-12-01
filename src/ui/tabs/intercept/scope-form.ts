@@ -1,3 +1,4 @@
+import { isScope } from "../../../shared/filter/scope-guard";
 import {
   compileScope,
   type ResourceType,
@@ -6,7 +7,7 @@ import {
 } from "../../../shared/filter/scope";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
-export const RESOURCE_TYPES: readonly ResourceType[] = [
+export const SCOPE_TYPE_CHIPS: readonly ResourceType[] = [
   "Document",
   "XHR",
   "Fetch",
@@ -60,8 +61,15 @@ export function buildScope(form: ScopeForm): Scope {
   };
 }
 
-/** The same check the background applies, so a scope shown as valid is never rejected there. */
+/**
+ * Mirrors what the background accepts: regexes must compile, and the scope must also pass the
+ * protocol guard (pattern length, rule count, method tokens), or the message would be dropped.
+ */
 export function validateForm(form: ScopeForm): string | null {
-  const result = compileScope(buildScope(form));
-  return result.ok ? null : result.error;
+  const scope = buildScope(form);
+  const result = compileScope(scope);
+  if (!result.ok) return result.error;
+  return isScope(scope)
+    ? null
+    : "Scope rejected: too many rules, a pattern over 2000 characters, or an invalid method";
 }

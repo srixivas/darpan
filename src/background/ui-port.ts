@@ -41,7 +41,9 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   /** Forgets a port once, however it went; the last one going ends interception. */
   function drop(port: PortLike): void {
     if (!ports.delete(port)) return;
-    intercept.uiDisconnected().catch(() => undefined);
+    intercept
+      .uiDisconnected()
+      .catch((err: unknown) => log("intercept cleanup after UI disconnect failed", err));
     if (ports.size > 0) return;
     clearTimeout(timer);
     timer = undefined;

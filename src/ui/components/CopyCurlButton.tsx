@@ -4,7 +4,8 @@ import type { HttpRequest } from "../../shared/http";
 import { copyText } from "./clipboard";
 import { CurlModal } from "./CurlModal";
 
-export type RequestSource = { ok: true; request: HttpRequest } | { ok: false; error: string };
+export type RequestSource =
+  { ok: true; request: HttpRequest; note?: string } | { ok: false; error: string };
 
 type Props = { source: () => RequestSource; disabled?: boolean };
 
@@ -21,9 +22,9 @@ export function CopyCurlButton({ source, disabled }: Props) {
       return;
     }
     const text = toCurl(src.request, { includeCookies: cookies });
-    if (await copyText(text)) setStatus("Copied");
+    if (await copyText(text)) setStatus(src.note ? `Copied; ${src.note}` : "Copied");
     else {
-      setStatus("");
+      setStatus(src.note ?? "");
       setFallback(text);
     }
   }

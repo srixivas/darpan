@@ -1,17 +1,21 @@
 import type { PausedItemDto } from "../../../shared/dto";
-import { parseRawRequest } from "../../../shared/http";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { drop, forward } from "../../state/intercept-actions";
 import { drafts, wantResponse } from "../../state/intercept-state";
 import { draftText, isEdited, setDraft, toggleId } from "../../state/intercept-store";
+import { curlRequestFromRaw } from "./curl-source";
+import { mac } from "./intercept-keys";
 import { RawEditor } from "./RawEditor";
+import { ariaShortcut, shortcutLabel, type ShortcutAction } from "./shortcut";
 
 function curlSource(item: PausedItemDto): RequestSource {
   if (item.stage !== "request") return { ok: false, error: "only requests can be copied" };
-  const parsed = parseRawRequest(draftText(drafts.value, item), {
-    scheme: item.url.startsWith("http://") ? "http" : "https",
-  });
-  return parsed.ok ? { ok: true, request: parsed.value } : { ok: false, error: parsed.error };
+  const scheme = item.url.startsWith("http://") ? "http" : "https";
+  return curlRequestFromRaw(draftText(drafts.value, item), scheme);
+}
+
+function Kbd({ action }: { action: ShortcutAction }) {
+  return <kbd>{shortcutLabel(action, mac)}</kbd>;
 }
 
 export function ItemPanel({ item }: { item: PausedItemDto }) {
@@ -62,8 +66,14 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
       />
       <div class="item-actions">
-        <button type="button" data-testid="forward-button" onClick={() => forward(item)}>
-          Forward
+        <button
+          type="button"
+          data-testid="forward-button"
+          title={`Forward (${shortcutLabel("forward", mac)})`}
+          aria-keyshortcuts={ariaShortcut("forward", mac)}
+          onClick={() => forward(item)}
+        >
+          Forward <Kbd action="forward" />
         </button>
         {isRequest && (
           <label>
@@ -80,14 +90,21 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <button
             type="button"
             data-testid="forward-intercept-response-button"
-            title="Ctrl/Cmd+Shift+Enter"
+            title={`Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`}
+            aria-keyshortcuts={ariaShortcut("forwardIntercept", mac)}
             onClick={() => forward(item, true)}
           >
-            Forward + intercept response
+            Forward + intercept response <Kbd action="forwardIntercept" />
           </button>
         )}
-        <button type="button" data-testid="drop-button" onClick={() => drop(item)}>
-          Drop
+        <button
+          type="button"
+          data-testid="drop-button"
+          title={`Drop (${shortcutLabel("drop", mac)})`}
+          aria-keyshortcuts={ariaShortcut("drop", mac)}
+          onClick={() => drop(item)}
+        >
+          Drop <Kbd action="drop" />
         </button>
         <CopyCurlButton source={() => curlSource(item)} disabled={!isRequest} />
         <button type="button" disabled title="coming in P5">

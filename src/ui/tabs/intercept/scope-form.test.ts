@@ -26,4 +26,11 @@ describe("scope form", () => {
     const form = { ...scopeToForm(DEFAULT_SCOPE), includeText: "(a+)+", includeRegex: true };
     expect(validateForm(form)).toMatch(/too slow/);
   });
+  it("rejects what the protocol guard would drop", () => {
+    const base = scopeToForm(DEFAULT_SCOPE);
+    expect(validateForm({ ...base, includeText: "a".repeat(2001) })).toMatch(/rejected/);
+    expect(validateForm({ ...base, includeText: "x\n".repeat(201) })).toMatch(/rejected/);
+    expect(validateForm({ ...base, methods: ["BAD METHOD"] })).toMatch(/rejected/);
+    expect(validateForm({ ...base, includeText: "a".repeat(2000) })).toBeNull();
+  });
 });

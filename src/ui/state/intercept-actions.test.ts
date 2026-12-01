@@ -1,0 +1,182 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PausedItemDto } from "../../shared/dto";
+import { DEFAULT_SCOPE } from "../../shared/filter/scope";
+import { MAX_IDS, MAX_RAW_CHARS, type UiToBg } from "../../shared/messages";
+
+const sent: UiToBg[] = [];
+vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
+
+const { bulkConfirm, drafts, intercept, results, wantResponse } = await import("./intercept-state");
+const actions = await import("./intercept-actions");
+const { setDraft } = await import("./intercept-store");
+
+const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => ({
+  id,
+  stage: "request",
+  method: "GET",
+  url: `https://example.com/${id}`,
+  resourceType: "XHR",
+  pausedAt: 0,
+  raw: `GET /${id} HTTP/1.1\r\n\r\n`,
+  redirect: false,
+  notes: [],
+  setCookies: [],
+  streaming: false,
+  ...over,
+});
+
+function setQueue(queue: PausedItemDto[]): void {
+  intercept.value = { state: { requests: true, responses: false, scope: DEFAULT_SCOPE }, queue };
+}
+const edit = (i: PausedItemDto) => (drafts.value = setDraft(drafts.value, i, `${i.raw}X`));
+
+beforeEach(() => {
+  sent.length = 0;
+  drafts.value = new Map();
+  wantResponse.value = new Set();
+  bulkConfirm.value = null;
+  results.value = [];
+});
+
+describe("forward", () => {
+  it("sends the draft only when edited", () => {
+    const a = item("a");
+    const b = item("b");
+    setQueue([a, b]);
+    edit(b);
+    actions.forward(a);
+    actions.forward(b);
+    expect(sent[0]).toEqual({ type: "intercept.forward", id: "a" });
+    expect(sent[1]).toMatchObject({ id: "b", raw: `${b.raw}X` });
+  });
+  it("reports an oversized draft locally instead of sending", () => {
+    const a = item("a");
+    setQueue([a]);
+    drafts.value = new Map([["a", "x".repeat(MAX_RAW_CHARS + 1)]]);
+    actions.forward(a);
+    expect(sent).toEqual([]);
+    expect(results.value[0]).toMatchObject({ id: "a", ok: false });
+  });
+  it("adds interceptResponse for a ticked request item", () => {
+    const a = item("a");
+    setQueue([a]);
+    wantResponse.value = new Set(["a"]);
+    actions.forward(a);
+    expect(sent[0]).toMatchObject({ interceptResponse: true });
+  });
+});
+
+describe("bulk", () => {
+  it("chunks ids to the protocol limit", () => {
+    const many = Array.from({ length: MAX_IDS + 1 }, (_, i) => item(`i${i}`));
+    setQueue(many);
+    actions.forwardMany(many.map((i) => i.id));
+    expect(sent.map((m) => (m.type === "intercept.forwardMany" ? m.ids.length : 0))).toEqual([
+      MAX_IDS,
+      1,
+    ]);
+    sent.length = 0;
+    actions.dropMany(many.map((i) => i.id));
+    expect(sent).toHaveLength(2);
+  });
+  it("asks before discarding edits and sends nothing yet", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    edit(a);
+    actions.forwardMany(["a", "b"]);
+    expect(sent).toEqual([]);
+    expect(bulkConfirm.value).toMatchObject({ editedCount: 1, all: false });
+  });
+  it("cancel sends nothing", () => {
+    const a = item("a");
+    setQueue([a]);
+    edit(a);
+    actions.forwardMany(["a"]);
+    actions.resolveBulk("cancel");
+    expect(sent).toEqual([]);
+    expect(bulkConfirm.value).toBeNull();
+  });
+  it("originals forwards everything in bulk without drafts", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    edit(a);
+    actions.forwardMany(["a", "b"]);
+    actions.resolveBulk("originals");
+    expect(sent).toEqual([{ type: "intercept.forwardMany", ids: ["a", "b"] }]);
+  });
+  it("edited sends edited items one by one, then the rest in bulk", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    edit(a);
+    actions.forwardMany(["a", "b"]);
+    actions.resolveBulk("edited");
+    expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", raw: `${a.raw}X` });
+    expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
+  });
+  it("forward all sends edited items first, then forwardAll", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    edit(a);
+    actions.forwardMany(["a", "b"], true);
+    actions.resolveBulk("edited");
+    expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.forwardAll"]);
+  });
+  it("ticked response interception survives bulk paths", () => {
+    const a = item("a");
+    setQueue([a, item("b")]);
+    wantResponse.value = new Set(["a"]);
+    actions.forwardMany(["a", "b"]);
+    expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", interceptResponse: true });
+    expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
+    sent.length = 0;
+    actions.forwardMany(["a", "b"], true);
+    expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.forwardAll"]);
+  });
+});
+
+describe("disableRequests", () => {
+  it("turns interception off at once when nothing is edited", () => {
+    setQueue([item("a")]);
+    actions.disableRequests();
+    expect(sent.at(-1)).toEqual({ type: "intercept.set", requests: false });
+  });
+  it("asks first when edits exist, and turns off after the choice", () => {
+    const a = item("a");
+    setQueue([a]);
+    edit(a);
+    actions.disableRequests();
+    expect(sent).toEqual([]);
+    actions.resolveBulk("edited");
+    expect(sent.map((m) => m.type)).toEqual(["intercept.forward", "intercept.set"]);
+  });
+});
+
+describe("applyIntercept", () => {
+  it("prunes drafts and selects the next visible item", async () => {
+    const { applyIntercept, selectedId, filterText } = await import("./intercept-state");
+    const a = item("a");
+    const b = item("b", { method: "POST" });
+    const c = item("c");
+    filterText.value = "";
+    setQueue([a, b, c]);
+    selectedId.value = "b";
+    edit(b);
+    applyIntercept({ state: intercept.value.state, queue: [a, c] });
+    expect(selectedId.value).toBe("c");
+    expect(drafts.value.size).toBe(0);
+  });
+
+  it("moves the selection off an item the new filter hides", async () => {
+    const { setFilter, selectedId } = await import("./intercept-state");
+    const a = item("a");
+    const b = item("b", { method: "POST" });
+    setQueue([a, b]);
+    selectedId.value = "a";
+    setFilter("post");
+    expect(selectedId.value).toBe("b");
+    setFilter("nothing-matches");
+    expect(selectedId.value).toBeNull();
+    setFilter("");
+    expect(selectedId.value).toBe("a");
+  });
+});

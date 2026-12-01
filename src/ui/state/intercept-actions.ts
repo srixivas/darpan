@@ -1,5 +1,5 @@
 import type { PausedItemDto } from "../../shared/dto";
-import { MAX_IDS } from "../../shared/messages";
+import { MAX_IDS, MAX_RAW_CHARS } from "../../shared/messages";
 import { send } from "./bg-client";
 import {
   bulkConfirm,
@@ -17,19 +17,29 @@ function beginAction(): void {
   resultLabels.value = new Map(intercept.value.queue.map((i) => [i.id, `${i.method} ${i.url}`]));
 }
 
-export function forward(item: PausedItemDto, interceptResponse = false): void {
-  beginAction();
-  sendForward(item, interceptResponse);
-}
-
-function sendForward(item: PausedItemDto, interceptResponse = false): void {
+/** Sends one item. `withDraft` false forwards the original even when an edit exists. */
+function sendForward(item: PausedItemDto, interceptResponse = false, withDraft = true): void {
   const want = (interceptResponse || wantResponse.value.has(item.id)) && item.stage === "request";
+  const raw = withDraft && drafts.value.has(item.id) ? draftText(drafts.value, item) : undefined;
+  if (raw !== undefined && raw.length > MAX_RAW_CHARS) {
+    // The protocol would reject it; say so here instead of silently doing nothing.
+    results.value = [
+      ...results.value,
+      { id: item.id, ok: false, warnings: [], error: "Edited message is over 10 MB; not sent" },
+    ];
+    return;
+  }
   send({
     type: "intercept.forward",
     id: item.id,
-    ...(drafts.value.has(item.id) ? { raw: draftText(drafts.value, item) } : {}),
+    ...(raw !== undefined ? { raw } : {}),
     ...(want ? { interceptResponse: true } : {}),
   });
+}
+
+export function forward(item: PausedItemDto, interceptResponse = false): void {
+  beginAction();
+  sendForward(item, interceptResponse);
 }
 
 export function drop(item: PausedItemDto): void {
@@ -48,35 +58,56 @@ export function dropMany(ids: readonly string[]): void {
   chunked("dropMany", ids);
 }
 
+type Plan = { all: boolean; disable: boolean; withDrafts: boolean };
+
+/**
+ * Items that need their own message (an edit to send, or a response to intercept) go first, then
+ * the rest in bulk, so no per-item choice is lost.
+ */
+function execute(ids: readonly string[], plan: Plan): void {
+  const live = intercept.value.queue.filter((i) => ids.includes(i.id));
+  const single = (i: PausedItemDto): boolean =>
+    (plan.withDrafts && drafts.value.has(i.id)) ||
+    (i.stage === "request" && wantResponse.value.has(i.id));
+  const individual = live.filter(single);
+  beginAction();
+  for (const item of individual) sendForward(item, false, plan.withDrafts);
+  if (plan.all) send({ type: "intercept.forwardAll" });
+  else
+    chunked(
+      "forwardMany",
+      live.filter((i) => !single(i)).map((i) => i.id),
+    );
+  if (plan.disable) send({ type: "intercept.set", requests: false });
+}
+
 /** Forwards a set of items; when some have unsent edits, asks which version to send first. */
-export function forwardMany(ids: readonly string[], all = false): void {
+export function forwardMany(ids: readonly string[], all = false, disable = false): void {
   const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
   const { edited } = splitByDraft(targets, drafts.value);
   if (edited.length > 0) {
-    bulkConfirm.value = { ids: [...ids], all, editedCount: edited.length };
+    bulkConfirm.value = { ids: [...ids], all, disable, editedCount: edited.length };
     return;
   }
-  sendBulk(ids, all);
+  execute(ids, { all, disable, withDrafts: true });
 }
 
-function sendBulk(ids: readonly string[], all: boolean): void {
-  beginAction();
-  if (all) send({ type: "intercept.forwardAll" });
-  else chunked("forwardMany", ids);
+/** Turning request interception off forwards what is queued, so unsent edits need a decision. */
+export function disableRequests(): void {
+  forwardMany(
+    intercept.value.queue.map((i) => i.id),
+    false,
+    true,
+  );
 }
 
 export function resolveBulk(choice: "edited" | "originals" | "cancel"): void {
   const pending = bulkConfirm.value;
   bulkConfirm.value = null;
   if (!pending || choice === "cancel") return;
-  if (choice === "originals") return sendBulk(pending.ids, pending.all);
-  // Items that left the queue meanwhile are skipped; the rest are forwarded as they are now.
-  const live = intercept.value.queue.filter((i) => pending.ids.includes(i.id));
-  const { edited, plain } = splitByDraft(live, drafts.value);
-  beginAction();
-  for (const item of edited) sendForward(item);
-  chunked(
-    "forwardMany",
-    plain.map((i) => i.id),
-  );
+  execute(pending.ids, {
+    all: pending.all,
+    disable: pending.disable,
+    withDrafts: choice === "edited",
+  });
 }

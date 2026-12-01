@@ -500,3 +500,35 @@ select {
 .results .warnings {
   padding-left: 16px;
 }
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid #2a303c;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.shortcut-sheet {
+  padding: 8px 16px;
+  border-bottom: 1px solid #232833;
+  font-size: 12px;
+}
+
+.shortcut-sheet dl {
+  margin: 0 0 8px;
+}
+
+.shortcut-row {
+  display: flex;
+  gap: 12px;
+}
+
+.shortcut-row dt {
+  min-width: 150px;
+}
+
+.shortcut-row dd {
+  margin: 0;
+}

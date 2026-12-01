@@ -25,7 +25,13 @@ export const resultLabels = signal<ReadonlyMap<string, string>>(new Map());
 /** Request items the user wants the response of intercepted when they are forwarded. */
 export const wantResponse = signal<ReadonlySet<string>>(new Set());
 /** Unsent edits found by a bulk forward, waiting for the user's choice. */
-export type BulkConfirm = { ids: string[]; all: boolean; editedCount: number };
+export type BulkConfirm = {
+  ids: string[];
+  all: boolean;
+  /** Also turn request interception off once these are sent. */
+  disable: boolean;
+  editedCount: number;
+};
 export const bulkConfirm = signal<BulkConfirm | null>(null);
 /** When the selection last changed because the queue did, not the user. */
 export const autoSelectedAt = signal(0);
@@ -48,3 +54,19 @@ export function selectedItem(): PausedItemDto | undefined {
   const id = selectedId.value;
   return id === null ? undefined : intercept.value.queue.find((i) => i.id === id);
 }
+
+/** Changes the filter and moves the selection off anything it now hides. */
+export function setFilter(text: string): void {
+  filterText.value = text;
+  const queue = intercept.value.queue;
+  const shown = filterQueue(queue, text).map((i) => i.id);
+  const chosen = selectAfterChange(
+    queue.map((i) => i.id),
+    shown,
+    selectedId.value,
+  );
+  if (chosen !== selectedId.value) selectedId.value = chosen;
+}
+
+/** The keyboard shortcut list is open; actions are suppressed while it is. */
+export const sheetOpen = signal(false);

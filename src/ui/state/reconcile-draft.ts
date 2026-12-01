@@ -24,7 +24,9 @@ export function reconcileDraft(
   if (sameHead && sameBody && orig.blank === edit.blank) {
     return { text: originalRaw, edited: false };
   }
-  const body = sameBody ? orig.body : edit.body;
+  // A body whose breaks were all CRLF (multipart boundaries) stays CRLF after an edit.
+  const crlfBody = /\n/.test(orig.body) && !/(^|[^\r])\n/.test(orig.body);
+  const body = sameBody ? orig.body : crlfBody ? toCrlf(edit.body) : edit.body;
   return {
     text: toCrlf(edit.head) + (edit.blank ? "\r\n\r\n" : "") + body,
     edited: true,

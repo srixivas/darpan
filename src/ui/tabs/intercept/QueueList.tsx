@@ -2,7 +2,14 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
 import { dropMany, forwardMany } from "../../state/intercept-actions";
-import { checkedIds, drafts, filterText, intercept, selectedId } from "../../state/intercept-state";
+import {
+  checkedIds,
+  drafts,
+  filterText,
+  intercept,
+  selectedId,
+  setFilter,
+} from "../../state/intercept-state";
 import { filterQueue, isEdited, rangeIds, toggleId } from "../../state/intercept-store";
 
 const now = signal(Date.now());
@@ -24,6 +31,7 @@ function onKeyDown(e: KeyboardEvent, ids: string[]): void {
 
 export function QueueList() {
   const anchor = useRef<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const t = setInterval(() => (now.value = Date.now()), 1000);
     return () => clearInterval(t);
@@ -43,6 +51,8 @@ export function QueueList() {
     }
     anchor.current = item.id;
     selectedId.value = item.id;
+    // Single-key shortcuts act on the focused list.
+    list.current?.focus();
   }
 
   return (
@@ -53,7 +63,7 @@ export function QueueList() {
         aria-label="Filter queue"
         data-testid="queue-filter"
         value={filterText.value}
-        onInput={(e) => (filterText.value = e.currentTarget.value)}
+        onInput={(e) => setFilter(e.currentTarget.value)}
       />
       <div class="queue-actions">
         <button
@@ -97,7 +107,17 @@ export function QueueList() {
           Drop matching
         </button>
       </div>
+      {queue.length === 0 && <div class="detail-empty">Nothing paused</div>}
+      {queue.length > 0 && shown.length === 0 && (
+        <div class="detail-empty" data-testid="hidden-by-filter">
+          {queue.length} paused, hidden by the filter{" "}
+          <button type="button" data-testid="clear-filter" onClick={() => setFilter("")}>
+            Clear filter
+          </button>
+        </div>
+      )}
       <div
+        ref={list}
         class="queue-list"
         role="listbox"
         aria-label="Paused items"
@@ -106,7 +126,6 @@ export function QueueList() {
         tabIndex={0}
         onKeyDown={(e) => onKeyDown(e, ids)}
       >
-        {shown.length === 0 && <div class="detail-empty">Nothing paused</div>}
         {shown.map((item) => (
           <div key={item.id} class="qrow" role="none">
             <input

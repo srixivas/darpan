@@ -36,4 +36,14 @@ describe("reconcileDraft", () => {
     expect(reconcileDraft(raw, "GET / HTTP/1.1\nA: b")).toEqual({ text: raw, edited: false });
     expect(reconcileDraft(raw, "GET / HTTP/1.1\nA: b\n\n").edited).toBe(true);
   });
+
+  it("keeps CRLF line breaks in an edited CRLF body", () => {
+    const raw = "POST / HTTP/1.1\r\nA: b\r\n\r\n--b\r\nx\r\n--b--\r\n";
+    const r = reconcileDraft(raw, "POST / HTTP/1.1\nA: b\n\n--b\nxy\n--b--\n");
+    expect(r.text).toBe("POST / HTTP/1.1\r\nA: b\r\n\r\n--b\r\nxy\r\n--b--\r\n");
+  });
+  it("does not convert a body that mixes line breaks", () => {
+    const r = reconcileDraft("POST / HTTP/1.1\r\n\r\na\nb\r\nc", "POST / HTTP/1.1\n\na\nb\nc!");
+    expect(r.text.endsWith("a\nb\nc!")).toBe(true);
+  });
 });

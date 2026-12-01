@@ -154,4 +154,25 @@ describe("toCurl", () => {
     const out = toCurl({ ...base, method: "POST", body: { base64: "", unavailable: "x" } });
     expect(out).not.toContain("--data");
   });
+
+  it("warns when the body is unavailable or truncated", () => {
+    const post = { ...base, method: "POST" };
+    expect(toCurl({ ...post, body: { base64: "", unavailable: "x" } })).toContain(
+      "# WARNING: body not included",
+    );
+    expect(toCurl({ ...post, body: { ...text("abc"), truncated: true } })).toContain(
+      "# WARNING: body truncated",
+    );
+    expect(toCurl({ ...post, body: text("abc") })).not.toContain("WARNING");
+  });
+
+  it("leaves Content-Length to curl", () => {
+    const out = toCurl({
+      ...base,
+      method: "POST",
+      headers: [{ name: "Content-Length", value: "3" }],
+      body: text("abc"),
+    });
+    expect(out).not.toMatch(/content-length/i);
+  });
 });

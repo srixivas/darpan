@@ -1,8 +1,4 @@
-import { base64ToBytes, utf8Decode, type Body, type Header } from "../../shared/http";
-
-// What serializeRequest/serializeResponse show instead of a body; never a body to send.
-const PLACEHOLDER =
-  /^\[(?:body unavailable: [^\]\r\n]*|binary body: \d+ bytes — view as hex)\](?:\r\n\[body truncated\])?$/;
+import { PLACEHOLDER, base64ToBytes, utf8Decode, type Body, type Header } from "../../shared/http";
 
 export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);

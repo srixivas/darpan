@@ -3,7 +3,7 @@ import { useEffect } from "preact/hooks";
 import type { ResourceType } from "../../../shared/filter/scope";
 import { send, synced } from "../../state/bg-client";
 import { intercept } from "../../state/intercept-state";
-import { METHODS, RESOURCE_TYPES, validateForm, type ScopeForm } from "./scope-form";
+import { METHODS, SCOPE_TYPE_CHIPS, validateForm, type ScopeForm } from "./scope-form";
 import { EMPTY_SYNC, markSent, pendingScope, syncForm } from "./scope-sync";
 
 const SEND_DELAY_MS = 300;
@@ -15,8 +15,10 @@ const toggle = <T,>(list: T[], v: T): T[] =>
 export function ScopeEditor() {
   const bgScope = intercept.value.state.scope;
   // Seed after the first snapshot, follow the background while untouched, reset when offline.
-  const next = syncForm(sync.value, bgScope, synced.value);
-  if (next !== sync.value) sync.value = next;
+  useEffect(() => {
+    const next = syncForm(sync.value, bgScope, synced.value);
+    if (next !== sync.value) sync.value = next;
+  }, [bgScope, synced.value]);
   const f = sync.value.form;
   const edit = (patch: Partial<ScopeForm>) => {
     if (f) sync.value = { ...sync.value, form: { ...f, ...patch } };
@@ -74,7 +76,7 @@ export function ScopeEditor() {
         ))}
       </div>
       <div class="chips" data-testid="scope-types">
-        {RESOURCE_TYPES.map((t: ResourceType) => (
+        {SCOPE_TYPE_CHIPS.map((t: ResourceType) => (
           <label key={t} class="chip">
             <input
               type="checkbox"

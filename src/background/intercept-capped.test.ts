@@ -79,6 +79,18 @@ describe("forwarding a capped raw text", () => {
     expect(sent?.params).not.toHaveProperty("postData");
   });
 
+  it("an untouched request placeholder continues the request without a body edit", async () => {
+    const h = harness();
+    await h.engine.setEnabled(true);
+    h.pause({}, BIG);
+    h.clear();
+    const { id, raw } = h.cappedRaw();
+    expect((await h.engine.forward(id, raw)).ok).toBe(true);
+    const sent = h.release();
+    expect(sent?.method).toBe("Fetch.continueRequest");
+    expect(sent?.params).not.toHaveProperty("postData");
+  });
+
   it("an untouched response placeholder continues the response", async () => {
     const h = harness();
     await h.engine.setResponses(true);
