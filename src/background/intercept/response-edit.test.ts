@@ -144,6 +144,75 @@ describe("buildResponseRelease", () => {
     expect(r.send?.params).toMatchObject({ responseCode: 200, body: b64("replaced") });
   });
 
+  it("always sends a phrase for a status Chrome has no phrase for", () => {
+    const it0 = item();
+    const r = ok(it0, raw(it0).replace("200 OK", "299"));
+    expect(r.send?.params).toMatchObject({ responseCode: 299, responsePhrase: "Unknown" });
+    const unknownBody = item({ body: { base64: "", unavailable: "loading" } });
+    const c = ok(unknownBody, raw(unknownBody).replace("200 OK", "599"));
+    expect(c.send).toMatchObject({
+      method: "Fetch.continueResponse",
+      params: { responseCode: 599, responsePhrase: "Unknown" },
+    });
+  });
+
+  it("a status edited to 3xx is fulfilled with a body so Chrome follows it", () => {
+    const it0 = item({ body: { base64: "", unavailable: "loading" } });
+    const r = ok(it0, raw(it0).replace("200 OK", "302 Found\r\nLocation: /next"));
+    expect(r.send?.method).toBe("Fetch.fulfillRequest");
+    expect(r.send?.params).toMatchObject({ responseCode: 302, body: "" });
+  });
+
+  it("strips Transfer-Encoding on fulfil", () => {
+    const it0 = item({ headers: [{ name: "Transfer-Encoding", value: "chunked" }] });
+    const r = ok(it0, raw(it0).replace('{"a":1}', "x"));
+    expect(r.send?.params).toMatchObject({
+      responseHeaders: [{ name: "Content-Length", value: "1" }],
+    });
+  });
+
+  it("sends typed Set-Cookie lines as separate entries on fulfil", () => {
+    const it0 = item({ headers: [] });
+    const r = ok(it0, raw(it0).replace("200 OK", "200 OK\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2"));
+    expect(r.send?.params).toMatchObject({
+      responseHeaders: [
+        { name: "Set-Cookie", value: "a=1" },
+        { name: "Set-Cookie", value: "b=2" },
+        { name: "Content-Length", value: "7" },
+      ],
+    });
+  });
+
+  it("warns that Set-Cookie is ignored when the response is continued", () => {
+    const it0 = item({ body: { base64: "", unavailable: "loading" } });
+    const r = ok(it0, raw(it0).replace("200 OK", "200 OK\r\nSet-Cookie: a=1"));
+    expect(r.send?.method).toBe("Fetch.continueResponse");
+    expect(r.warnings).toEqual([
+      "Set-Cookie edits are ignored: the body could not be loaded, so the response is continued, not replaced",
+    ]);
+  });
+
+  it("a response that must be terminated is fulfilled even without a known body", () => {
+    const it0 = item({ body: { base64: "", unavailable: "body read timed out" } });
+    const r = buildResponseRelease(it0, raw(it0).replace("200 OK", "500 X"), { terminate: true });
+    expect(r).toMatchObject({
+      ok: true,
+      send: { method: "Fetch.fulfillRequest", params: { responseCode: 500, body: "" } },
+      warnings: ["The original body could not be read; the response is sent with an empty body"],
+    });
+  });
+
+  it("allows emptying a binary body", () => {
+    const it0 = item({ body: { base64: bytesToBase64(new Uint8Array([0xff, 0, 0xfe])) } });
+    const r = ok(it0, raw(it0).replace(/\[binary body[^\]]*\]/, ""));
+    expect(r.send?.params).toMatchObject({ body: "" });
+  });
+
+  it("trailing whitespace in original header values is not an edit", () => {
+    const it0 = item({ headers: [{ name: "X-A", value: " v " }] });
+    expect(ok(it0, raw(it0)).edited).toBe(false);
+  });
+
   it("returns parse errors", () => {
     const r = buildResponseRelease(item(), "nope");
     expect(r.ok).toBe(false);

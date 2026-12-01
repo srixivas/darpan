@@ -61,6 +61,16 @@ describe("releasePersisted", () => {
     });
   });
 
+  it("fails a persisted pause that must be terminated", async () => {
+    const s = setup();
+    await run(s.cdp, [{ fetchRequestId: "r", tabId: 1, stage: "response", terminate: true }]);
+    expect(s.sent[0]).toEqual({
+      target: { tabId: 1 },
+      method: "Fetch.failRequest",
+      params: { requestId: "r", errorReason: "BlockedByClient" },
+    });
+  });
+
   it("tolerates ids Chrome no longer knows and reports other errors", async () => {
     const s = setup((m, id) =>
       id === "gone"

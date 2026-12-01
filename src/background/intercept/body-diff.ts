@@ -7,8 +7,10 @@ const PLACEHOLDER =
 export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
+/** Values are compared trimmed: the raw parser trims them, so untouched padding is not an edit. */
 export const sameHeaders = (a: Header[], b: Header[]): boolean =>
-  a.length === b.length && a.every((h, i) => h.name === b[i]?.name && h.value === b[i]?.value);
+  a.length === b.length &&
+  a.every((h, i) => h.name === b[i]?.name && h.value.trim() === b[i]?.value.trim());
 
 /** The body part of a serialized message, as the editor showed it (placeholders included). */
 export function shownBody(serialized: string): string {

@@ -69,4 +69,12 @@ export interface Collector {
   clear(): void;
   /** Flags the entry for a Network requestId (== Fetch networkId); applied on arrival if it is not seen yet. */
   markIntercept(requestId: string, mark: InterceptMark): void;
+  /**
+   * Response ExtraInfo (original wire headers, incl. Set-Cookie) already received for a response
+   * not yet delivered, e.g. one paused by Fetch; undefined when unknown.
+   */
+  pendingResponseExtra(
+    requestId: string,
+    statusCode: number,
+  ): { headers: Record<string, string>; statusCode: number } | undefined;
 }

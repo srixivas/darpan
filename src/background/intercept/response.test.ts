@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Cdp } from "../session/cdp";
 import { responseEvent } from "./fixtures";
-import { loadResponseBody, toResponseItem } from "./response";
+import { loadResponseBody, skipReadReason, STREAMING, toResponseItem } from "./response";
 
 const cdpReturning = (r: () => Promise<unknown>) => ({ send: vi.fn(() => r()) }) as unknown as Cdp;
 
@@ -23,7 +23,19 @@ describe("toResponseItem", () => {
       },
     });
     expect(item.redirect).toBeUndefined();
-    expect(item.notes?.[0]).toMatch(/Set-Cookie/);
+    expect(item.notes?.[0]).toMatch(/already stored by Chrome/);
+    expect(item.setCookies).toBeUndefined();
+  });
+
+  it("carries the original Set-Cookie lines read-only", () => {
+    const item = toResponseItem({ tabId: 1 }, responseEvent(), 0, ["a=1", "b=2; HttpOnly"]);
+    expect(item.setCookies).toEqual(["a=1", "b=2; HttpOnly"]);
+  });
+
+  it("a 3xx without Location is not a redirect", () => {
+    const item = toResponseItem({ tabId: 1 }, responseEvent({ responseStatusCode: 304 }), 0);
+    expect(item.redirect).toBeUndefined();
+    expect(item.response?.body?.unavailable).toBe("loading");
   });
 
   it("flags a 3xx redirect and skips its body", () => {
@@ -54,9 +66,9 @@ describe("loadResponseBody", () => {
 
   it("keeps base64 bodies and encodes text bodies", async () => {
     const b = cdpReturning(() => Promise.resolve({ body: "AAH/", base64Encoded: true }));
-    expect(await loadResponseBody(b, item)).toEqual({ base64: "AAH/" });
+    expect(await loadResponseBody(b, item)).toEqual({ body: { base64: "AAH/" }, stuck: false });
     const t = cdpReturning(() => Promise.resolve({ body: "hi", base64Encoded: false }));
-    expect(await loadResponseBody(t, item)).toEqual({ base64: "aGk=" });
+    expect((await loadResponseBody(t, item)).body).toEqual({ base64: "aGk=" });
     expect(vi.mocked(t.send)).toHaveBeenCalledWith({ tabId: 1 }, "Fetch.getResponseBody", {
       requestId: "f1",
     });
@@ -64,7 +76,7 @@ describe("loadResponseBody", () => {
 
   it("marks an oversized body unavailable", async () => {
     const b = cdpReturning(() => Promise.resolve({ body: "AAAAAAAA", base64Encoded: true }));
-    expect(await loadResponseBody(b, item, 4)).toEqual({
+    expect((await loadResponseBody(b, item, { maxBytes: 4 })).body).toEqual({
       base64: "",
       unavailable: "too large to edit (6 bytes)",
     });
@@ -73,8 +85,45 @@ describe("loadResponseBody", () => {
   it("marks an unreadable body unavailable", async () => {
     const b = cdpReturning(() => Promise.reject(new Error("nope")));
     expect(await loadResponseBody(b, item)).toEqual({
-      base64: "",
-      unavailable: "could not be read: nope",
+      body: { base64: "", unavailable: "could not be read: nope" },
+      stuck: false,
     });
+  });
+
+  it("reports a read that never finishes as stuck", async () => {
+    const b = cdpReturning(() => new Promise(() => undefined));
+    expect(await loadResponseBody(b, item, { timeoutMs: 5 })).toEqual({
+      body: { base64: "", unavailable: "body read timed out" },
+      stuck: true,
+    });
+  });
+});
+
+describe("skipReadReason", () => {
+  const withHeaders = (headers: Record<string, string>, resourceType = "Fetch") =>
+    toResponseItem(
+      { tabId: 1 },
+      responseEvent({
+        resourceType: resourceType as never,
+        responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+      }),
+      0,
+    );
+
+  it.each([
+    [{ "Content-Type": "text/event-stream; charset=utf-8" }, "Fetch"],
+    [{ "content-type": "multipart/x-mixed-replace; boundary=x" }, "Fetch"],
+    [{}, "EventSource"],
+    [{}, "Media"],
+    [{}, "WebSocket"],
+  ])("never reads a streaming body %j %s", (headers, type) => {
+    expect(skipReadReason(withHeaders(headers, type))).toBe(STREAMING);
+  });
+
+  it("skips a declared length over the cap and reads anything else", () => {
+    expect(skipReadReason(withHeaders({ "Content-Length": "11" }), 10)).toBe(
+      "too large to edit (11 bytes)",
+    );
+    expect(skipReadReason(withHeaders({ "Content-Type": "application/json" }))).toBeNull();
   });
 });

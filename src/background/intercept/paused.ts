@@ -50,6 +50,7 @@ export function toRecord(item: PausedItem, tabId: number): PausedRecord {
   const rec: PausedRecord = { fetchRequestId: item.fetchRequestId, tabId };
   if (item.target.sessionId !== undefined) rec.sessionId = item.target.sessionId;
   if (item.stage === "response") rec.stage = "response";
+  if (item.mustTerminate) rec.terminate = true;
   return rec;
 }
 

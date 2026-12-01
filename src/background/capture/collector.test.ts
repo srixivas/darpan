@@ -643,3 +643,42 @@ it("marks an edited response on an entry that already completed", async () => {
   s.collector.markIntercept("r1", { responseEdited: true });
   expect(s.collector.entries()[0]?.flags.responseEdited).toBe(true);
 });
+
+describe("response interception support", () => {
+  it("exposes response ExtraInfo that arrived before its response, by status", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.pendingResponseExtra("r1", 200)).toBeUndefined();
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "set-cookie": "a=1\nb=2" }));
+    expect(s.collector.pendingResponseExtra("r1", 200)?.headers).toEqual({
+      "set-cookie": "a=1\nb=2",
+    });
+    expect(s.collector.pendingResponseExtra("r1", 302)).toBeUndefined();
+    expect(s.collector.pendingResponseExtra("nope", 200)).toBeUndefined();
+  });
+
+  it("records the delivered headers of an edited response, not the stale ExtraInfo", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Fulfilled": "1" } }));
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "X-Fulfilled", value: "1" },
+    ]);
+  });
+
+  it("ignores ExtraInfo arriving after an edited response", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Fulfilled": "1" } }));
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "X-Fulfilled", value: "1" },
+    ]);
+  });
+});

@@ -22,8 +22,22 @@ export function continueAt(
   return cdp.send(target, "Fetch.continueResponse", { requestId }).catch(plain);
 }
 
+/** Ends a pause that no continue can release any more (P3b Q7): fails the request. */
+export const terminate = (
+  cdp: Pick<Cdp, "send">,
+  target: CdpTarget,
+  requestId: string,
+): Promise<unknown> =>
+  cdp.send(target, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+
+/** The unmodified release for an item: continue, or fail when it must be terminated. */
+export const plainRelease = (cdp: Pick<Cdp, "send">, item: PausedItem): Promise<unknown> =>
+  item.mustTerminate
+    ? terminate(cdp, item.target, item.fetchRequestId)
+    : continueAt(cdp, item.target, item.fetchRequestId, item.stage);
+
 /**
- * Sends `first` (or a plain continue when null). If it fails, falls back to a plain continue so
+ * Sends `first` (or the plain release when null). If it fails, falls back to a plain continue so
  * nothing stays paused; when that fails too, both errors are reported.
  */
 export async function releaseItem(
@@ -32,8 +46,7 @@ export async function releaseItem(
   first: (() => Promise<unknown>) | null,
   warnings: string[],
 ): Promise<Outcome> {
-  const plain = (): Promise<unknown> =>
-    continueAt(cdp, item.target, item.fetchRequestId, item.stage);
+  const plain = (): Promise<unknown> => plainRelease(cdp, item);
   try {
     await (first ?? plain)();
     return { ok: true, warnings };

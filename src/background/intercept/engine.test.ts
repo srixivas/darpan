@@ -2,7 +2,7 @@ import type { Protocol } from "devtools-protocol";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
 import { serializeRequest, serializeResponse } from "../../shared/http";
-import type { Cdp, CdpTarget } from "../session/cdp";
+import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { createInterceptEngine } from "./engine";
 import type { PausedRecord } from "./types";
 
@@ -38,7 +38,12 @@ function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void
     load: vi.fn(() => Promise.resolve(opts.persisted ?? [])),
     save: vi.fn((r: PausedRecord[]) => (saved.push(r), Promise.resolve())),
   };
-  const collector = { markIntercept: vi.fn() };
+  const collector = {
+    markIntercept: vi.fn(),
+    pendingResponseExtra: vi.fn(
+      (): { headers: Record<string, string>; statusCode: number } | undefined => undefined,
+    ),
+  };
   const badge = vi.fn(opts.badge ?? (() => undefined));
   const log = vi.fn();
   let tabId: number | null = 1;
@@ -833,7 +838,7 @@ describe("response interception", () => {
     expect(methods(h.sent)).toEqual(["Fetch.continueResponse", "Fetch.continueResponse"]);
   });
 
-  it("a body that loads after the item was forwarded does not bring it back", async () => {
+  it("a forward waits for a running body read, then releases normally", async () => {
     const h = await withResponses();
     let resolveBody: (v: unknown) => void = () => undefined;
     h.setRespond((s) =>
@@ -842,9 +847,12 @@ describe("response interception", () => {
         : Promise.resolve({}),
     );
     h.pause(responsePause());
-    await h.engine.forward("root:f1:response");
-    resolveBody({ body: "x", base64Encoded: false });
+    const pending = h.engine.forward("root:f1:response");
     await flush();
+    expect(methods(h.sent)).toEqual(["Fetch.getResponseBody"]);
+    resolveBody({ body: "x", base64Encoded: false });
+    expect((await pending).ok).toBe(true);
+    expect(methods(h.sent)).toEqual(["Fetch.getResponseBody", "Fetch.continueResponse"]);
     expect(h.engine.queue()).toEqual([]);
   });
 
@@ -852,5 +860,175 @@ describe("response interception", () => {
     const h = harness({ persisted: [{ fetchRequestId: "r", tabId: 1, stage: "response" }] });
     await h.engine.recover(1);
     expect(methods(h.sent)).toEqual(["Fetch.continueResponse", "Fetch.disable"]);
+  });
+});
+
+const stuckRead = (s: Sent) =>
+  s.method === "Fetch.getResponseBody"
+    ? Promise.reject(new CdpTimeoutError("Fetch.getResponseBody", 5000))
+    : Promise.resolve({});
+
+describe("stuck body reads and streams", () => {
+  it("a stuck read makes every unedited release a failRequest, persisted for recovery", async () => {
+    const h = await withResponses();
+    h.setRespond(stuckRead);
+    h.pause(responsePause());
+    await flush();
+    const item = h.engine.queue()[0];
+    expect(item?.mustTerminate).toBe(true);
+    expect(item?.response?.body?.unavailable).toBe("body read timed out");
+    expect(h.saved.at(-1)).toEqual([
+      { fetchRequestId: "f1", tabId: 1, stage: "response", terminate: true },
+    ]);
+    h.clearSent();
+    const r = await h.engine.forward("root:f1:response");
+    expect(r).toEqual({
+      id: "root:f1:response",
+      ok: false,
+      warnings: [],
+      error: "streaming response could not be held; dropped",
+    });
+    expect(methods(h.sent)).toEqual(["Fetch.failRequest"]);
+  });
+
+  it("releaseAll and setResponses(false) fail stuck items too", async () => {
+    const h = await withResponses();
+    h.setRespond(stuckRead);
+    h.pause(responsePause({ requestId: "a" }));
+    h.pause(responsePause({ requestId: "b" }));
+    await flush();
+    h.clearSent();
+    await h.engine.releaseAll("ui-disconnect");
+    expect(methods(h.sent)).toEqual(["Fetch.failRequest", "Fetch.failRequest"]);
+    h.pause(responsePause({ requestId: "c" }));
+    await flush();
+    h.clearSent();
+    await h.engine.setResponses(false);
+    expect(methods(h.sent)[0]).toBe("Fetch.failRequest");
+  });
+
+  it("an edited stuck response is fulfilled with an empty body", async () => {
+    const h = await withResponses();
+    h.setRespond(stuckRead);
+    h.pause(responsePause());
+    await flush();
+    h.clearSent();
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    const r = await h.engine.forward(
+      item.id,
+      serializeResponse(item.response).replace("200 OK", "503 Busy"),
+    );
+    expect(r.ok).toBe(true);
+    expect(h.sent[0]).toMatchObject({
+      method: "Fetch.fulfillRequest",
+      params: { responseCode: 503, body: "" },
+    });
+  });
+
+  it("never reads an event stream and continues it normally", async () => {
+    const h = await withResponses();
+    h.pause(
+      responsePause({
+        responseHeaders: [{ name: "Content-Type", value: "text/event-stream" }],
+      }),
+    );
+    await flush();
+    expect(methods(h.sent)).toEqual([]);
+    expect(h.engine.queue()[0]?.response?.body?.unavailable).toMatch(/streaming/);
+    expect(h.engine.queue()[0]?.mustTerminate).toBeUndefined();
+    await h.engine.forward("root:f1:response");
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+  });
+});
+
+describe("response details", () => {
+  it("shows the original Set-Cookie lines from ExtraInfo", async () => {
+    const h = await withResponses();
+    h.collector.pendingResponseExtra.mockReturnValue({
+      headers: { "Set-Cookie": "a=1\nb=2; HttpOnly" },
+      statusCode: 200,
+    });
+    h.pause(responsePause());
+    expect(h.collector.pendingResponseExtra).toHaveBeenCalledWith("n1", 200);
+    expect(h.engine.queue()[0]?.setCookies).toEqual(["a=1", "b=2; HttpOnly"]);
+  });
+
+  it("marks the response edited before the fulfil is sent", async () => {
+    const h = await withResponses();
+    h.pause(responsePause());
+    await flush();
+    let markedFirst = false;
+    h.setRespond((s) => {
+      if (s.method === "Fetch.fulfillRequest") {
+        markedFirst = h.collector.markIntercept.mock.calls.some(
+          (c) => (c[1] as { responseEdited?: boolean }).responseEdited,
+        );
+      }
+      return Promise.resolve({});
+    });
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    await h.engine.forward(item.id, serializeResponse(item.response).replace("200 OK", "500 X"));
+    expect(markedFirst).toBe(true);
+  });
+
+  it("with responses on, every request-stage forward asks for its response", async () => {
+    const h = await enabled();
+    h.pause({ requestId: "a" });
+    h.pause({ requestId: "b" });
+    h.pause({ requestId: "c" });
+    await h.engine.setResponses(true);
+    h.clearSent();
+    await h.engine.forward("root:a");
+    await h.engine.forwardMany(["root:b"]);
+    await h.engine.releaseAll("ui-disconnect");
+    expect(h.sent.map((s) => s.params)).toEqual([
+      { requestId: "a", interceptResponse: true },
+      { requestId: "b", interceptResponse: true },
+      { requestId: "c", interceptResponse: true },
+    ]);
+  });
+
+  it("carries a response flag across a redirect to the final hop", async () => {
+    const h = await enabled();
+    h.setRespond(respond200);
+    h.pause({ requestId: "j.0" });
+    await h.engine.forward("root:j.0", undefined, { interceptResponse: true });
+    h.pause(
+      responsePause({
+        requestId: "j.0",
+        responseStatusCode: 302,
+        responseHeaders: [{ name: "Location", value: "/final" }],
+      }),
+    );
+    await h.engine.forward("root:j.0:response");
+    h.clearSent();
+    h.pause({ requestId: "j.1", redirectedRequestId: "j.0", url: "https://example.com/final" });
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.continueRequest",
+        params: { requestId: "j.1", interceptResponse: true },
+      },
+    ]);
+    expect(h.engine.queue()).toEqual([]);
+    h.pause(responsePause({ requestId: "j.1" }));
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:j.1:response"]);
+  });
+
+  it("does not carry a redirect that was not flagged", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    h.pause(
+      responsePause({
+        responseStatusCode: 302,
+        responseHeaders: [{ name: "Location", value: "/final" }],
+      }),
+    );
+    await h.engine.forward("root:f1:response");
+    h.clearSent();
+    h.pause({ requestId: "f1.1", redirectedRequestId: "f1" });
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:f1.1"]);
   });
 });

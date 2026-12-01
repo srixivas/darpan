@@ -1,9 +1,9 @@
 import type { Collector } from "../capture/types";
-import type { Cdp } from "../session/cdp";
+import type { Cdp, CdpTarget } from "../session/cdp";
 import { buildContinue } from "./edit";
 import { pausedId } from "./paused";
 import type { Outcome } from "./release";
-import { buildResponseRelease } from "./response-edit";
+import { buildResponseRelease, type ResponseSend } from "./response-edit";
 import type { PausedItem } from "./types";
 
 type Release = (
@@ -12,22 +12,38 @@ type Release = (
   warnings: string[],
 ) => Promise<Outcome>;
 
+export const STREAM_DROPPED = "streaming response could not be held; dropped";
+
+function sendResponse(cdp: Pick<Cdp, "send">, target: CdpTarget, call: ResponseSend) {
+  switch (call.method) {
+    case "Fetch.fulfillRequest":
+      return cdp.send(target, call.method, call.params);
+    case "Fetch.continueResponse":
+      return cdp.send(target, call.method, call.params);
+  }
+}
+
 /** Forwarding per stage: builds the CDP call from an optional edit and hands it to `release`. */
 export function createForwarders(ctx: {
   cdp: Pick<Cdp, "send">;
   collector: Pick<Collector, "markIntercept">;
-  flags: Set<string>;
+  flag(key: string): void;
+  unflag(key: string): void;
+  /** Response interception is on: a held request must ask for its response explicitly (P3b Q2). */
+  responsesOn(): boolean;
   release: Release;
 }) {
-  const { cdp, collector, flags, release } = ctx;
+  const { cdp, collector, release } = ctx;
 
-  async function request(item: PausedItem, raw?: string, interceptResponse?: boolean) {
+  async function request(item: PausedItem, raw?: string, targetResponse?: boolean) {
     const built = raw === undefined ? null : buildContinue(item, raw);
     if (built && !built.ok) return { ok: false, warnings: [], error: built.error };
     const params = built?.params ?? { requestId: item.fetchRequestId };
-    const flag = pausedId(item.target.sessionId, item.fetchRequestId);
-    // interceptResponse makes Chrome pause this request's response even without a Response pattern.
-    if (interceptResponse) flags.add(flag);
+    const key = pausedId(item.target.sessionId, item.fetchRequestId);
+    // Whether a response pauses is fixed when the request starts (P3b Q2), so a request held
+    // before Responses was turned on needs interceptResponse; it never double-pauses (Q1).
+    const interceptResponse = !!targetResponse || ctx.responsesOn();
+    if (targetResponse) ctx.flag(key);
     const plain = Object.keys(params).length === 1 && !interceptResponse;
     const send = plain
       ? null
@@ -37,7 +53,7 @@ export function createForwarders(ctx: {
             ...(interceptResponse && { interceptResponse: true }),
           });
     const out = await release(item, send, built?.warnings ?? []);
-    if (!out.ok) flags.delete(flag);
+    if (!out.ok) ctx.unflag(key);
     if (out.ok && built?.edited && item.networkId) {
       collector.markIntercept(item.networkId, { edited: true });
     }
@@ -45,20 +61,18 @@ export function createForwarders(ctx: {
   }
 
   async function response(item: PausedItem, raw?: string): Promise<Outcome> {
-    const built = raw === undefined ? null : buildResponseRelease(item, raw);
+    const terminate = !!item.mustTerminate;
+    const built = raw === undefined ? null : buildResponseRelease(item, raw, { terminate });
     if (built && !built.ok) return { ok: false, warnings: [], error: built.error };
     const call = built?.send;
-    const send = call
-      ? () =>
-          call.method === "Fetch.fulfillRequest"
-            ? cdp.send(item.target, call.method, call.params)
-            : cdp.send(item.target, call.method, call.params)
-      : null;
-    const out = await release(item, send, built?.warnings ?? []);
-    if (out.ok && built?.edited && item.networkId) {
-      collector.markIntercept(item.networkId, { responseEdited: true });
+    if (!call) {
+      const out = await release(item, null, []);
+      // Only a fail could end it (P3b Q7): say so rather than report a normal forward.
+      return terminate && out.ok ? { ok: false, warnings: [], error: STREAM_DROPPED } : out;
     }
-    return out;
+    // Marked before sending: the collector must already know when responseReceived arrives.
+    if (item.networkId) collector.markIntercept(item.networkId, { responseEdited: true });
+    return release(item, () => sendResponse(cdp, item.target, call), built.warnings);
   }
 
   return { request, response };

@@ -167,7 +167,11 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (slot?.id === undefined) return;
     const id = slot.id;
     const r = p.response;
-    const expectExtra = p.hasExtraInfo !== false;
+    // ExtraInfo of a response the user replaced describes the original wire response (P3b Q5),
+    // so it is discarded and the delivered headers from responseReceived are kept.
+    const edited = !!ring.get(id)?.flags.responseEdited;
+    if (edited) slot.hops.resp.queue.shift();
+    const expectExtra = p.hasExtraInfo !== false && !edited;
     const extra = claimResponseExtra(slot.hops, id, r.status, expectExtra);
     const response = responseFromCdp(r, extra?.headers);
     const next = ring.update(id, (e) => ({
@@ -271,6 +275,9 @@ export function createCollector(deps: CollectorDeps): Collector {
 
   return {
     markIntercept,
+    pendingResponseExtra(requestId, statusCode) {
+      return slots.get(requestId)?.hops.resp.queue.find((x) => x.statusCode === statusCode);
+    },
     start(tabId: number): () => void {
       stopCurrent?.();
       const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tabId;

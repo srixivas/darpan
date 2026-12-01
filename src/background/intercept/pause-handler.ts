@@ -2,32 +2,44 @@ import type { Protocol } from "devtools-protocol";
 import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
+import type { Body } from "../../shared/http";
+import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
 import type { PausedQueue } from "./queue";
 import { continueAt } from "./release";
-import { loadResponseBody, responseId, toResponseItem } from "./response";
+import { loadResponseBody, responseId, skipReadReason, toResponseItem } from "./response";
 import type { PausedItem } from "./types";
+
+const MAX_FLAGS = 256;
 
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
   queue: PausedQueue;
-  collector: Pick<Collector, "markIntercept">;
+  collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
   log: (msg: string, err: unknown) => void;
   now(): number;
   tabId(): number | null;
   state(): { requests: boolean; responses: boolean; scope: Scope };
-  /** Per-request "intercept the response" flags, keyed by pausedId(sessionId, fetchRequestId). */
-  flags: Set<string>;
-  /** A release is running for this id, so the item must not be replaced. */
-  busy(id: string): boolean;
 };
+
+function setCookiesOf(extra: { headers: Record<string, string> } | undefined): string[] {
+  const entry = Object.entries(extra?.headers ?? {}).find(
+    ([k]) => k.toLowerCase() === "set-cookie",
+  );
+  return entry ? entry[1].split("\n") : [];
+}
 
 /**
  * Decides, for each Fetch.requestPaused, whether to queue it or release it at once. Every pause
  * that is not queued is continued immediately; one that was never ours must not hang either.
+ * Also owns the per-request "intercept the response" flags (keyed by pausedId) and body reads.
  */
 export function createPauseHandler(ctx: PauseContext) {
   const { cdp, queue, log } = ctx;
+  const flags = new BoundedSet<string>(MAX_FLAGS);
+  // Flags spent on a redirect, waiting for the follow-up hop (`redirectedRequestId`, P3b Q9).
+  const carried = new BoundedSet<string>(MAX_FLAGS);
+  const reads = new Map<string, Promise<void>>();
 
   function continueNow(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void {
     // Network-error pauses have no response to continue, so they take continueRequest.
@@ -40,36 +52,85 @@ export function createPauseHandler(ctx: PauseContext) {
     );
   }
 
-  function wanted(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): boolean {
-    const ours = "tabId" in target && target.tabId === ctx.tabId();
-    const { requests, responses, scope } = ctx.state();
-    if (!isResponseStage(p)) return ours && requests && !outOfScope(p, scope);
-    // A flag is spent by its response, whether or not that response is queued.
-    const flagged = ctx.flags.delete(pausedId(target.sessionId, p.requestId));
-    if (!ours || p.responseStatusCode === undefined) return false;
-    return flagged || (responses && !outOfScope(p, scope));
+  /** A follow-up hop of a flagged redirect: hold its response, so the final response pauses. */
+  function carryOver(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): boolean {
+    const from = p.redirectedRequestId;
+    if (from === undefined || !carried.delete(pausedId(target.sessionId, from))) return false;
+    flags.add(pausedId(target.sessionId, p.requestId));
+    cdp
+      .send(target, "Fetch.continueRequest", { requestId: p.requestId, interceptResponse: true })
+      .catch((err: unknown) => log("redirect follow-up failed: Fetch.continueRequest", err));
+    return true;
   }
 
-  function loadBody(item: PausedItem): void {
-    void loadResponseBody(cdp, item).then((body) => {
-      if (ctx.busy(item.id)) return;
-      queue.update(item.id, (i) => (i.response ? { ...i, response: { ...i.response, body } } : i));
+  /** Whether to queue the pause, and whether a per-request flag asked for it. */
+  function wanted(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent) {
+    const ours = "tabId" in target && target.tabId === ctx.tabId();
+    const { requests, responses, scope } = ctx.state();
+    if (!isResponseStage(p))
+      return { queue: ours && requests && !outOfScope(p, scope), flagged: false };
+    // A flag is spent by its response, whether or not that response is queued.
+    const flagged = flags.delete(pausedId(target.sessionId, p.requestId));
+    if (!ours || p.responseStatusCode === undefined) return { queue: false, flagged };
+    return { queue: flagged || (responses && !outOfScope(p, scope)), flagged };
+  }
+
+  function startRead(item: PausedItem): void {
+    const skip = skipReadReason(item);
+    if (skip !== null) return setBody(item.id, { base64: "", unavailable: skip }, false);
+    const read = loadResponseBody(cdp, item).then(({ body, stuck }) => {
+      reads.delete(item.id);
+      setBody(item.id, body, stuck);
+    });
+    reads.set(item.id, read);
+  }
+
+  function setBody(id: string, body: Body, stuck: boolean): void {
+    queue.update(id, (i) => {
+      if (!i.response) return i;
+      const next = { ...i, response: { ...i.response, body } };
+      return stuck ? { ...next, mustTerminate: true } : next;
     });
   }
 
-  return (target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void => {
-    if (!wanted(target, p)) return continueNow(target, p);
+  function onPaused(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void {
+    if (!isResponseStage(p) && carryOver(target, p)) return;
+    const want = wanted(target, p);
+    if (!want.queue) return continueNow(target, p);
     const response = isResponseStage(p);
     const id = (response ? responseId : pausedId)(target.sessionId, p.requestId);
     try {
-      const item = (response ? toResponseItem : toPausedItem)(target, p, ctx.now());
+      const cookies = response
+        ? setCookiesOf(
+            ctx.collector.pendingResponseExtra(p.networkId ?? "", p.responseStatusCode ?? 0),
+          )
+        : [];
+      const item = response
+        ? toResponseItem(target, p, ctx.now(), cookies)
+        : toPausedItem(target, p, ctx.now());
       if (item.networkId) ctx.collector.markIntercept(item.networkId, {});
       queue.add(item);
-      if (response && item.response?.body) loadBody(item);
+      if (item.redirect && want.flagged) carried.add(pausedId(target.sessionId, p.requestId));
+      if (item.response?.body) startRead(item);
     } catch (err) {
       log("queueing a pause failed; continuing it", err);
       queue.remove((i) => i.id === id);
       continueNow(target, p);
     }
+  }
+
+  return {
+    onPaused,
+    /** Waits for a pending body read of this item (bounded by the read timeout). */
+    settled: (id: string): Promise<void> => reads.get(id) ?? Promise.resolve(),
+    flag: (key: string): void => void flags.add(key),
+    unflag: (key: string): void => void flags.delete(key),
+    /** Forgets flags of a detached session, or all of them. */
+    forget(sessionId?: string): void {
+      for (const set of [flags, carried]) {
+        if (sessionId === undefined) set.clear();
+        else for (const key of set) if (key.startsWith(`${sessionId}:`)) set.delete(key);
+      }
+    },
   };
 }

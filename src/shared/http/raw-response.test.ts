@@ -7,6 +7,13 @@ import type { HttpResponse } from "./types";
 const b64 = (s: string): string => bytesToBase64(utf8Encode(s));
 
 describe("parseRawResponse", () => {
+  it("accepts tabs in the reason and caps the body size", () => {
+    expect(parseRawResponse("HTTP/1.1 299 a\tb").ok).toBe(true);
+    const r = parseRawResponse("HTTP/1.1 200 OK\r\n\r\n12345", { maxBodyBytes: 4 });
+    expect(r).toEqual({ ok: false, error: "body too large (5 bytes, limit 4)" });
+    expect(parseRawResponse("HTTP/1.1 200 OK\r\n\r\n1234", { maxBodyBytes: 4 }).ok).toBe(true);
+  });
+
   it("round-trips a serialized text response", () => {
     const res: HttpResponse = {
       status: 200,
@@ -47,6 +54,10 @@ describe("parseRawResponse", () => {
     ["HTTP/1.1 200 OK\r\nBad Name: x", /line 2: invalid header name/],
     ["HTTP/1.1 200 OK\r\nnocolon", /line 2: malformed header/],
     ["", /line 1: malformed status line/],
+    ["HTTP/1.1 600 Nope", /line 1: status must be 100-599/],
+    ["HTTP/1.1 099 Low", /line 1: malformed status line/],
+    ["HTTP/1.1 200 caf\u00e9", /line 1: the reason phrase may only contain visible ASCII/],
+    ["HTTP/1.1 200 a\u0001b", /line 1: the reason phrase may only contain visible ASCII/],
   ])("rejects %j", (raw, error) => {
     const r = parseRawResponse(raw);
     expect(r.ok).toBe(false);

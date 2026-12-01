@@ -73,5 +73,11 @@ describe("toPausedItem", () => {
       tabId: 1,
       stage: "response",
     });
+    expect(toRecord({ ...root, stage: "response", mustTerminate: true }, 1)).toEqual({
+      fetchRequestId: "f1",
+      tabId: 1,
+      stage: "response",
+      terminate: true,
+    });
   });
 });

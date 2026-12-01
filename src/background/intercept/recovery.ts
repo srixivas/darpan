@@ -1,6 +1,6 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { continueAt } from "./release";
+import { continueAt, terminate } from "./release";
 import type { PausedRecord } from "./types";
 
 export type RecoveryResult = {
@@ -18,7 +18,8 @@ const targetOf = (tabId: number, sessionId?: string): CdpTarget =>
  * Releases pauses left by a previous service-worker lifetime: Chrome keeps them paused and does
  * not redeliver their events (P1 Probe 6). Persisted ids are continued one by one; then, because a
  * pause queued just before the worker died may never have been persisted, Fetch.disable is sent to
- * the root and every persisted session, which releases everything paused there (Probe 6).
+ * the root and every persisted session, which releases everything paused there (Probe 6), except a
+ * pause with a stuck body read (P3b Q7): those are persisted with `terminate` and failed instead.
  */
 export async function releasePersisted(deps: {
   cdp: Pick<Cdp, "send">;
@@ -30,7 +31,9 @@ export async function releasePersisted(deps: {
   const outcomes = await Promise.allSettled(
     mine.map((r) =>
       Promise.resolve().then(() =>
-        continueAt(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId, r.stage ?? "request"),
+        r.terminate
+          ? terminate(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId)
+          : continueAt(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId, r.stage ?? "request"),
       ),
     ),
   );

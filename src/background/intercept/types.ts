@@ -21,6 +21,13 @@ export type PausedItem = {
   redirect?: boolean;
   /** Caveats the UI should show next to the item. */
   notes?: string[];
+  /** Original Set-Cookie lines from ExtraInfo, read-only context (already stored by Chrome). */
+  setCookies?: string[];
+  /**
+   * A body read is stuck on this pause (e.g. an endless stream). Only fulfillRequest or failRequest
+   * can end it now (P3b Q7): every unedited release fails it instead of continuing.
+   */
+  mustTerminate?: boolean;
 };
 
 export type InterceptState = { requests: boolean; responses: boolean; scope: Scope };
@@ -34,6 +41,8 @@ export type PausedRecord = {
   tabId: number;
   /** Absent means "request". */
   stage?: "response";
+  /** Release with failRequest (see PausedItem.mustTerminate). */
+  terminate?: true;
 };
 
 /** chrome.storage.session in prod. */
@@ -84,7 +93,7 @@ export type InterceptDeps = {
   tabId(): number | null;
   sessions(): Array<{ target: CdpTarget; type: string }>;
   store: PausedStore;
-  collector: Pick<Collector, "markIntercept">;
+  collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
   badge: (count: number) => void;
   now(): number;
   /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */

@@ -1,5 +1,5 @@
 import type { Protocol } from "devtools-protocol";
-import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
+import { DEFAULT_SCOPE, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
 import { createForwarders } from "./forward";
@@ -7,12 +7,11 @@ import { createPauseHandler } from "./pause-handler";
 import { createPausedQueue } from "./queue";
 import { releasePersisted } from "./recovery";
 import { eachId, releaseItem, type Outcome } from "./release";
-import { CHILD_FETCH_TYPES, fetchTargets, sameTab } from "./targets";
+import { CHILD_FETCH_TYPES, createSerial, fetchPatterns, fetchTargets, sameTab } from "./targets";
 import type * as T from "./types";
 
 export type * from "./types";
 
-const noop = (): void => undefined;
 const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] ${msg}`, err);
 
 export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine {
@@ -21,7 +20,6 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   let requests = false;
   let responses = false;
   let scope: Scope = DEFAULT_SCOPE;
-  const flags = new Set<string>();
   // Records of the previous worker lifetime, read once; no save may land before this load.
   const persisted: Promise<T.PausedRecord[]> = deps.store.load().catch(() => []);
   const queue = createPausedQueue({ store: deps.store, badge: deps.badge, ready: persisted });
@@ -30,18 +28,8 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const inflight = new Set<string>();
   let recovered = false;
   // Toggles, scope changes and recovery run one at a time, so the wire always matches the state.
-  let ops: Promise<void> = Promise.resolve();
-
-  function serial(fn: () => Promise<void>): Promise<void> {
-    const run = ops.then(fn);
-    ops = run.catch(noop);
-    return run;
-  }
-
-  const patterns = (): Protocol.Fetch.RequestPattern[] => [
-    ...(requests ? patternsFor(scope, "Request") : []),
-    ...(responses ? patternsFor(scope, "Response") : []),
-  ];
+  const serial = createSerial();
+  const patterns = (): Protocol.Fetch.RequestPattern[] => fetchPatterns(scope, requests, responses);
 
   async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<void> {
     await Promise.allSettled(fetchTargets(deps.sessions()).map(send));
@@ -61,10 +49,15 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     id: string,
     run: (item: T.PausedItem) => Promise<Outcome>,
   ): Promise<T.ForwardResult> {
-    const item = queue.get(id);
-    if (!item || inflight.has(id)) return { id, ok: false, warnings: [], error: "not paused" };
+    if (!queue.get(id) || inflight.has(id)) {
+      return { id, ok: false, warnings: [], error: "not paused" };
+    }
     inflight.add(id);
     try {
+      // A body read still running decides how the item may be released (P3b Q7); wait for it.
+      await handler.settled(id);
+      const item = queue.get(id);
+      if (!item) return { id, ok: false, warnings: [], error: "not paused" };
       return { id, ...(await run(item)) };
     } catch (err) {
       return { id, ok: false, warnings: [], error: errorMessage(err) };
@@ -86,7 +79,24 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     }
   }
 
-  const forwarders = createForwarders({ cdp, collector: deps.collector, flags, release });
+  const handler = createPauseHandler({
+    cdp,
+    queue,
+    collector: deps.collector,
+    log,
+    now: deps.now,
+    tabId: deps.tabId,
+    state: () => ({ requests, responses, scope }),
+  });
+
+  const forwarders = createForwarders({
+    cdp,
+    collector: deps.collector,
+    flag: handler.flag,
+    unflag: handler.unflag,
+    responsesOn: () => responses,
+    release,
+  });
 
   const forward: T.InterceptEngine["forward"] = (id, raw, opts) =>
     settle(id, (item) =>
@@ -103,7 +113,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
 
   /** Continues every queued item (both stages) and forgets pending response flags. */
   async function releaseAll(): Promise<void> {
-    flags.clear();
+    handler.forget();
     await Promise.allSettled(queue.ids().map((id) => forward(id)));
   }
 
@@ -136,31 +146,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     await apply();
   }
 
-  const onPaused = createPauseHandler({
-    cdp,
-    queue,
-    collector: deps.collector,
-    log,
-    now: deps.now,
-    tabId: deps.tabId,
-    state: () => ({ requests, responses, scope }),
-    flags,
-    busy: (id) => inflight.has(id),
-  });
-
-  const forgetSession = (sessionId: string): void => {
-    for (const key of flags) if (key.startsWith(`${sessionId}:`)) flags.delete(key);
-  };
-
-  cdp.on("Fetch.requestPaused", onPaused);
+  cdp.on("Fetch.requestPaused", handler.onPaused);
   cdp.on("Target.detachedFromTarget", (target, p) => {
-    forgetSession(p.sessionId);
+    handler.forget(p.sessionId);
     remove((i) => i.target.sessionId === p.sessionId && sameTab(i.target, target));
   });
   // The debugger is gone, and with it every pause on that session: just forget them.
   cdp.onDetach((target) => {
-    if (target.sessionId) forgetSession(target.sessionId);
-    else flags.clear();
+    handler.forget(target.sessionId);
     remove(
       (i) =>
         sameTab(i.target, target) && (!target.sessionId || i.target.sessionId === target.sessionId),
