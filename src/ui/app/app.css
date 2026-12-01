@@ -686,7 +686,11 @@ button.primary {
 }
 
 .layout-narrow .item-panel {
-  overflow: hidden;
+  overflow: auto;
+}
+
+.layout-narrow .item-panel .cm-host {
+  flex: 1 0 160px;
 }
 
 .layout-narrow .item-actions {

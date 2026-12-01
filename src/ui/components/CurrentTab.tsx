@@ -20,7 +20,11 @@ export function CurrentTab() {
             <span class="at-host">{hostOf(tab.url)}</span>
           </>
         ) : (
-          <span class="at-host">No debuggable tab is active</span>
+          <span class="at-host">
+            {rel.kind === "elsewhere"
+              ? `Attached to ${rel.title}`
+              : "No debuggable tab is active"}
+          </span>
         )}
       </div>
       <div class="current-tab-actions">

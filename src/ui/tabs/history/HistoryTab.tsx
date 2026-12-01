@@ -1,20 +1,15 @@
 import { signal } from "@preact/signals";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { DetailPane } from "./DetailPane";
+import { drawerReducer } from "./drawer-state";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
 const selectedId = signal<number | null>(null);
-/** Narrow layout only: whether the detail slide-over is showing. */
-const drawerOpen = signal(false);
 
 function select(id: number): void {
   selectedId.value = id;
-}
-
-function closeDrawer(): void {
-  drawerOpen.value = false;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -29,6 +24,28 @@ function onKeyDown(e: KeyboardEvent): void {
 
 export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const { ids, byId } = history.value;
+  // Local on purpose: remounting or changing layout must not re-open a stale drawer.
+  const [open, dispatch] = useReducer(drawerReducer, false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const closeDrawer = () => dispatch({ type: "close" });
+  useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
+  const showDrawer = narrow && open && selectedId.value !== null;
+
+  // The list sits behind the drawer: make it unreachable, and hand focus over and back.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !showDrawer) return;
+    list.inert = true;
+    backRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeDrawer();
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      list.inert = false;
+      list.querySelector<HTMLElement>('[role="rowgroup"]')?.focus();
+    };
+  }, [showDrawer]);
   const id = selectedId.value;
   const loaded = loadedEntry.value;
   const detail = id !== null && loaded?.id === id ? loaded.entry : undefined;
@@ -45,7 +62,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
 
   return (
     <div class="history">
-      <div class="history-list">
+      <div class="history-list" ref={listRef}>
         <div class="history-toolbar">
           <span>{ids.length} requests</span>
           <button type="button" onClick={clearHistory}>
@@ -78,7 +95,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
                     selected={rowId === id}
                     onSelect={() => {
                       select(rowId);
-                      drawerOpen.value = true;
+                      dispatch({ type: "select", narrow });
                     }}
                   />
                 ) : null;
@@ -88,22 +105,27 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
         </div>
       </div>
       {narrow ? (
-        id !== null &&
-        drawerOpen.value && (
-          <aside
+        showDrawer && (
+          <div
             class="drawer"
             data-testid="detail-drawer"
+            role="dialog"
+            aria-modal="true"
             aria-label="Request detail"
-            onKeyDown={(e) => e.key === "Escape" && closeDrawer()}
           >
             <div class="drawer-bar">
-              <button type="button" data-testid="drawer-back" onClick={closeDrawer}>
+              <button
+                ref={backRef}
+                type="button"
+                data-testid="drawer-back"
+                onClick={closeDrawer}
+              >
                 ← Back
               </button>
               <span class="q-url">{summary?.url}</span>
             </div>
             <DetailPane entry={detail} />
-          </aside>
+          </div>
         )
       ) : (
         <DetailPane entry={id === null ? undefined : detail} />
