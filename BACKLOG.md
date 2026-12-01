@@ -20,8 +20,6 @@ picked up; delete it when done.
 
 - Per-environment TypeScript configs (background: WebWorker + chrome; ui: DOM + chrome;
   tests/config: node) so each context only sees the globals it really has. _(target: P2)_
-- UI reconnects its port after a service-worker restart and re-syncs state. _(target: P2)_
-- ARIA roles for the tab bar (`tablist` / `tab` / `tabpanel`). _(target: P2)_
 - e2e assertions on the test server's `received` log use `expect.poll`. _(target: P3)_
 - Playwright traces for the custom persistent context; worker-scoped test server fixture once
   the suite grows.

@@ -1,40 +1,43 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { PORT_NAME, type BgToUi, type UiToBg } from "../../shared/messages";
+import { AttachBar } from "../components/AttachBar";
+import { connection, startClient } from "../state/bg-client";
+import { HistoryTab } from "../tabs/history/HistoryTab";
 
 const TABS = ["Dashboard", "History", "Intercept", "Repeater", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const activeTab = signal<Tab>("Dashboard");
-const status = signal("connecting…");
+const tabId = (t: Tab) => `tab-${t.toLowerCase()}`;
 
-function connect(): () => void {
-  const port = chrome.runtime.connect({ name: PORT_NAME });
-  port.onMessage.addListener((msg: BgToUi) => {
-    if (msg.type === "pong") status.value = `connected v${msg.version}`;
-  });
-  port.onDisconnect.addListener(() => {
-    status.value = "disconnected";
-  });
-  const ping: UiToBg = { type: "ping" };
-  port.postMessage(ping);
-  return () => port.disconnect();
+function moveTab(e: KeyboardEvent): void {
+  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (step === 0) return;
+  const next = TABS[(TABS.indexOf(activeTab.value) + step + TABS.length) % TABS.length] as Tab;
+  activeTab.value = next;
+  document.getElementById(tabId(next))?.focus();
 }
 
 export function App() {
-  useEffect(connect, []);
+  useEffect(startClient, []);
+  const active = activeTab.value;
 
   return (
     <div class="app">
       <header class="app-header">
         <h1>Darpan</h1>
-        <nav class="tabs">
+        <nav class="tabs" role="tablist" aria-label="Sections" onKeyDown={moveTab}>
           {TABS.map((tab) => (
             <button
               key={tab}
+              id={tabId(tab)}
               type="button"
-              class={tab === activeTab.value ? "tab active" : "tab"}
-              data-testid={`tab-${tab.toLowerCase()}`}
+              role="tab"
+              aria-selected={tab === active}
+              aria-controls="panel"
+              tabIndex={tab === active ? 0 : -1}
+              class={tab === active ? "tab active" : "tab"}
+              data-testid={tabId(tab)}
               onClick={() => (activeTab.value = tab)}
             >
               {tab}
@@ -42,10 +45,19 @@ export function App() {
           ))}
         </nav>
         <span class="status" data-testid="bg-status">
-          {status.value}
+          {connection.value}
         </span>
       </header>
-      <main class="panel">{activeTab.value} — coming soon</main>
+      <AttachBar />
+      <main class="panel">
+        <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
+          {active === "History" ? (
+            <HistoryTab />
+          ) : (
+            <p class="placeholder">{active} — coming soon</p>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
