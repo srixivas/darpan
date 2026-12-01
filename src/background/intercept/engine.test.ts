@@ -134,7 +134,12 @@ describe("enable / disable", () => {
       { target: { tabId: 1, sessionId: "F" }, method: "Fetch.enable", params: { patterns } },
       { target: { tabId: 1, sessionId: "SW" }, method: "Fetch.enable", params: { patterns } },
     ]);
-    expect(h.engine.getState()).toEqual({ requests: true, responses: false, scope: DEFAULT_SCOPE });
+    expect(h.engine.getState()).toEqual({
+      requests: true,
+      responses: false,
+      scope: DEFAULT_SCOPE,
+      overflow: 0,
+    });
   });
 
   it("childExtras enables Fetch on new iframe/SW children only while enabled", async () => {

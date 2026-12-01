@@ -6,7 +6,8 @@ import { MAX_IDS, MAX_RAW_CHARS, type UiToBg } from "../../shared/messages";
 const sent: UiToBg[] = [];
 vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
 
-const { bulkConfirm, drafts, intercept, results, wantResponse } = await import("./intercept-state");
+const { bulkConfirm, drafts, elsewhereConfirm, intercept, results, wantResponse } =
+  await import("./intercept-state");
 const actions = await import("./intercept-actions");
 const { setDraft } = await import("./intercept-store");
 
@@ -22,11 +23,15 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
   notes: [],
   setCookies: [],
   streaming: false,
+  hasDraft: false,
   ...over,
 });
 
 function setQueue(queue: PausedItemDto[]): void {
-  intercept.value = { state: { requests: true, responses: false, scope: DEFAULT_SCOPE }, queue };
+  intercept.value = {
+    state: { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
+    queue,
+  };
 }
 const edit = (i: PausedItemDto) => (drafts.value = setDraft(drafts.value, i, `${i.raw}X`));
 
@@ -35,6 +40,7 @@ beforeEach(() => {
   drafts.value = new Map();
   wantResponse.value = new Set();
   bulkConfirm.value = null;
+  elsewhereConfirm.value = null;
   results.value = [];
 });
 
@@ -212,5 +218,71 @@ describe("applyIntercept", () => {
     expect(selectedId.value).toBeNull();
     setFilter("");
     expect(selectedId.value).toBe("a");
+  });
+});
+
+describe("items edited in another window", () => {
+  it("forward asks first, then sends the original", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    actions.forward(a);
+    expect(sent).toEqual([]);
+    expect(elsewhereConfirm.value).toEqual({
+      item: a,
+      action: "forward",
+      interceptResponse: false,
+    });
+    actions.resolveElsewhere(true);
+    expect(sent).toEqual([{ type: "intercept.forward", id: "a" }]);
+    expect(elsewhereConfirm.value).toBeNull();
+  });
+
+  it("drop asks first; cancelling sends nothing", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    actions.drop(a);
+    expect(elsewhereConfirm.value).toMatchObject({ action: "drop" });
+    actions.resolveElsewhere(false);
+    expect(sent).toEqual([]);
+    actions.drop(a);
+    actions.resolveElsewhere(true);
+    expect(sent).toEqual([{ type: "intercept.drop", id: "a" }]);
+  });
+
+  it("keeps forward + intercept response through the confirm", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    actions.forward(a, true);
+    actions.resolveElsewhere(true);
+    expect(sent).toEqual([{ type: "intercept.forward", id: "a", interceptResponse: true }]);
+  });
+
+  it("a surface holding its own draft forwards it without asking", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    edit(a);
+    actions.forward(a);
+    expect(elsewhereConfirm.value).toBeNull();
+    expect(sent[0]).toMatchObject({ id: "a", raw: `${a.raw}X` });
+  });
+
+  it("does nothing on confirm when the item has left the queue meanwhile", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    actions.forward(a);
+    setQueue([]);
+    actions.resolveElsewhere(true);
+    expect(sent).toEqual([]);
+  });
+
+  it("bulk forward counts edits held elsewhere and asks before sending originals", () => {
+    const a = item("a", { hasDraft: true });
+    const b = item("b");
+    setQueue([a, b]);
+    actions.forwardMany(["a", "b"]);
+    expect(sent).toEqual([]);
+    expect(bulkConfirm.value).toMatchObject({ editedCount: 0, elsewhereCount: 1 });
+    actions.resolveBulk("originals");
+    expect(sent).toEqual([{ type: "intercept.forwardMany", ids: ["a", "b"] }]);
   });
 });

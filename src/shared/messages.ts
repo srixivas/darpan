@@ -10,6 +10,15 @@ import {
   type Surface,
   type UiSettingsDto,
 } from "./dto";
+import {
+  isEntry,
+  isForwardResult,
+  isInt,
+  isIntercept,
+  isObject,
+  isSessionState,
+  isSummary,
+} from "./dto-guard";
 import type { Scope } from "./filter/scope";
 import { isScope } from "./filter/scope-guard";
 
@@ -40,7 +49,9 @@ export type UiToBg =
   | { type: "intercept.drop"; id: string }
   | { type: "intercept.forwardMany"; ids: string[] }
   | { type: "intercept.dropMany"; ids: string[] }
-  | { type: "intercept.forwardAll" };
+  | { type: "intercept.forwardAll" }
+  /** This surface now holds (or no longer holds) an unsent edit of a paused item. */
+  | { type: "intercept.draft"; id: string; edited: boolean };
 
 export type BgToUi =
   | { type: "pong"; version: string }
@@ -60,8 +71,6 @@ export type BgToUi =
   | ({ type: "intercept.state" } & InterceptSnapshotDto)
   | { type: "intercept.result"; result: ForwardResultDto };
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 const isPositiveInt = (v: unknown): v is number => isInt(v) && v > 0;
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const isId = (v: unknown): v is string =>
@@ -109,17 +118,12 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "intercept.forwardMany":
     case "intercept.dropMany":
       return isIds(value["ids"]);
+    case "intercept.draft":
+      return isId(value["id"]) && isBool(value["edited"]);
     default:
       return false;
   }
 }
-
-// Shallow on purpose: the service worker is trusted, so this only guards against shape drift.
-const isState = (v: unknown): boolean => isObject(v) && typeof v["kind"] === "string";
-const isSummary = (v: unknown): boolean => isObject(v) && isInt(v["id"]);
-const isPaused = (v: unknown): boolean => isObject(v) && typeof v["id"] === "string";
-const isIntercept = (v: unknown): boolean =>
-  isObject(v) && isObject(v["state"]) && Array.isArray(v["queue"]) && v["queue"].every(isPaused);
 
 const isUiSettings = (v: unknown): boolean => isObject(v) && isIconAction(v["iconAction"]);
 
@@ -129,10 +133,10 @@ export function isBgToUi(value: unknown): value is BgToUi {
     case "pong":
       return typeof value["version"] === "string";
     case "state":
-      return isState(value["state"]);
+      return isSessionState(value["state"]);
     case "snapshot":
       return (
-        isState(value["state"]) &&
+        isSessionState(value["state"]) &&
         Array.isArray(value["entries"]) &&
         value["entries"].every(isSummary) &&
         // Checked only when present: the history part of a snapshot stays usable on its own.
@@ -144,13 +148,13 @@ export function isBgToUi(value: unknown): value is BgToUi {
     case "history":
       return Array.isArray(value["upserts"]) && value["upserts"].every(isSummary);
     case "entry":
-      return isInt(value["id"]) && (value["entry"] === null || isSummary(value["entry"]));
+      return isInt(value["id"]) && (value["entry"] === null || isEntry(value["entry"]));
     case "error":
       return typeof value["message"] === "string";
     case "intercept.state":
       return isIntercept(value);
     case "intercept.result":
-      return isObject(value["result"]) && typeof value["result"]["id"] === "string";
+      return isForwardResult(value["result"]);
     default:
       return false;
   }

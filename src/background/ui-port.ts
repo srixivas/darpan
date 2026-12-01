@@ -7,6 +7,8 @@ import { handleInterceptMessage, type InterceptControls } from "./intercept-hand
 import type { SessionManager } from "./session/manager";
 
 const BATCH_MS = 250;
+/** Intercept state goes out at most this often: a flood of pauses is one message per window. */
+export const INTERCEPT_BATCH_MS = 100;
 /** Lets a popup hand over to the side panel without the engine being switched off in between. */
 export const RELEASE_GRACE_MS = 1500;
 
@@ -41,11 +43,14 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<number, HistorySummaryDto>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let interceptQueued = false;
+  let interceptTimer: ReturnType<typeof setTimeout> | undefined;
+  let interceptDirty = false;
 
   /** Forgets a port once, however it went; no surface for the grace period ends interception. */
   function drop(port: PortLike): void {
     if (!ports.delete(port)) return;
+    // Its unsent edits went with it.
+    intercept.forgetDrafts(port);
     if (ports.size > 0) return;
     releaseTimer = setTimeout(() => {
       releaseTimer = undefined;
@@ -71,7 +76,8 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     for (const p of [...ports.keys()]) post(p, msg);
   };
 
-  const interceptDto = () => toInterceptDto(intercept.getState(), intercept.queue());
+  const interceptDto = () =>
+    toInterceptDto(intercept.getState(), intercept.queue(), (id) => intercept.hasDraft(id));
 
   const snapshot = (): BgToUi => ({
     type: "snapshot",
@@ -98,19 +104,40 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
 
   manager.onState((s) => broadcast({ type: "state", state: toStateDto(s) }));
 
-  // A burst of pauses is one message: the full list is rebuilt once, after the burst.
+  function broadcastIntercept(): void {
+    if (ports.size === 0) return;
+    try {
+      broadcast({ type: "intercept.state", ...interceptDto() });
+    } catch (err) {
+      log("intercept state broadcast failed", err);
+      broadcast({ type: "error", message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** Ends a window: changes made during it go out as one message, which opens the next window. */
+  function windowEnd(): void {
+    interceptTimer = undefined;
+    if (!interceptDirty) return;
+    interceptDirty = false;
+    broadcastIntercept();
+    interceptTimer = setTimeout(windowEnd, INTERCEPT_BATCH_MS);
+  }
+
+  // The full list is rebuilt at most once per window, however many pauses arrive. The first change
+  // after a quiet period still goes out at once (after the current task's synchronous burst), so
+  // a toggle's echo isn't delayed behind a timer.
   intercept.onChange(() => {
-    if (interceptQueued || ports.size === 0) return;
-    interceptQueued = true;
+    if (ports.size === 0) return;
+    if (interceptTimer !== undefined) {
+      interceptDirty = true;
+      return;
+    }
+    interceptTimer = setTimeout(windowEnd, INTERCEPT_BATCH_MS);
+    interceptDirty = true;
     queueMicrotask(() => {
-      interceptQueued = false;
-      if (ports.size === 0) return;
-      try {
-        broadcast({ type: "intercept.state", ...interceptDto() });
-      } catch (err) {
-        log("intercept state broadcast failed", err);
-        broadcast({ type: "error", message: err instanceof Error ? err.message : String(err) });
-      }
+      if (!interceptDirty) return;
+      interceptDirty = false;
+      broadcastIntercept();
     });
   });
 
@@ -161,7 +188,8 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.forwardMany":
       case "intercept.dropMany":
       case "intercept.forwardAll":
-        handleInterceptMessage(intercept, msg, (m) => post(port, m), reportFailure(port));
+      case "intercept.draft":
+        handleInterceptMessage(intercept, msg, port, (m) => post(port, m), reportFailure(port));
         return;
     }
   }

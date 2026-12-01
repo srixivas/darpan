@@ -32,7 +32,12 @@ const paused = (id: string): PausedItem => ({
   pausedAt: 5,
 });
 
-const OFF: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE };
+const OFF: InterceptState = {
+  requests: false,
+  responses: false,
+  scope: DEFAULT_SCOPE,
+  overflow: 0,
+};
 const emptyIntercept = { state: OFF, queue: [] };
 
 function setup() {
@@ -76,6 +81,9 @@ function setup() {
     forwardAll: vi.fn(() => Promise.resolve()),
     uiConnected: vi.fn(),
     uiDisconnected: vi.fn(() => Promise.resolve()),
+    setDraft: vi.fn(),
+    hasDraft: vi.fn((id: string) => id === "root:2"),
+    forgetDrafts: vi.fn(),
   };
   let iconAction: IconAction = "popup";
   const ui = {
@@ -408,6 +416,7 @@ describe("intercept", () => {
     h.setIntercept(on, [paused("root:1")]);
     h.setIntercept(on, [paused("root:1"), paused("root:2")]);
     expect(a.sent).toEqual([]);
+    // The first change of a quiet period goes out at once, so a toggle feels immediate.
     await vi.advanceTimersByTimeAsync(0);
     expect(a.sent).toHaveLength(1);
     const msg = a.sent[0];
@@ -415,7 +424,57 @@ describe("intercept", () => {
     expect(msg.state).toEqual(on);
     expect(msg.queue.map((q) => q.id)).toEqual(["root:1", "root:2"]);
     expect(msg.queue[0]?.raw).toMatch(/^GET \/p HTTP\/1.1/);
+    expect(msg.queue.map((q) => q.hasDraft)).toEqual([false, true]);
     expect(b.sent).toEqual(a.sent);
+  });
+
+  it("changes after a broadcast wait for the 100 ms window and go out as one", async () => {
+    const h = setup();
+    const a = h.connect();
+    h.setIntercept(OFF, [paused("root:1")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(40);
+    h.setIntercept(OFF, [paused("root:2")]);
+    h.setIntercept(OFF, [paused("root:3")]);
+    await vi.advanceTimersByTimeAsync(59);
+    expect(a.sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(a.sent).toHaveLength(2);
+    const last = a.sent[1];
+    if (last?.type !== "intercept.state") throw new Error("expected intercept.state");
+    expect(last.queue.map((q) => q.id)).toEqual(["root:3"]);
+    // Quiet again: the next change goes out at once.
+    await vi.advanceTimersByTimeAsync(200);
+    h.setIntercept(OFF, []);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.sent).toHaveLength(3);
+  });
+
+  it("a flood of changes is at most one broadcast per 100 ms", async () => {
+    const h = setup();
+    const a = h.connect();
+    for (let i = 0; i < 1000; i++) {
+      h.setIntercept(OFF, [paused(`root:${i}`)]);
+      if (i % 100 === 0) await vi.advanceTimersByTimeAsync(10);
+    }
+    await vi.advanceTimersByTimeAsync(300);
+    // About 100 ms of flood: the leading message plus one or two trailing ones.
+    expect(a.sent.length).toBeLessThanOrEqual(3);
+    const last = a.sent.at(-1);
+    if (last?.type !== "intercept.state") throw new Error("expected intercept.state");
+    expect(last.queue.map((q) => q.id)).toEqual(["root:999"]);
+  });
+
+  it("records a surface's draft marks under its own port and forgets them when it goes", () => {
+    const h = setup();
+    const a = h.connect();
+    a.send({ type: "intercept.draft", id: "root:1", edited: true });
+    expect(h.intercept.setDraft).toHaveBeenCalledWith("root:1", a.port, true);
+    a.send({ type: "intercept.draft", id: "root:1", edited: false });
+    expect(h.intercept.setDraft).toHaveBeenLastCalledWith("root:1", a.port, false);
+    a.drop();
+    expect(h.intercept.forgetDrafts).toHaveBeenCalledWith(a.port);
   });
 
   it("the snapshot carries the intercept state and queue", () => {

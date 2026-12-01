@@ -125,6 +125,11 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
       if (!response && carryOver(target, p)) return;
       const want = wanted(target, p);
       if (!want.queue) return continueNow(target, p);
+      if (queue.full()) {
+        // A flood must not grow the queue without bound; the UI shows how many went through.
+        queue.overflowed();
+        return continueNow(target, p);
+      }
       const cookies = response
         ? setCookiesOf(
             ctx.collector.pendingResponseExtra(p.networkId ?? "", p.responseStatusCode ?? 0),

@@ -1,9 +1,11 @@
 import { useEffect } from "preact/hooks";
 import { selectedItem } from "../../state/intercept-state";
 import { BulkConfirm } from "./BulkConfirm";
+import { ElsewhereConfirm } from "./EditedElsewhere";
 import { InterceptBar } from "./InterceptBar";
 import { onShortcut } from "./intercept-keys";
 import { ItemPanel } from "./ItemPanel";
+import { QueueFullBanner } from "./QueueFullBanner";
 import { QueueList } from "./QueueList";
 import { ResultsPanel } from "./ResultsPanel";
 import { ScopeEditor } from "./ScopeEditor";
@@ -20,7 +22,9 @@ export function InterceptTab() {
     <div class="intercept">
       <InterceptBar />
       <ShortcutSheet />
+      <QueueFullBanner />
       <BulkConfirm />
+      <ElsewhereConfirm />
       <ResultsPanel />
       <ScopeEditor />
       <div class="intercept-body">

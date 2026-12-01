@@ -193,5 +193,8 @@ export function bindIntercept(deps: {
     drop: (id) => engine.drop(id),
     forwardMany: (ids) => engine.forwardMany(ids),
     dropMany: (ids) => engine.dropMany(ids),
+    setDraft: (id, owner, edited) => engine.setDraft(id, owner, edited),
+    hasDraft: (id) => engine.hasDraft(id),
+    forgetDrafts: (owner) => engine.forgetDrafts(owner),
   };
 }

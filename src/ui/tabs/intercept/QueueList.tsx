@@ -10,7 +10,14 @@ import {
   selectedId,
   setFilter,
 } from "../../state/intercept-state";
-import { filterQueue, isEdited, rangeIds, toggleId } from "../../state/intercept-store";
+import {
+  editedElsewhere,
+  filterQueue,
+  isEdited,
+  rangeIds,
+  toggleId,
+} from "../../state/intercept-store";
+import { EditedElsewhereMark } from "./EditedElsewhere";
 
 const now = signal(Date.now());
 const optionId = (id: string): string => `qitem-${id.replace(/[^\w-]/g, "_")}`;
@@ -160,6 +167,7 @@ export function QueueList() {
                   ✎
                 </span>
               )}
+              {editedElsewhere(drafts.value, item) && <EditedElsewhereMark />}
             </div>
           </div>
         ))}

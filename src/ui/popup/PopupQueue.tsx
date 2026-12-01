@@ -1,5 +1,9 @@
 import { drop, forward } from "../state/intercept-actions";
-import { intercept, selectedId } from "../state/intercept-state";
+import { drafts, intercept, selectedId } from "../state/intercept-state";
+import { editedElsewhere } from "../state/intercept-store";
+import { BulkConfirm } from "../tabs/intercept/BulkConfirm";
+import { EditedElsewhereMark, ElsewhereConfirm } from "../tabs/intercept/EditedElsewhere";
+import { QueueFullBanner } from "../tabs/intercept/QueueFullBanner";
 import { mac } from "../tabs/intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../tabs/intercept/shortcut";
 
@@ -15,6 +19,9 @@ export function PopupQueue() {
           {queue.length}
         </span>
       </h2>
+      <QueueFullBanner />
+      <BulkConfirm />
+      <ElsewhereConfirm />
       {queue.length === 0 && <p class="muted">Nothing paused</p>}
       {queue.slice(0, POPUP_QUEUE_MAX).map((item) => (
         <div
@@ -29,6 +36,7 @@ export function PopupQueue() {
           <span class="q-url" title={item.url}>
             {item.url}
           </span>
+          {editedElsewhere(drafts.value, item) && <EditedElsewhereMark />}
           <button
             type="button"
             data-testid="popup-forward"

@@ -10,7 +10,7 @@ import {
 } from "./intercept-store";
 
 export const intercept = signal<InterceptSnapshotDto>({
-  state: { requests: false, responses: false, scope: DEFAULT_SCOPE },
+  state: { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
   queue: [],
 });
 export const selectedId = signal<string | null>(null);
@@ -31,8 +31,17 @@ export type BulkConfirm = {
   /** Also turn request interception off once these are sent. */
   disable: boolean;
   editedCount: number;
+  /** Items whose unsent edit is held by another Darpan window; they go out as originals. */
+  elsewhereCount: number;
 };
 export const bulkConfirm = signal<BulkConfirm | null>(null);
+/** A forward or drop of an item edited in another window, waiting for the user's go-ahead. */
+export type ElsewhereConfirm = {
+  item: PausedItemDto;
+  action: "forward" | "drop";
+  interceptResponse: boolean;
+};
+export const elsewhereConfirm = signal<ElsewhereConfirm | null>(null);
 /** When the selection last changed because the queue did, not the user. */
 export const autoSelectedAt = signal(0);
 

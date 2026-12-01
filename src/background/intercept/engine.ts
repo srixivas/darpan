@@ -23,7 +23,12 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   let scope: Scope = DEFAULT_SCOPE;
   // Records of the previous worker lifetime, read once; no save may land before this load.
   const persisted: Promise<T.PausedRecord[]> = deps.store.load().catch(() => []);
-  const queue = createPausedQueue({ store: deps.store, badge: deps.badge, ready: persisted });
+  const queue = createPausedQueue({
+    store: deps.store,
+    badge: deps.badge,
+    ready: persisted,
+    ...(deps.maxQueue !== undefined && { cap: deps.maxQueue }),
+  });
   const { remove, notify } = queue;
   // Releases running, by id: a second forward/drop of the same id gets "not paused" instead of a
   // second CDP call, and bulk releases wait for them before Fetch.disable (which can't end a
@@ -166,7 +171,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   });
 
   return {
-    getState: () => ({ requests, responses, scope }),
+    getState: () => ({ requests, responses, scope, overflow: queue.overflow() }),
     queue: () => queue.items(),
     setEnabled: (on) => serial(() => toggle(() => (requests = on), on, "request")),
     setResponses: (on) => serial(() => toggle(() => (responses = on), on, "response")),
@@ -188,6 +193,9 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     releaseAll,
     recover: (tabId) => serial(() => recoverNow(tabId)),
     onChange: (l) => queue.onChange(l),
+    setDraft: (id, owner, edited) => queue.setDraft(id, owner, edited),
+    hasDraft: (id) => queue.hasDraft(id),
+    forgetDrafts: (owner) => queue.forgetDrafts(owner),
     childExtras(child) {
       const list = patterns();
       if (list.length === 0 || !CHILD_FETCH_TYPES.has(child.type)) return [];
