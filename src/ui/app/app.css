@@ -704,3 +704,102 @@ button.primary {
 .layout-narrow .scope-grid {
   grid-template-columns: 1fr;
 }
+
+/* Popup (compact): a fixed-size page opened from the toolbar. */
+html:has(.layout-compact) body {
+  width: 600px;
+  height: 560px;
+  overflow: hidden;
+}
+
+.layout-compact {
+  display: flex;
+  flex-direction: column;
+  height: 560px;
+}
+
+.layout-compact .app-header {
+  padding: 6px 12px;
+}
+
+.layout-compact .header-actions {
+  margin-left: auto;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c0504d;
+}
+
+.dot.on {
+  background: #4caf7a;
+}
+
+.popup-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.popup-section {
+  padding: 6px 12px;
+  border-bottom: 1px solid #232833;
+}
+
+.popup-section h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.popup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.popup-row.selected {
+  background: #1c2230;
+}
+
+.popup-recent-row {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.popup-row .q-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.settings {
+  padding: 8px 16px;
+  overflow-y: auto;
+}
+
+.settings h2 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.radio-group {
+  display: flex;
+  gap: 16px;
+  border: 0;
+  padding: 0;
+}

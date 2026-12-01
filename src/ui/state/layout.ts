@@ -1,15 +1,15 @@
 import type { Surface, SessionStateDto } from "../../shared/dto";
 
-export type Layout = "wide" | "narrow";
+export type Layout = "wide" | "narrow" | "compact";
 
 /** Width at or below which the dashboard collapses to the narrow layout. */
 export const NARROW_MAX = 560;
 /** A docked side panel can be resized; it stays narrow until it is clearly dashboard-sized. */
 export const SIDEPANEL_NARROW_MAX = 720;
 
-/** The width decides, so a resized panel or window adapts; the popup is always narrow for now. */
+/** The width decides, so a resized panel or window adapts; the popup is always its own compact view. */
 export function pickLayout(surface: Surface, width: number): Layout {
-  if (surface === "popup") return "narrow";
+  if (surface === "popup") return "compact";
   if (width <= 0) return surface === "sidepanel" ? "narrow" : "wide";
   const max = surface === "sidepanel" ? SIDEPANEL_NARROW_MAX : NARROW_MAX;
   return width <= max ? "narrow" : "wide";

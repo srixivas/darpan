@@ -1,12 +1,12 @@
-import { signal } from "@preact/signals";
 import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
+import { selectedHistoryId } from "../../state/history-select";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
-const selectedId = signal<number | null>(null);
+const selectedId = selectedHistoryId;
 
 function select(id: number): void {
   selectedId.value = id;
@@ -114,12 +114,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
             aria-label="Request detail"
           >
             <div class="drawer-bar">
-              <button
-                ref={backRef}
-                type="button"
-                data-testid="drawer-back"
-                onClick={closeDrawer}
-              >
+              <button ref={backRef} type="button" data-testid="drawer-back" onClick={closeDrawer}>
                 ← Back
               </button>
               <span class="q-url">{summary?.url}</span>

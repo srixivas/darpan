@@ -4,6 +4,7 @@ import { trackActiveTab } from "../state/active-tab";
 import { startClient } from "../state/bg-client";
 import { pickLayout } from "../state/layout";
 import { useWidth } from "../state/use-width";
+import { Popup } from "../popup/Popup";
 import { AppShell } from "./AppShell";
 
 export function App({ surface = "dashboard" }: { surface?: Surface }) {
@@ -14,7 +15,7 @@ export function App({ surface = "dashboard" }: { surface?: Surface }) {
 
   return (
     <div ref={ref} class={`app layout-${layout}`} data-testid={`layout-${layout}`}>
-      <AppShell surface={surface} layout={layout} />
+      {layout === "compact" ? <Popup /> : <AppShell surface={surface} layout={layout} />}
     </div>
   );
 }

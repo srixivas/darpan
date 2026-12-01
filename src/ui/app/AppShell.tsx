@@ -1,13 +1,17 @@
 import { signal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
 import type { Surface } from "../../shared/dto";
 import { AttachBar } from "../components/AttachBar";
 import { CurrentTab } from "../components/CurrentTab";
 import { HeaderActions } from "../components/HeaderActions";
 import { connection } from "../state/bg-client";
+import { watchEntryFocus } from "../state/focus-entry";
+import { selectedHistoryId } from "../state/history-select";
 import { intercept } from "../state/intercept-state";
 import type { Layout } from "../state/layout";
 import { HistoryTab } from "../tabs/history/HistoryTab";
 import { InterceptTab } from "../tabs/intercept/InterceptTab";
+import { SettingsTab } from "../tabs/settings/SettingsTab";
 
 const WIDE_TABS = ["Dashboard", "History", "Intercept", "Repeater", "Settings"] as const;
 const NARROW_TABS = ["History", "Intercept", "Settings"] as const;
@@ -28,6 +32,14 @@ function moveTab(tabs: readonly Tab[], current: Tab) {
 
 export function AppShell({ surface, layout }: { surface: Surface; layout: Layout }) {
   const narrow = layout === "narrow";
+  // The popup asks the side panel to show an entry; the dashboard leaves the request alone.
+  useEffect(() => {
+    if (surface !== "sidepanel") return;
+    return watchEntryFocus((id) => {
+      activeTab.value = "History";
+      selectedHistoryId.value = id;
+    });
+  }, [surface]);
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;
   // Narrow has no Dashboard/Repeater tab; History is its landing view.
   const active: Tab = tabs.includes(activeTab.value) ? activeTab.value : "History";
@@ -74,6 +86,8 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
             <HistoryTab narrow={narrow} />
           ) : active === "Intercept" ? (
             <InterceptTab />
+          ) : active === "Settings" ? (
+            <SettingsTab />
           ) : (
             <p class="placeholder">{active} — coming soon</p>
           )}

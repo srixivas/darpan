@@ -12,7 +12,10 @@ const attached = (tabId: number, title = "A"): SessionStateDto => ({
 });
 
 describe("pickLayout", () => {
-  it("popup is always narrow", () => expect(pickLayout("popup", 1200)).toBe("narrow"));
+  it("popup is always compact", () => {
+    expect(pickLayout("popup", 1200)).toBe("compact");
+    expect(pickLayout("popup", 0)).toBe("compact");
+  });
   it("dashboard collapses by width", () => {
     expect(pickLayout("dashboard", 1280)).toBe("wide");
     expect(pickLayout("dashboard", 560)).toBe("narrow");
