@@ -30,13 +30,12 @@ describe("openSurface", () => {
     expect(c.sidePanel.open).not.toHaveBeenCalled();
   });
 
-  it("does not leak a rejected open as an unhandled rejection", async () => {
-    const unhandled = vi.fn();
-    process.on("unhandledRejection", unhandled);
-    stub(vi.fn(() => Promise.reject(new Error("no gesture"))));
+  it("handles a rejected open instead of leaking it", async () => {
+    const rejected = Promise.reject(new Error("no gesture"));
+    const caught = vi.spyOn(rejected, "catch");
+    stub(vi.fn(() => rejected));
     expect(() => openSurface("sidepanel")).not.toThrow();
-    await new Promise((r) => setTimeout(r, 10));
-    process.off("unhandledRejection", unhandled);
-    expect(unhandled).not.toHaveBeenCalled();
+    expect(caught).toHaveBeenCalledTimes(1);
+    await expect(caught.mock.results[0]?.value).resolves.toBeUndefined();
   });
 });

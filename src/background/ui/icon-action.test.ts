@@ -35,10 +35,10 @@ describe("applyIconAction", () => {
   });
 });
 
-function setup(stored: unknown) {
-  const { api, calls } = fakeApi();
+function setup(stored: unknown, panel = true, load?: () => Promise<unknown>) {
+  const { api, calls } = fakeApi(panel);
   const store = {
-    load: vi.fn(() => Promise.resolve(stored)),
+    load: vi.fn(load ?? (() => Promise.resolve(stored))),
     save: vi.fn((m: IconAction) => (void m, Promise.resolve())),
   };
   const log = vi.fn();
@@ -84,5 +84,36 @@ describe("createIconAction", () => {
     const p = h.icon.current();
     await h.icon.start();
     await expect(p).resolves.toBe("dashboard");
+  });
+
+  it("a slow start cannot re-apply the old mode over a newer set", async () => {
+    let release!: () => void;
+    const slow = new Promise<unknown>((r) => (release = () => r({ iconAction: "dashboard" })));
+    const h = setup(undefined, true, () => slow);
+    const started = h.icon.start();
+    const changed = h.icon.set("sidepanel");
+    release();
+    await Promise.all([started, changed]);
+    expect(h.icon.get().iconAction).toBe("sidepanel");
+    expect(h.calls.slice(-2)).toEqual(["popup:", "panel:true"]);
+    expect(h.store.save).toHaveBeenLastCalledWith("sidepanel");
+  });
+
+  it("a failed set does not block the next one", async () => {
+    const h = setup(undefined);
+    await h.icon.start();
+    h.store.save.mockRejectedValueOnce(new Error("quota"));
+    await expect(h.icon.set("dashboard")).rejects.toThrow("quota");
+    await h.icon.set("popup");
+    expect(h.icon.get().iconAction).toBe("popup");
+  });
+
+  it("sidepanel without side panel support falls back to dashboard and says so", async () => {
+    const h = setup(undefined, false);
+    await h.icon.start();
+    await h.icon.set("sidepanel");
+    expect(h.icon.get().iconAction).toBe("dashboard");
+    expect(h.store.save).toHaveBeenLastCalledWith("dashboard");
+    expect(h.log).toHaveBeenCalledWith(expect.stringContaining("unsupported"), "sidepanel");
   });
 });

@@ -13,8 +13,3 @@ export function openSurface(target: "sidepanel" | "dashboard"): void {
     // A missing gesture or a closed window must not surface as an unhandled rejection.
     .catch(() => undefined);
 }
-
-/** No longer needed (the window id is not cached); remove with its call in main.tsx. */
-export function primeWindowId(): Promise<void> {
-  return Promise.resolve();
-}
