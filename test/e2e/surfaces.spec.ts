@@ -1,0 +1,250 @@
+/// <reference types="chrome" />
+import { test, expect } from "./fixtures";
+import {
+  attachAndOpenIntercept,
+  isPending,
+  openTarget,
+  pageResult,
+  queueItem,
+  setToggle,
+  startFetch,
+} from "./intercept-helpers";
+import { inServiceWorker, openSurface } from "./surfaces-helpers";
+
+test("side panel: narrow layout, attach this tab, history drawer focus and Escape", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const panel = await openSurface(context, extensionId, "sidepanel");
+  await target.bringToFront();
+
+  await expect(panel.getByTestId("layout-narrow")).toBeVisible();
+  await expect(panel.getByTestId("active-tab")).toContainText("page");
+  await panel.getByTestId("attach-this-tab").click();
+  await expect(panel.getByTestId("session-status")).toContainText("attached: page");
+
+  await target.reload();
+  const rows = panel.getByTestId("history-row");
+  await expect(rows.first()).toBeVisible();
+  await rows.first().click();
+
+  const drawer = panel.getByTestId("detail-drawer");
+  await expect(drawer).toBeVisible();
+  await expect(panel.getByTestId("drawer-back")).toBeFocused();
+  await expect(panel.locator(".history-list")).toHaveJSProperty("inert", true);
+
+  await panel.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(panel.locator(".history-list")).toHaveJSProperty("inert", false);
+  await expect(panel.locator('[role="rowgroup"]')).toBeFocused();
+
+  // The Back button closes it too.
+  await rows.first().click();
+  await expect(drawer).toBeVisible();
+  await panel.getByTestId("drawer-back").click();
+  await expect(drawer).toHaveCount(0);
+});
+
+test("side panel never switches the debugger when the active tab changes", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const a = await openTarget(context, `${server.url}/page`);
+  const b = await openTarget(context, `${server.url}/json`);
+  const panel = await openSurface(context, extensionId, "sidepanel");
+  await a.bringToFront();
+  await panel.getByTestId("attach-this-tab").click();
+  await expect(panel.getByTestId("session-status")).toContainText("attached: page");
+  await expect(panel.getByTestId("switch-tab-banner")).toHaveCount(0);
+
+  await b.bringToFront();
+  await expect(panel.getByTestId("switch-tab-banner")).toContainText("Attached to page");
+  // Still attached to A: A's traffic is captured, B's is not.
+  await expect(panel.getByTestId("session-status")).toContainText("attached: page");
+  await startFetch(b, "fromB", "/echo?from=b");
+  await pageResult(b, "fromB");
+  await startFetch(a, "fromA", "/echo?from=a");
+  await pageResult(a, "fromA");
+  await expect(panel.getByTestId("history-row").filter({ hasText: "from=a" })).toHaveCount(1);
+  await expect(panel.getByTestId("history-row").filter({ hasText: "from=b" })).toHaveCount(0);
+
+  await panel.getByTestId("switch-tab-button").click();
+  await expect(panel.getByTestId("switch-tab-banner")).toHaveCount(0);
+  await expect(panel.getByTestId("session-status")).not.toContainText("attached: page");
+  await expect(panel.getByTestId("session-status")).toContainText("attached:");
+  await startFetch(b, "afterSwitch", "/echo?after=switch");
+  await pageResult(b, "afterSwitch");
+  await expect(panel.getByTestId("history-row").filter({ hasText: "after=switch" })).toHaveCount(1);
+});
+
+test("side panel names the attached tab when the active tab cannot be debugged", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const a = await openTarget(context, `${server.url}/page`);
+  const panel = await openSurface(context, extensionId, "sidepanel");
+  await a.bringToFront();
+  await panel.getByTestId("attach-this-tab").click();
+  await expect(panel.getByTestId("session-status")).toContainText("attached: page");
+
+  const other = await context.newPage();
+  await other.goto("chrome://version");
+  await other.bringToFront();
+  await expect(panel.getByTestId("active-tab")).toContainText("Attached to page");
+  await expect(panel.getByTestId("attach-this-tab")).toHaveCount(0);
+  await expect(panel.getByTestId("session-status")).toContainText("attached: page");
+});
+
+test("popup: compact layout, one-click attach, queue, forward, drop and recent requests", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const popup = await openSurface(context, extensionId, "popup");
+  await target.bringToFront();
+
+  await expect(popup.getByTestId("layout-compact")).toBeVisible();
+  await expect(popup.getByTestId("popup-connection")).toHaveAttribute("aria-label", /^connected/);
+  await popup.getByTestId("attach-this-tab").click();
+  await expect(popup.getByTestId("session-status")).toContainText("attached: page");
+
+  // The toggle applies whether or not Chrome lets the popup open the side panel here.
+  await popup.getByTestId("intercept-toggle").check();
+  await expect(popup.getByTestId("intercept-toggle")).toBeChecked();
+  server.reset();
+  await startFetch(target, "f", "/echo?pop=forward");
+  await startFetch(target, "d", "/echo?pop=drop");
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("2");
+  const items = popup.getByTestId("popup-queue-item");
+  await expect(items).toHaveCount(2);
+
+  await items.filter({ hasText: "pop=forward" }).getByTestId("popup-forward").click();
+  expect(await pageResult(target, "f")).toMatchObject({ ok: true, status: 200 });
+  expect(server.received.filter((r) => r.path === "/echo?pop=forward")).toHaveLength(1);
+
+  await items.filter({ hasText: "pop=drop" }).getByTestId("popup-drop").click();
+  expect(await pageResult(target, "d")).toEqual({ ok: false, error: "TypeError" });
+  expect(server.received.filter((r) => r.path === "/echo?pop=drop")).toHaveLength(0);
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("0");
+
+  await expect(
+    popup.getByTestId("popup-recent-item").filter({ hasText: "pop=forward" }),
+  ).toHaveCount(1);
+});
+
+test("releasing waits for the last surface: others keep pauses, the grace period absorbs a handoff", async ({
+  context,
+  server,
+  extensionId,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const dashboard = await openUi();
+  await attachAndOpenIntercept(dashboard, target);
+  await setToggle(dashboard, "intercept-toggle", true);
+  const panel = await openSurface(context, extensionId, "sidepanel");
+
+  await startFetch(target, "p", "/echo?surf=1");
+  await expect(queueItem(dashboard, "surf=1")).toHaveCount(1);
+
+  // Closing one of two surfaces releases nothing. "Still paused" cannot be awaited as an event,
+  // so poll the invariant until a wall-clock deadline past the 1.5 s grace has been reached.
+  await dashboard.close();
+  const deadline = Date.now() + 2500;
+  await expect
+    .poll(
+      async () => {
+        expect(await isPending(target, "p")).toBe(true);
+        return Date.now() >= deadline;
+      },
+      { intervals: [200], timeout: 10_000 },
+    )
+    .toBe(true);
+  await panel.getByTestId("tab-intercept").click();
+  await expect(queueItem(panel, "surf=1")).toHaveCount(1);
+
+  // Last surface gone: released after the grace period.
+  const closedAt = Date.now();
+  await panel.close();
+  expect(await pageResult(target, "p")).toMatchObject({ ok: true, status: 200 });
+  expect(Date.now() - closedAt).toBeGreaterThanOrEqual(1000);
+
+  // A handoff inside the grace period keeps pauses: close the only surface, open another at once.
+  const next = await openUi();
+  await next.getByTestId("tab-intercept").click();
+  await expect(next.getByTestId("intercept-toggle")).toBeChecked();
+  await startFetch(target, "q", "/echo?surf=2");
+  await expect(queueItem(next, "surf=2")).toHaveCount(1);
+  await next.close();
+  const handoff = await openSurface(context, extensionId, "sidepanel");
+  await handoff.getByTestId("tab-intercept").click();
+  await expect(queueItem(handoff, "surf=2")).toHaveCount(1);
+  expect(await isPending(target, "q")).toBe(true);
+  await handoff.getByTestId("forward-button").click();
+  expect(await pageResult(target, "q")).toMatchObject({ ok: true, status: 200 });
+});
+
+test("settings: icon click behaviour is applied to the toolbar", async ({ context, openUi }) => {
+  const ui = await openUi();
+  await ui.getByTestId("tab-settings").click();
+  await expect(ui.getByTestId("settings")).toBeVisible();
+  await expect(ui.getByTestId("about-version")).toContainText("Darpan v");
+  await expect(ui.getByTestId("setting-theme")).toBeDisabled();
+  await expect(ui.getByTestId("settings").locator("kbd").first()).toBeVisible();
+
+  const read = () =>
+    inServiceWorker(context, async () => ({
+      popup: await chrome.action.getPopup({}),
+      onClick: (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick ?? false,
+    }));
+  const cases = [
+    { mode: "sidepanel", label: "Side panel", popup: false, onClick: true },
+    { mode: "dashboard", label: "Dashboard", popup: false, onClick: false },
+    { mode: "popup", label: "Popup", popup: true, onClick: false },
+  ] as const;
+  for (const c of cases) {
+    await ui.getByTestId(`setting-icon-action-${c.mode}`).check();
+    await expect(ui.getByTestId("setting-icon-action-effective")).toHaveText(`Current: ${c.label}`);
+    await expect(ui.getByTestId(`setting-icon-action-${c.mode}`)).toBeChecked();
+    await expect
+      .poll(async () => {
+        const r = await read();
+        return { popup: r.popup.endsWith("popup.html"), onClick: r.onClick };
+      })
+      .toEqual({ popup: c.popup, onClick: c.onClick });
+    if (!c.popup) expect((await read()).popup).toBe("");
+  }
+});
+
+// Awaiting the UI fix that makes a popup-recent click open the drawer in the narrow panel.
+test.fixme("focus handoff: a recent request chosen in the popup is selected in the side panel", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const popup = await openSurface(context, extensionId, "popup");
+  await target.bringToFront();
+  await popup.getByTestId("attach-this-tab").click();
+  await expect(popup.getByTestId("session-status")).toContainText("attached: page");
+  await startFetch(target, "h", "/echo?handoff=1");
+  await pageResult(target, "h");
+  const recent = popup.getByTestId("popup-recent-item").filter({ hasText: "handoff=1" });
+  await expect(recent).toHaveCount(1);
+  const id = await recent.getAttribute("data-id");
+  await recent.click();
+
+  // A real panel may or may not open from this click; open the panel page ourselves so the
+  // handoff is checked either way. The focus request outlives the click for a few seconds.
+  const panel = await openSurface(context, extensionId, "sidepanel");
+  await expect(panel.locator(`[data-testid="history-row"][data-id="${id}"]`)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(panel.getByTestId("detail-drawer")).toBeVisible();
+});
