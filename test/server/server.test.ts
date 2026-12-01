@@ -1,5 +1,7 @@
 import { get } from "node:http";
+import { connect } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { routes } from "./routes";
 import { startTestServer, type TestServer } from "./server";
 
 let srv: TestServer;
@@ -121,5 +123,32 @@ describe("test server", () => {
     expect(srv.received[0]?.body.toString()).toBe("abc");
     srv.reset();
     expect(srv.received).toHaveLength(0);
+  });
+
+  it("survives a throwing handler", async () => {
+    routes.set("GET /boom", () => {
+      throw new Error("boom");
+    });
+    try {
+      expect((await fetch(`${srv.url}/boom`)).status).toBe(500);
+    } finally {
+      routes.delete("GET /boom");
+    }
+    expect((await fetch(`${srv.url}/json`)).status).toBe(200);
+  });
+
+  it("survives a client aborting mid-upload", async () => {
+    await new Promise<void>((resolve) => {
+      const sock = connect(srv.port, "127.0.0.1", () => {
+        sock.write("POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\npartial");
+        setTimeout(() => sock.destroy(), 20);
+      });
+      sock.on("close", () => resolve());
+    });
+    expect((await fetch(`${srv.url}/json`)).status).toBe(200);
+  });
+
+  it("rejects when the fixed port is already in use", async () => {
+    await expect(startTestServer({ port: srv.port })).rejects.toThrow(/EADDRINUSE/);
   });
 });
