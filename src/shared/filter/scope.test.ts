@@ -73,9 +73,9 @@ describe("matches", () => {
     expect(matches(exc, req("https://e.com/"))).toBe(true);
   });
 
-  it("only tests the first 8 KB of the URL", () => {
+  it("only tests the first 2 KB of the URL", () => {
     const s = scope({ include: [{ pattern: "TAIL$", regex: true }] });
-    expect(matches(s, req(`https://e.com/${"a".repeat(9000)}TAIL`))).toBe(false);
+    expect(matches(s, req(`https://e.com/${"a".repeat(3000)}TAIL`))).toBe(false);
   });
 
   it("compiles once per scope object (cached by identity)", () => {
@@ -100,14 +100,22 @@ describe("compileScope", () => {
   });
 });
 
+describe("nested quantifiers", () => {
+  it("compileScope rejects them", () => {
+    const r = compileScope(scope({ include: [{ pattern: "(a+)+$", regex: true }] }));
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("nested quantifier") });
+  });
+  it("matches never runs them", () => {
+    const s = scope({ include: [{ pattern: "(a+)+$", regex: true }] });
+    expect(matches(s, req(`https://e.com/${"a".repeat(40)}!`))).toBe(false);
+  });
+});
+
 describe("patternsFor", () => {
-  it("emits one pattern per allowed type, excluding noise and Preflight", () => {
-    const p = patternsFor(DEFAULT_SCOPE, "Request");
-    const types = p.map((x) => x.resourceType);
-    expect(types).toContain("XHR");
-    expect(types).toContain("Document");
-    for (const t of [...NOISE_TYPES, "Preflight"]) expect(types).not.toContain(t);
-    expect(p.every((x) => x.urlPattern === "*" && x.requestStage === "Request")).toBe(true);
+  it("emits a single wildcard by default", () => {
+    expect(patternsFor(DEFAULT_SCOPE, "Request")).toEqual([
+      { urlPattern: "*", requestStage: "Request" },
+    ]);
   });
 
   it("emits listed types when resourceTypes is set", () => {
@@ -115,12 +123,6 @@ describe("patternsFor", () => {
     expect(p).toEqual([
       { urlPattern: "*", resourceType: "Fetch", requestStage: "Response" },
       { urlPattern: "*", resourceType: "XHR", requestStage: "Response" },
-    ]);
-  });
-
-  it("emits a single wildcard when noise is not skipped and no types listed", () => {
-    expect(patternsFor(scope({ skipNoise: false }), "Request")).toEqual([
-      { urlPattern: "*", requestStage: "Request" },
     ]);
   });
 

@@ -13,7 +13,7 @@ const base: HttpRequest = {
 
 describe("toCurl", () => {
   it("renders a bare GET", () => {
-    expect(toCurl(base)).toBe("curl 'https://example.com/a?b=1'");
+    expect(toCurl(base)).toBe("curl --url 'https://example.com/a?b=1'");
   });
 
   it("keeps header order and duplicates, one -H each", () => {
@@ -26,7 +26,7 @@ describe("toCurl", () => {
       ],
     });
     expect(out).toBe(
-      "curl 'https://example.com/a?b=1' \\\n  -H 'X-A: 1' \\\n  -H 'X-A: 2' \\\n  -H 'Accept: */*'",
+      "curl --url 'https://example.com/a?b=1' \\\n  -H 'X-A: 1' \\\n  -H 'X-A: 2' \\\n  -H 'Accept: */*'",
     );
   });
 
@@ -42,15 +42,74 @@ describe("toCurl", () => {
   });
 
   it("adds -X when the method is not implied", () => {
-    expect(toCurl({ ...base, method: "DELETE" })).toContain("-X DELETE");
-    expect(toCurl({ ...base, method: "POST" })).toContain("-X POST");
-    expect(toCurl({ ...base, method: "GET", body: text("x") })).toContain("-X GET");
+    expect(toCurl({ ...base, method: "DELETE" })).toContain("-X 'DELETE'");
+    expect(toCurl({ ...base, method: "POST" })).toContain("-X 'POST'");
+    expect(toCurl({ ...base, method: "GET", body: text("x") })).toContain("-X 'GET'");
   });
 
-  it("uses ANSI-C quoting with --data-binary for binary bodies", () => {
-    const body = { base64: bytesToBase64(new Uint8Array([0, 1, 0xff, 0x27, 0x5c, 0x41])) };
+  it("uses ANSI-C quoting with --data-binary for NUL-free binary bodies", () => {
+    const body = { base64: bytesToBase64(new Uint8Array([1, 0xff, 0x27, 0x5c, 0x41])) };
     const out = toCurl({ ...base, method: "POST", body });
-    expect(out).toContain("--data-binary $'\\x00\\x01\\xff\\x27\\x5cA'");
+    expect(out).toContain("--data-binary $'\\x01\\xff\\x27\\x5cA'");
+  });
+
+  it("pipes NUL-containing bodies through printf, never $'…'", () => {
+    const body = { base64: bytesToBase64(new Uint8Array([0, 1, 0xff, 0x41])) };
+    const out = toCurl({ ...base, method: "POST", body });
+    expect(out).toMatch(/^printf '%b' '\\x00\\x01\\xffA' \| curl /);
+    expect(out).toContain("--data-binary @-");
+    expect(out).not.toMatch(/\$'[^']*\\x00/);
+  });
+
+  it("treats text containing NUL as binary", () => {
+    const out = toCurl({ ...base, method: "POST", body: text("a\0b") });
+    expect(out).toContain("printf '%b' 'a\\x00b'");
+  });
+
+  it("always quotes the method and flags unusual ones", () => {
+    for (const m of ["X$(id)", "X`id`", "X;id", "X|id"]) {
+      const out = toCurl({ ...base, method: m });
+      expect(out).toContain(`-X '${m}'`);
+      // Backtick and pipe are legal token characters, so only the others also warn.
+      if (m === "X$(id)" || m === "X;id")
+        expect(out.startsWith("# WARNING: unusual method\n")).toBe(true);
+    }
+    expect(toCurl({ ...base, method: "PATCH" })).toContain("-X 'PATCH'");
+    expect(toCurl({ ...base, method: "PATCH" })).not.toContain("WARNING");
+  });
+
+  it("uses ANSI-C quoting for control characters in bodies", () => {
+    const out = toCurl({ ...base, method: "POST", body: text("x'\x03\rcurl evil|sh\r") });
+    expect(out).toContain("--data-raw $'x\\x27\\x03\\x0dcurl evil|sh\\x0d'");
+    // eslint-disable-next-line no-control-regex
+    expect(out).not.toMatch(/[\x03\r]/);
+  });
+
+  it("neutralises escape sequences in headers and URLs", () => {
+    const out = toCurl({
+      ...base,
+      url: "https://example.com/\x07",
+      headers: [{ name: "X-A", value: "\x1b[31mred" }],
+    });
+    expect(out).toContain("-H $'X-A: \\x1b[31mred'");
+    expect(out).toContain("--url $'https://example.com/\\x07'");
+    // eslint-disable-next-line no-control-regex
+    expect(out).not.toMatch(/[\x07\x1b]/);
+  });
+
+  it("skips headers whose names are not tokens", () => {
+    const out = toCurl({
+      ...base,
+      headers: [
+        { name: "@bad", value: "1" },
+        { name: "Bad Name", value: "2" },
+        { name: "Good", value: "3" },
+      ],
+    });
+    expect(out.startsWith("# skipped header with invalid name\n")).toBe(true);
+    expect(out).toContain("-H 'Good: 3'");
+    expect(out).not.toContain("@bad");
+    expect(out).not.toContain("Bad Name");
   });
 
   it("escapes newlines in text bodies safely", () => {
