@@ -1,4 +1,4 @@
-const BADGE_COLOR = "#d93025";
+const BADGE_COLOR = "#ffb347";
 
 /** Shows the paused-request count on the toolbar icon; empty when nothing is paused. */
 export function chromeBadge(): (count: number) => void {

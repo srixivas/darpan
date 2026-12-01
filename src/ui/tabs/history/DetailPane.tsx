@@ -1,5 +1,6 @@
 import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
+import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
 import { buildMessageView } from "../../format/message-view";
 
@@ -24,6 +25,9 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
   if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
   return (
     <div class="detail">
+      <div class="detail-bar">
+        <CopyCurlButton source={() => ({ ok: true, request: entry.request })} />
+      </div>
       {request && (
         <MessagePane
           key={`${entry.id}-request`}

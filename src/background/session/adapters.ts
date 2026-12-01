@@ -1,7 +1,10 @@
+import type { InterceptSettings } from "../intercept-settings";
 import type { AttachApi, SessionStore, TabInfo } from "./state";
 
 const PROTOCOL_VERSION = "1.3";
 const STORE_KEY = "darpan.session";
+const SCOPE_KEY = "darpan.scope";
+const TOGGLES_KEY = "darpan.intercept";
 
 export function chromeAttachApi(): AttachApi {
   return {
@@ -33,5 +36,17 @@ export function chromeTabInfo(): TabInfo {
         (t) => ({ title: t.title ?? "", url: t.url ?? "" }),
         () => null,
       ),
+  };
+}
+
+/** Survives browser restarts; values are returned unvalidated, the binding checks them. */
+export function chromeInterceptSettings(): InterceptSettings {
+  return {
+    async load() {
+      const got = await chrome.storage.local.get([SCOPE_KEY, TOGGLES_KEY]);
+      return { scope: got[SCOPE_KEY], toggles: got[TOGGLES_KEY] };
+    },
+    saveScope: (scope) => chrome.storage.local.set({ [SCOPE_KEY]: scope }),
+    saveToggles: (toggles) => chrome.storage.local.set({ [TOGGLES_KEY]: toggles }),
   };
 }

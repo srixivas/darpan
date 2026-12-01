@@ -3,6 +3,8 @@ import { createUiPortHub, type PortLike } from "./ui-port";
 import { toSummary, type HistoryEntry } from "./capture/types";
 import type { SessionState } from "./session/state";
 import type { BgToUi } from "../shared/messages";
+import { DEFAULT_SCOPE } from "../shared/filter/scope";
+import type { InterceptState, PausedItem } from "./intercept/types";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 const UI = `chrome-extension://${ID}/src/ui/`;
@@ -18,6 +20,19 @@ const mkEntry = (id: number, status = 0): HistoryEntry => ({
   state: status ? "complete" : "pending",
   flags: { preflight: false, fromCache: false, redirected: false, requestBodyIncomplete: false },
 });
+
+const paused = (id: string): PausedItem => ({
+  id,
+  stage: "request",
+  fetchRequestId: id,
+  target: { tabId: 1 },
+  request: { method: "GET", url: "https://example.com/p", httpVersion: "HTTP/1.1", headers: [] },
+  resourceType: "Fetch",
+  pausedAt: 5,
+});
+
+const OFF: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE };
+const emptyIntercept = { state: OFF, queue: [] };
 
 function setup() {
   let onConnect!: (p: PortLike) => void;
@@ -37,6 +52,30 @@ function setup() {
     onChange: (l: (c: HistoryEntry[]) => void) => ((changeL = l), () => undefined),
     clear: vi.fn(() => store.clear()),
   };
+  let interceptState: InterceptState = OFF;
+  let queue: PausedItem[] = [];
+  let queueFails = false;
+  let interceptL!: () => void;
+  const log = vi.fn();
+  const result = (id: string) => ({ id, ok: true, warnings: [] });
+  const intercept = {
+    getState: () => interceptState,
+    queue: () => {
+      if (queueFails) throw new Error("bad item");
+      return queue;
+    },
+    onChange: (l: () => void) => ((interceptL = l), () => undefined),
+    setEnabled: vi.fn((on: boolean) => Promise.resolve(void on)),
+    setResponses: vi.fn((on: boolean) => Promise.resolve(void on)),
+    setScope: vi.fn(() => Promise.resolve()),
+    forward: vi.fn((id: string) => Promise.resolve(result(id))),
+    drop: vi.fn((id: string) => Promise.resolve(result(id))),
+    forwardMany: vi.fn((ids: string[]) => Promise.resolve(ids.map(result))),
+    dropMany: vi.fn((ids: string[]) => Promise.resolve(ids.map(result))),
+    forwardAll: vi.fn(() => Promise.resolve()),
+    uiConnected: vi.fn(),
+    uiDisconnected: vi.fn(() => Promise.resolve()),
+  };
   createUiPortHub({
     ports: { onConnect: (l) => (onConnect = l) },
     extensionId: ID,
@@ -44,6 +83,8 @@ function setup() {
     version: () => "9.9.9",
     manager,
     collector,
+    intercept,
+    log,
   });
 
   function connect(opts: { name?: string; url?: string; id?: string } = {}) {
@@ -65,7 +106,15 @@ function setup() {
     connect,
     manager,
     collector,
+    intercept,
+    log,
+    failQueue: () => (queueFails = true),
     store,
+    setIntercept: (st: InterceptState, q: PausedItem[]) => {
+      interceptState = st;
+      queue = q;
+      interceptL();
+    },
     setState: (s: SessionState) => ((state = s), stateL(s)),
     change: (c: HistoryEntry[]) => {
       for (const e of c) store.set(e.id, e);
@@ -132,7 +181,12 @@ describe("requests", () => {
     const c = h.connect();
     c.send({ type: "getSnapshot" });
     expect(c.sent).toEqual([
-      { type: "snapshot", state: { kind: "detached" }, entries: [toSummary(mkEntry(1, 200))] },
+      {
+        type: "snapshot",
+        state: { kind: "detached" },
+        entries: [toSummary(mkEntry(1, 200))],
+        intercept: emptyIntercept,
+      },
     ]);
   });
   it("getEntry returns the full entry or null", () => {
@@ -152,7 +206,12 @@ describe("requests", () => {
     const a = h.connect();
     const b = h.connect();
     a.send({ type: "clearHistory" });
-    const empty = { type: "snapshot", state: { kind: "detached" }, entries: [] };
+    const empty = {
+      type: "snapshot",
+      state: { kind: "detached" },
+      entries: [],
+      intercept: emptyIntercept,
+    };
     expect(a.sent).toEqual([empty]);
     expect(b.sent).toEqual([empty]);
   });
@@ -257,5 +316,140 @@ describe("history batching", () => {
     vi.advanceTimersByTime(250);
     expect(a.sent).toHaveLength(1);
     expect(b.sent).toHaveLength(1);
+  });
+});
+
+describe("intercept", () => {
+  it("routes toggles and scope to the binding", () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({ type: "intercept.set", requests: true });
+    c.send({ type: "intercept.responses", enabled: true });
+    c.send({ type: "intercept.scope", scope: DEFAULT_SCOPE });
+    c.send({ type: "intercept.forwardAll" });
+    expect(h.intercept.setEnabled).toHaveBeenCalledWith(true);
+    expect(h.intercept.setResponses).toHaveBeenCalledWith(true);
+    expect(h.intercept.setScope).toHaveBeenCalledWith(DEFAULT_SCOPE);
+    expect(h.intercept.forwardAll).toHaveBeenCalled();
+  });
+
+  it("rejects an invalid scope without touching the binding", () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({ type: "intercept.scope", scope: { ...DEFAULT_SCOPE, extra: true } });
+    expect(h.intercept.setScope).not.toHaveBeenCalled();
+  });
+
+  it("answers forward and drop with their result on the asking port only", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    a.send({
+      type: "intercept.forward",
+      id: "root:1",
+      raw: "GET / HTTP/1.1",
+      interceptResponse: true,
+    });
+    a.send({ type: "intercept.drop", id: "root:2" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.intercept.forward).toHaveBeenCalledWith("root:1", "GET / HTTP/1.1", {
+      interceptResponse: true,
+    });
+    expect(a.sent).toEqual([
+      { type: "intercept.result", result: { id: "root:1", ok: true, warnings: [] } },
+      { type: "intercept.result", result: { id: "root:2", ok: true, warnings: [] } },
+    ]);
+    expect(b.sent).toEqual([]);
+  });
+
+  it("forwards without options when the UI gave none", () => {
+    const h = setup();
+    h.connect().send({ type: "intercept.forward", id: "root:1" });
+    expect(h.intercept.forward).toHaveBeenCalledWith("root:1", undefined, {});
+  });
+
+  it("answers bulk forward and drop with one result per id", async () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({ type: "intercept.forwardMany", ids: ["a", "b"] });
+    c.send({ type: "intercept.dropMany", ids: ["c"] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent.map((m) => m.type === "intercept.result" && m.result.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("reports a rejected intercept command as an error", async () => {
+    const h = setup();
+    h.intercept.setEnabled.mockRejectedValueOnce(new Error("nope"));
+    const c = h.connect();
+    c.send({ type: "intercept.set", requests: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([{ type: "error", message: "nope" }]);
+  });
+
+  it("broadcasts the state and queue once per burst of changes", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    const on = { ...OFF, requests: true };
+    h.setIntercept(on, [paused("root:1")]);
+    h.setIntercept(on, [paused("root:1"), paused("root:2")]);
+    expect(a.sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.sent).toHaveLength(1);
+    const msg = a.sent[0];
+    if (msg?.type !== "intercept.state") throw new Error("expected intercept.state");
+    expect(msg.state).toEqual(on);
+    expect(msg.queue.map((q) => q.id)).toEqual(["root:1", "root:2"]);
+    expect(msg.queue[0]?.raw).toMatch(/^GET \/p HTTP\/1.1/);
+    expect(b.sent).toEqual(a.sent);
+  });
+
+  it("the snapshot carries the intercept state and queue", () => {
+    const h = setup();
+    const c = h.connect();
+    h.setIntercept(OFF, [paused("root:9")]);
+    c.send({ type: "getSnapshot" });
+    const snap = c.sent.find((m) => m.type === "snapshot");
+    if (snap?.type !== "snapshot") throw new Error("expected snapshot");
+    expect(snap.intercept.queue.map((q) => q.id)).toEqual(["root:9"]);
+  });
+
+  it("tells the binding about every trusted UI port coming and going", () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    h.connect({ name: "other" });
+    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(2);
+    a.drop();
+    a.drop();
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+    b.drop();
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts a port whose postMessage throws as gone, once", () => {
+    const h = setup();
+    const a = h.connect();
+    h.connect();
+    a.port.postMessage = () => {
+      throw new Error("disconnected");
+    };
+    h.setState({ kind: "attaching", tabId: 2 });
+    a.drop();
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failing state broadcast is logged and reported, not thrown", async () => {
+    const h = setup();
+    const c = h.connect();
+    h.failQueue();
+    expect(() => h.setIntercept(OFF, [])).not.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([{ type: "error", message: "bad item" }]);
+    expect(h.log).toHaveBeenCalledWith("intercept state broadcast failed", expect.any(Error));
   });
 });

@@ -3,6 +3,8 @@ import { useEffect } from "preact/hooks";
 import { AttachBar } from "../components/AttachBar";
 import { connection, startClient } from "../state/bg-client";
 import { HistoryTab } from "../tabs/history/HistoryTab";
+import { InterceptTab } from "../tabs/intercept/InterceptTab";
+import { intercept } from "../state/intercept-state";
 
 const TABS = ["Dashboard", "History", "Intercept", "Repeater", "Settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -41,6 +43,11 @@ export function App() {
               onClick={() => (activeTab.value = tab)}
             >
               {tab}
+              {tab === "Intercept" && intercept.value.queue.length > 0 && (
+                <span class="count-badge" data-testid="intercept-count">
+                  {intercept.value.queue.length}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -53,6 +60,8 @@ export function App() {
         <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
           {active === "History" ? (
             <HistoryTab />
+          ) : active === "Intercept" ? (
+            <InterceptTab />
           ) : (
             <p class="placeholder">{active} — coming soon</p>
           )}

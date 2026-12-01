@@ -15,6 +15,16 @@ export async function enableRoot(cdp: Cdp, tabId: number): Promise<void> {
 }
 
 /**
+ * Makes Chrome announce the root's children again. Repeating setAutoAttach with the same params
+ * re-emits nothing; switching it off detaches every child, and switching it on re-attaches each
+ * one with a fresh attachedToTarget (waitingForDebugger false) (P3c spike).
+ */
+export async function relistChildren(cdp: Pick<Cdp, "send">, tabId: number): Promise<void> {
+  await cdp.send({ tabId }, "Target.setAutoAttach", { ...AUTO_ATTACH, autoAttach: false });
+  await cdp.send({ tabId }, "Target.setAutoAttach", AUTO_ATTACH);
+}
+
+/**
  * Child targets are paused waiting for the debugger. All commands are sent at once, because a
  * waiting service worker never answers Network.enable until it has been resumed. A failed child
  * must not affect the root session, so failures are swallowed. Extras are sent alongside, after

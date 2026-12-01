@@ -17,14 +17,37 @@ picked up; delete it when done.
 - **Notes and color highlights** on history rows.
 - **Themes & skins** — color schemes (Dracula, monochrome, Solarized, high-contrast) for text/editors + full emoji/icon skin (default colorful), plus genre skins (pixel, creatures, animals, castle) — original art only.
 
+## P4 - UI surfaces (required for the MVP)
+
+- **Popup** on the pinned icon: attach the current tab, intercept toggles, a mini queue, recent
+  requests, and buttons to open the side panel or the full dashboard.
+- **`chrome.sidePanel`** docked panel that opens automatically when intercept is turned on.
+- **Full dashboard** page kept as an option; a Settings choice for what the icon click opens.
+- **Release rule**: interception ends only when no Darpan surface (popup, side panel, dashboard)
+  is open. Needs the new `sidePanel` permission (stated reason: the docked panel).
+- Rework the queue listbox so checkboxes are not children of the listbox (currently `role=none`
+  wrapper rows); do a manual incognito check.
+
+## Intercept follow-ups
+
+- Spurious "invalid id" error when a forward races with disabling interception.
+- Stale queue item during the `recoverNow` window.
+- Test gap: recover racing with forward.
+- A dropped queued redirect hop keeps its redirect flag (bounded).
+- Rebind the CodeMirror select-next-occurrence key to Mod-Alt-d (Mod-d is intercept's drop).
+- Lazy-load CodeMirror and `lang-html` (UI bundle is about 200 KB gzip).
+- CurlModal: Escape to close and a focus trap.
+- Remember the curl "include cookies" choice.
+
 ## Engineering
 
-- e2e assertions on the test server's `received` log use `expect.poll`. _(target: P3)_
 - Playwright traces for the custom persistent context; worker-scoped test server fixture once
   the suite grows.
 - CI builds twice (`check` then `test:e2e`); run `playwright test` directly in CI.
-- `restore()` doesn't relist children attached before restore. P3 needs child sessionIds for
-  `Fetch.enable`, so spike whether `setAutoAttach` re-emits them. _(target: P3)_
+- After `restore()`, children are relisted only when interception turns on; History's context column
+  shows "other" for older children until then.
+- `intercept.state` resends every queued item's raw text (up to 2 MB each) on every change; send
+  per-item upserts if queues grow large.
 - Per-call CDP timeout override, for large `getResponseBody` calls.
 - History memory budget: `maxBodyBytes` checks the encoded size, so add a total ring byte budget. Decoded
   bodies (e.g. gzip bombs) go over the port in full, so cap the decoded size too. _(target: P7)_
@@ -56,7 +79,7 @@ picked up; delete it when done.
 
 ## Release
 
-- **GitHub Releases workflow** _(target: right after the P3 MVP check, first release `v0.1.0`)_:
+- **GitHub Releases workflow** _(target: right after P4, first release `v0.1.0`; the MVP is P3 + P4)_:
   `npm version` bumps `package.json` and a script syncs `manifest.json`; pushing a `v*` tag runs
   full CI, builds, zips `dist/` as `darpan-vX.Y.Z.zip` and creates a GitHub Release with generated
   notes. `contents: write` only on that job; no secrets.

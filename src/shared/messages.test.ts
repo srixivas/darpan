@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isBgToUi, isUiToBg, PORT_NAME } from "./messages";
+import { DEFAULT_SCOPE } from "./filter/scope";
+import { isBgToUi, isUiToBg, MAX_IDS, MAX_RAW_CHARS, PORT_NAME } from "./messages";
 
 const state = { kind: "detached" };
 const summary = { id: 1, requestId: "r" };
+const intercept = {
+  state: { requests: false, responses: false, scope: DEFAULT_SCOPE },
+  queue: [{ id: "root:1", stage: "request" }],
+};
+const ids = (n: number) => Array.from({ length: n }, (_, i) => `root:${i}`);
 
 describe("messages", () => {
   it("exposes the UI port name", () => expect(PORT_NAME).toBe("darpan-ui"));
@@ -16,7 +22,24 @@ describe("isUiToBg", () => {
     { type: "getSnapshot" },
     { type: "getEntry", id: 7 },
     { type: "clearHistory" },
+    { type: "intercept.set", requests: true },
+    { type: "intercept.responses", enabled: false },
+    { type: "intercept.scope", scope: DEFAULT_SCOPE },
+    { type: "intercept.forward", id: "root:1" },
+    { type: "intercept.forward", id: "root:1", raw: "GET / HTTP/1.1\r\n\r\n" },
+    { type: "intercept.forward", id: "root:1", raw: "", interceptResponse: true },
+    { type: "intercept.forward", id: "x".repeat(200) },
+    { type: "intercept.drop", id: "root:1" },
+    { type: "intercept.forwardMany", ids: ids(MAX_IDS) },
+    { type: "intercept.dropMany", ids: [] },
+    { type: "intercept.forwardAll" },
   ])("accepts %j", (v) => expect(isUiToBg(v)).toBe(true));
+
+  it("accepts a raw edit of exactly the maximum size", () => {
+    const raw = "a".repeat(MAX_RAW_CHARS);
+    expect(isUiToBg({ type: "intercept.forward", id: "root:1", raw })).toBe(true);
+    expect(isUiToBg({ type: "intercept.forward", id: "root:1", raw: raw + "a" })).toBe(false);
+  });
 
   it.each([
     null,
@@ -31,6 +54,26 @@ describe("isUiToBg", () => {
     { type: "attach", tabId: -1 },
     { type: "getEntry" },
     { type: "getEntry", id: null },
+    { type: "intercept.set" },
+    { type: "intercept.set", requests: "yes" },
+    { type: "intercept.responses", enabled: 1 },
+    { type: "intercept.scope" },
+    { type: "intercept.scope", scope: { ...DEFAULT_SCOPE, methods: ["get"] } },
+    {
+      type: "intercept.scope",
+      scope: { ...DEFAULT_SCOPE, include: [{ pattern: "(", regex: true }] },
+    },
+    { type: "intercept.forward" },
+    { type: "intercept.forward", id: "" },
+    { type: "intercept.forward", id: 1 },
+    { type: "intercept.forward", id: "x".repeat(201) },
+    { type: "intercept.forward", id: "root:1", raw: 5 },
+    { type: "intercept.forward", id: "root:1", interceptResponse: "yes" },
+    { type: "intercept.drop", id: "" },
+    { type: "intercept.forwardMany" },
+    { type: "intercept.forwardMany", ids: "root:1" },
+    { type: "intercept.forwardMany", ids: [""] },
+    { type: "intercept.dropMany", ids: ids(MAX_IDS + 1) },
   ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));
 });
 
@@ -40,6 +83,9 @@ describe("isBgToUi", () => {
     { type: "state", state },
     { type: "snapshot", state, entries: [summary] },
     { type: "snapshot", state, entries: [] },
+    { type: "snapshot", state, entries: [], intercept },
+    { type: "intercept.state", ...intercept },
+    { type: "intercept.result", result: { id: "root:1", ok: true, warnings: [] } },
     { type: "history", upserts: [summary] },
     { type: "entry", entry: null, id: 2 },
     { type: "entry", entry: summary, id: 1 },
@@ -61,5 +107,11 @@ describe("isBgToUi", () => {
     { type: "entry", id: 1 },
     { type: "entry", entry: {}, id: 1 },
     { type: "error" },
+    { type: "snapshot", state, entries: [], intercept: 1 },
+    { type: "intercept.state", state: intercept.state },
+    { type: "intercept.state", state: 1, queue: [] },
+    { type: "intercept.state", ...intercept, queue: [{}] },
+    { type: "intercept.result" },
+    { type: "intercept.result", result: { ok: true } },
   ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
 });

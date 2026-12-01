@@ -42,6 +42,39 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       </span>
       <span role="gridcell" class="c-path" title={e.url}>
         {badge && <span class="badge">{badge}</span>}
+        {e.flags.intercepted && (
+          <span
+            class="mark"
+            role="img"
+            aria-label="Paused by intercept"
+            title="Paused by intercept"
+            data-testid="mark-intercepted"
+          >
+            ⏸
+          </span>
+        )}
+        {e.flags.edited && (
+          <span
+            class="mark"
+            role="img"
+            aria-label="Request edited"
+            title="Request edited"
+            data-testid="mark-edited"
+          >
+            ✎
+          </span>
+        )}
+        {e.flags.responseEdited && (
+          <span
+            class="mark"
+            role="img"
+            aria-label="Response edited"
+            title="Response edited"
+            data-testid="mark-response-edited"
+          >
+            ✎ᴿ
+          </span>
+        )}
         {path}
       </span>
       <span role="gridcell" class={`c-status ${cls}`} title={e.error}>

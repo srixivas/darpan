@@ -74,10 +74,14 @@ export function toCurl(req: HttpRequest, opts: { includeCookies?: boolean } = {}
   for (const h of req.headers) {
     if (h.name.startsWith(":")) continue; // HTTP/2 pseudo-header
     if (!includeCookies && h.name.toLowerCase() === "cookie") continue;
+    // curl computes the length of the body it sends.
+    if (h.name.toLowerCase() === "content-length") continue;
     if (!TOKEN.test(h.name) || h.value.includes("\0")) skipped = true;
     else headers.push(h);
   }
   if (skipped) notes.push("# skipped header with invalid name");
+  if (req.body?.unavailable !== undefined) notes.push("# WARNING: body not included");
+  else if (req.body?.truncated) notes.push("# WARNING: body truncated");
 
   const body = bodyOf(req);
   const nulBinary = body?.kind === "binary" && body.bytes.includes(0);

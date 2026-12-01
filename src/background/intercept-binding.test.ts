@@ -1,0 +1,410 @@
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SCOPE, type Scope } from "../shared/filter/scope";
+import { bindIntercept } from "./intercept-binding";
+import type { InterceptSettings } from "./intercept-settings";
+import type { InterceptState, PausedItem } from "./intercept/types";
+import type { Cdp, CdpTarget } from "./session/cdp";
+import type { SessionState } from "./session/state";
+
+const SCOPE: Scope = { ...DEFAULT_SCOPE, methods: ["POST"] };
+const attached = (tabId: number): SessionState => ({
+  kind: "attached",
+  tabId,
+  title: "",
+  url: "https://example.com/",
+  children: [],
+});
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+type Stored = { scope?: unknown; toggles?: unknown };
+
+function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise<void> } = {}) {
+  const log: string[] = [];
+  let state: SessionState = { kind: "detached" };
+  const stateListeners = new Set<(s: SessionState) => void>();
+  const setState = (s: SessionState) => {
+    state = s;
+    for (const l of stateListeners) l(s);
+  };
+  const manager = {
+    getState: () => state,
+    onState: (l: (s: SessionState) => void) => (
+      stateListeners.add(l),
+      () => stateListeners.delete(l)
+    ),
+    attach: vi.fn(async (id: number) => {
+      log.push(`manager.attach ${id}`);
+      setState({ kind: "attaching", tabId: id });
+      setState(attached(id));
+    }),
+    detach: vi.fn(async () => {
+      // The debugger goes away a while after the call, as chrome.debugger.detach does.
+      await flush();
+      log.push("manager.detach");
+      setState({ kind: "detached", reason: "user" });
+    }),
+    restore: vi.fn(async () => {
+      log.push("manager.restore");
+      if (opts.restoreTo === undefined) return;
+      setState({ kind: "attaching", tabId: opts.restoreTo });
+      setState(attached(opts.restoreTo));
+    }),
+  };
+
+  let es: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE };
+  let queue: PausedItem[] = [];
+  const changeListeners = new Set<() => void>();
+  const engine = {
+    getState: () => es,
+    queue: () => queue,
+    onChange: (l: () => void) => (changeListeners.add(l), () => changeListeners.delete(l)),
+    recover: vi.fn(async (tabId: number) => void log.push(`recover ${tabId}`)),
+    setEnabled: vi.fn(async (on: boolean) => {
+      log.push(`setEnabled ${on}`);
+      es = { ...es, requests: on };
+      changeListeners.forEach((l) => l());
+    }),
+    setResponses: vi.fn(async (on: boolean) => {
+      log.push(`setResponses ${on}`);
+      es = { ...es, responses: on };
+      changeListeners.forEach((l) => l());
+    }),
+    setScope: vi.fn(async (s: Scope) => {
+      log.push("setScope");
+      es = { ...es, scope: s };
+    }),
+    releaseAll: vi.fn(async () => {
+      log.push("releaseAll");
+      queue = [];
+    }),
+    forwardAll: vi.fn(async () => {
+      log.push("forwardAll");
+      es = { ...es, requests: false };
+    }),
+    forward: vi.fn(),
+    drop: vi.fn(),
+    forwardMany: vi.fn(),
+    dropMany: vi.fn(),
+  };
+  const send = vi.fn(async (t: CdpTarget, method: string, params?: { autoAttach?: boolean }) => {
+    log.push(`${method} ${"tabId" in t ? t.tabId : "?"} ${params?.autoAttach ?? ""}`.trim());
+    return {};
+  });
+  const cdp = { send } as unknown as Pick<Cdp, "send">;
+  const saved: Array<[string, unknown]> = [];
+  const settings: InterceptSettings = {
+    load: async () => {
+      await opts.loadGate;
+      return { scope: opts.stored?.scope, toggles: opts.stored?.toggles };
+    },
+    saveScope: async (s) => void saved.push(["scope", s]),
+    saveToggles: async (t) => void saved.push(["toggles", t]),
+  };
+  const binding = bindIntercept({ manager, engine, cdp, settings, log: () => undefined });
+  return {
+    binding,
+    engine,
+    manager,
+    cdp: { send },
+    log,
+    saved,
+    setState,
+    setQueue: (q: PausedItem[]) => (queue = q),
+    setEngineState: (s: Partial<InterceptState>) => (es = { ...es, ...s }),
+  };
+}
+
+const item = { id: "root:1" } as PausedItem;
+
+describe("startup", () => {
+  it("restores the session and loads a valid persisted scope", async () => {
+    const h = harness({ stored: { scope: SCOPE } });
+    await h.binding.start();
+    expect(h.manager.restore).toHaveBeenCalled();
+    expect(h.engine.setScope).toHaveBeenCalledWith(SCOPE);
+  });
+
+  it("ignores a malformed persisted scope or toggles", async () => {
+    const h = harness({
+      stored: { scope: { ...SCOPE, methods: ["get"] }, toggles: { requests: "yes" } },
+    });
+    await h.binding.start();
+    expect(h.engine.setScope).not.toHaveBeenCalled();
+    expect(h.binding.getState().requests).toBe(false);
+  });
+
+  it("recovers first, then re-applies persisted toggles once a UI is connected", async () => {
+    const h = harness({ restoreTo: 5, stored: { toggles: { requests: true, responses: true } } });
+    await h.binding.start();
+    await flush();
+    expect(h.log).toEqual(["manager.restore", "recover 5"]);
+    h.binding.uiConnected();
+    await flush();
+    expect(h.log.slice(2)).toEqual([
+      "recover 5",
+      "Target.setAutoAttach 5 false",
+      "Target.setAutoAttach 5 true",
+      "setEnabled true",
+      "setEnabled true",
+      "setResponses true",
+    ]);
+  });
+
+  it("does not re-apply toggles without a tab session", async () => {
+    const h = harness({ stored: { toggles: { requests: true, responses: false } } });
+    h.binding.uiConnected();
+    await h.binding.start();
+    await flush();
+    expect(h.engine.setEnabled).not.toHaveBeenCalled();
+    expect(h.binding.getState().requests).toBe(true);
+  });
+
+  it("a toggle set by the UI before the settings load wins", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const h = harness({
+      stored: { scope: SCOPE, toggles: { requests: true, responses: true } },
+      loadGate: gate,
+    });
+    const started = h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.setEnabled(false);
+    await h.binding.setScope(DEFAULT_SCOPE);
+    open();
+    await started;
+    await flush();
+    expect(h.binding.getState().requests).toBe(false);
+    expect(h.binding.getState().responses).toBe(false);
+    expect(h.engine.setScope).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("attach lifecycle", () => {
+  it("recovers then re-applies on each newly attached tab, without relisting children", async () => {
+    const h = harness({ stored: { toggles: { requests: true, responses: false } } });
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await flush();
+    expect(h.log.slice(0, 3)).toEqual(["manager.restore", "manager.attach 3", "recover 3"]);
+    expect(h.log).toContain("setEnabled true");
+    expect(h.log).not.toContain("setResponses true");
+    expect(h.cdp.send).not.toHaveBeenCalled();
+  });
+
+  it("ignores repeated attached states for the same tab (child updates)", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await flush();
+    const before = h.log.length;
+    h.setState(attached(3));
+    await flush();
+    expect(h.log).toHaveLength(before);
+  });
+
+  it("turns interception off and releases everything before switching tabs", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.setResponses(true);
+    h.log.length = 0;
+    await h.binding.attach(4);
+    await flush();
+    expect(h.log).toEqual([
+      "setResponses false",
+      "setEnabled false",
+      "releaseAll",
+      "manager.attach 4",
+      "recover 4",
+      "recover 4",
+      "setEnabled true",
+      "setResponses true",
+    ]);
+    expect(h.binding.getState()).toMatchObject({ requests: true, responses: true });
+  });
+
+  it("does not release anything when attaching the tab already owned", async () => {
+    const h = harness();
+    await h.binding.start();
+    await h.binding.attach(3);
+    h.log.length = 0;
+    await h.binding.attach(3);
+    expect(h.log).toEqual(["manager.attach 3"]);
+  });
+
+  it("releases everything before a user detach", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    h.log.length = 0;
+    await h.binding.detach();
+    expect(h.log).toEqual(["setEnabled false", "releaseAll", "manager.detach"]);
+    expect(h.binding.getState().requests).toBe(true);
+  });
+
+  it("a toggle sent during a detach runs after the debugger is gone", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    h.log.length = 0;
+    const detaching = h.binding.detach();
+    const toggled = h.binding.setResponses(true);
+    await Promise.all([detaching, toggled]);
+    expect(h.log.indexOf("manager.detach")).toBeLessThan(h.log.indexOf("setResponses true"));
+  });
+
+  it("clears a leftover queue when the session ends in detached or error", async () => {
+    const h = harness();
+    await h.binding.start();
+    await h.binding.attach(3);
+    h.setQueue([item]);
+    h.setState({ kind: "error", tabId: 3, message: "x" });
+    await flush();
+    expect(h.engine.releaseAll).toHaveBeenCalledTimes(1);
+    h.setState({ kind: "detached", reason: "tab-closed" });
+    await flush();
+    expect(h.engine.releaseAll).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("child relisting after restore", () => {
+  it("relists children once, when interception is first turned on", async () => {
+    const h = harness({ restoreTo: 5 });
+    await h.binding.start();
+    h.binding.uiConnected();
+    await flush();
+    expect(h.cdp.send).not.toHaveBeenCalled();
+    await h.binding.setEnabled(true);
+    await h.binding.setResponses(true);
+    const relists = h.log.filter((l) => l.startsWith("Target.setAutoAttach"));
+    expect(relists).toEqual(["Target.setAutoAttach 5 false", "Target.setAutoAttach 5 true"]);
+    expect(h.log.indexOf("Target.setAutoAttach 5 true")).toBeLessThan(
+      h.log.indexOf("setEnabled true"),
+    );
+  });
+
+  it("applies the stage again after relisting, for children recorded late", async () => {
+    const h = harness({ restoreTo: 5 });
+    await h.binding.start();
+    h.binding.uiConnected();
+    await flush();
+    await h.binding.setResponses(true);
+    expect(h.log.slice(-4)).toEqual([
+      "Target.setAutoAttach 5 false",
+      "Target.setAutoAttach 5 true",
+      "setResponses true",
+      "setResponses true",
+    ]);
+  });
+
+  it("does not relist after a fresh user attach", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    expect(h.cdp.send).not.toHaveBeenCalled();
+  });
+
+  it("a failed relist still enables interception", async () => {
+    const h = harness({ restoreTo: 5 });
+    h.cdp.send.mockRejectedValueOnce(new Error("gone"));
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.setEnabled(true);
+    expect(h.engine.setEnabled).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("UI presence", () => {
+  it("the last UI going turns the engine off but keeps the persisted wish", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.setResponses(true);
+    const savedBefore = h.saved.length;
+    h.log.length = 0;
+    await h.binding.uiDisconnected();
+    expect(h.log).toEqual([]);
+    await h.binding.uiDisconnected();
+    expect(h.log).toEqual(["setResponses false", "setEnabled false"]);
+    expect(h.engine.getState()).toMatchObject({ requests: false, responses: false });
+    expect(h.binding.getState()).toMatchObject({ requests: true, responses: true });
+    expect(h.saved).toHaveLength(savedBefore);
+    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: true }]);
+  });
+
+  it("reopening a UI re-applies the wish; nothing is held while none is open", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.uiDisconnected();
+    // Without a UI, a newly attached tab must not start pausing.
+    await h.binding.attach(4);
+    await flush();
+    expect(h.engine.getState().requests).toBe(false);
+    h.log.length = 0;
+    h.binding.uiConnected();
+    await flush();
+    expect(h.log).toEqual(["recover 4", "setEnabled true"]);
+    expect(h.engine.getState().requests).toBe(true);
+    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: false }]);
+  });
+});
+
+describe("UI commands", () => {
+  it("persists toggles and scope", async () => {
+    const h = harness();
+    await h.binding.start();
+    await h.binding.setEnabled(true);
+    await h.binding.setResponses(true);
+    await h.binding.setScope(SCOPE);
+    expect(h.saved).toEqual([
+      ["toggles", { requests: true, responses: false }],
+      ["toggles", { requests: true, responses: true }],
+      ["scope", SCOPE],
+    ]);
+    expect(h.engine.setScope).toHaveBeenCalledWith(SCOPE);
+  });
+
+  it("forwardAll turns request interception off in the persisted toggles", async () => {
+    const h = harness();
+    await h.binding.start();
+    await h.binding.setEnabled(true);
+    await h.binding.forwardAll();
+    expect(h.engine.forwardAll).toHaveBeenCalled();
+    expect(h.binding.getState().requests).toBe(false);
+    expect(h.saved.at(-1)).toEqual(["toggles", { requests: false, responses: false }]);
+  });
+
+  it("notifies listeners when the desired toggles change", async () => {
+    const h = harness();
+    await h.binding.start();
+    const l = vi.fn();
+    h.binding.onChange(l);
+    await h.binding.setEnabled(true);
+    expect(l).toHaveBeenCalled();
+  });
+
+  it("reports the engine scope with the desired toggles", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.setEngineState({ scope: SCOPE, requests: false });
+    await h.binding.setEnabled(true);
+    await h.binding.detach();
+    expect(h.binding.getState()).toEqual({ requests: true, responses: false, scope: SCOPE });
+  });
+});
