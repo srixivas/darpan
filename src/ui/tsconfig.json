@@ -6,5 +6,6 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": [".", "../shared"]
+  "include": [".", "../shared"],
+  "exclude": ["../shared/globals.d.ts"]
 }
