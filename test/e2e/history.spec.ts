@@ -25,15 +25,21 @@ test("service worker fetches carry the SW badge", async ({ context, server, open
   await target.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   const ui = await openUi();
   await attachTo(ui, target);
-  // Reload so the worker is certainly controlling the page, then ask it to fetch.
+  // Reload so the worker is certainly controlling the page. The worker becomes a capture target
+  // asynchronously after the reload and nothing signals when, so ask it to fetch until a
+  // captured row shows up (extra fetches are harmless).
   await target.reload();
-  await target.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    navigator.serviceWorker.controller?.postMessage("fetch");
-  });
   const row = historyRow(ui, "/json?from=sw");
+  await expect
+    .poll(async () => {
+      await target.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        navigator.serviceWorker.controller?.postMessage("fetch");
+      });
+      return row.count();
+    })
+    .toBeGreaterThan(0);
   // sw-page.html also pings the worker itself, so more than one SW fetch may be present.
-  await expect(row.first()).toBeVisible();
   const unbadged = row.filter({ hasNot: ui.locator(".badge", { hasText: "SW" }) });
   await expect
     .poll(async () => ({ all: await row.count(), unbadged: await unbadged.count() }))

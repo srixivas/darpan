@@ -1,72 +1,21 @@
-import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { AttachBar } from "../components/AttachBar";
-import { connection, startClient } from "../state/bg-client";
-import { HistoryTab } from "../tabs/history/HistoryTab";
-import { InterceptTab } from "../tabs/intercept/InterceptTab";
-import { intercept } from "../state/intercept-state";
+import type { Surface } from "../../shared/dto";
+import { trackActiveTab } from "../state/active-tab";
+import { startClient } from "../state/bg-client";
+import { pickLayout } from "../state/layout";
+import { useWidth } from "../state/use-width";
+import { Popup } from "../popup/Popup";
+import { AppShell } from "./AppShell";
 
-const TABS = ["Dashboard", "History", "Intercept", "Repeater", "Settings"] as const;
-type Tab = (typeof TABS)[number];
-
-const activeTab = signal<Tab>("Dashboard");
-const tabId = (t: Tab) => `tab-${t.toLowerCase()}`;
-
-function moveTab(e: KeyboardEvent): void {
-  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-  if (step === 0) return;
-  const next = TABS[(TABS.indexOf(activeTab.value) + step + TABS.length) % TABS.length] as Tab;
-  activeTab.value = next;
-  document.getElementById(tabId(next))?.focus();
-}
-
-export function App() {
-  useEffect(startClient, []);
-  const active = activeTab.value;
+export function App({ surface = "dashboard" }: { surface?: Surface }) {
+  useEffect(() => startClient(surface), [surface]);
+  useEffect(() => trackActiveTab(), []);
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const layout = pickLayout(surface, width);
 
   return (
-    <div class="app">
-      <header class="app-header">
-        <h1>Darpan</h1>
-        <nav class="tabs" role="tablist" aria-label="Sections" onKeyDown={moveTab}>
-          {TABS.map((tab) => (
-            <button
-              key={tab}
-              id={tabId(tab)}
-              type="button"
-              role="tab"
-              aria-selected={tab === active}
-              aria-controls="panel"
-              tabIndex={tab === active ? 0 : -1}
-              class={tab === active ? "tab active" : "tab"}
-              data-testid={tabId(tab)}
-              onClick={() => (activeTab.value = tab)}
-            >
-              {tab}
-              {tab === "Intercept" && intercept.value.queue.length > 0 && (
-                <span class="count-badge" data-testid="intercept-count">
-                  {intercept.value.queue.length}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-        <span class="status" data-testid="bg-status">
-          {connection.value}
-        </span>
-      </header>
-      <AttachBar />
-      <main class="panel">
-        <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
-          {active === "History" ? (
-            <HistoryTab />
-          ) : active === "Intercept" ? (
-            <InterceptTab />
-          ) : (
-            <p class="placeholder">{active} — coming soon</p>
-          )}
-        </div>
-      </main>
+    <div ref={ref} class={`app layout-${layout}`} data-testid={`layout-${layout}`}>
+      {layout === "compact" ? <Popup /> : <AppShell surface={surface} layout={layout} />}
     </div>
   );
 }

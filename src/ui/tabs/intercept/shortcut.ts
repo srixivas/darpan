@@ -19,6 +19,8 @@ export type KeyContext = {
   inList: boolean;
   /** A dialog, confirm or sheet is open: no action may fire behind it. */
   blocked: boolean;
+  /** No shortcut sheet is rendered here (the popup), so "?" must not open an invisible one. */
+  noHelp?: boolean;
 };
 
 export type ShortcutAction = "forward" | "forwardIntercept" | "drop";
@@ -102,7 +104,9 @@ function decideSingle(
   if (e.repeat) return none;
   const outsideFields = !ctx.isField && !ctx.inRawEditor;
   if (e.key === "?") {
-    return outsideFields && (ctx.inPanel || ctx.isBody) ? { action: "help", swallow: false } : none;
+    return outsideFields && !ctx.noHelp && (ctx.inPanel || ctx.isBody)
+      ? { action: "help", swallow: false }
+      : none;
   }
   if (e.shiftKey || ctx.blocked || !ctx.inList || ctx.isField) return none;
   const action = SINGLE[e.key.toLowerCase()];

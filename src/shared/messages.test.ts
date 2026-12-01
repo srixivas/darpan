@@ -33,6 +33,12 @@ describe("isUiToBg", () => {
     { type: "intercept.forwardMany", ids: ids(MAX_IDS) },
     { type: "intercept.dropMany", ids: [] },
     { type: "intercept.forwardAll" },
+    { type: "hello", surface: "dashboard" },
+    { type: "hello", surface: "sidepanel" },
+    { type: "hello", surface: "popup" },
+    { type: "ui.setIconAction", mode: "popup" },
+    { type: "ui.setIconAction", mode: "sidepanel" },
+    { type: "ui.setIconAction", mode: "dashboard" },
   ])("accepts %j", (v) => expect(isUiToBg(v)).toBe(true));
 
   it("accepts a raw edit of exactly the maximum size", () => {
@@ -113,5 +119,28 @@ describe("isBgToUi", () => {
     { type: "intercept.state", ...intercept, queue: [{}] },
     { type: "intercept.result" },
     { type: "intercept.result", result: { ok: true } },
+  ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
+});
+
+describe("surface and icon action messages", () => {
+  it.each([
+    { type: "hello" },
+    { type: "hello", surface: "tab" },
+    { type: "hello", surface: 1 },
+    { type: "ui.setIconAction" },
+    { type: "ui.setIconAction", mode: "sidePanel" },
+    { type: "ui.setIconAction", mode: null },
+  ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));
+
+  it("accepts ui.state and a snapshot carrying ui settings", () => {
+    expect(isBgToUi({ type: "ui.state", ui: { iconAction: "popup" } })).toBe(true);
+    expect(
+      isBgToUi({ type: "snapshot", state, entries: [], ui: { iconAction: "dashboard" } }),
+    ).toBe(true);
+  });
+  it.each([
+    { type: "ui.state" },
+    { type: "ui.state", ui: { iconAction: "x" } },
+    { type: "snapshot", state, entries: [], ui: { iconAction: 3 } },
   ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
 });

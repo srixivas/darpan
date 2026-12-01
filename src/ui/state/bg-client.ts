@@ -1,5 +1,11 @@
 import { signal } from "@preact/signals";
-import type { HistoryEntryDto, SessionStateDto } from "../../shared/dto";
+import type {
+  HistoryEntryDto,
+  IconAction,
+  SessionStateDto,
+  Surface,
+  UiSettingsDto,
+} from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
 import { applyIntercept, results } from "./intercept-state";
 import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
@@ -11,6 +17,7 @@ export const history = signal(emptyStore());
 export const synced = signal(false);
 /** True while the port is open; commands sent while offline would be dropped. */
 export const online = signal(false);
+export const uiSettings = signal<UiSettingsDto>({ iconAction: "popup" });
 export const lastError = signal<string | null>(null);
 /** Latest `entry` reply; the detail pane compares its id with the selection. */
 export const loadedEntry = signal<{ id: number; entry: HistoryEntryDto | null } | null>(null);
@@ -18,6 +25,7 @@ export const loadedEntry = signal<{ id: number; entry: HistoryEntryDto | null } 
 const MAX_BACKOFF_MS = 5000;
 let port: chrome.runtime.Port | null = null;
 let stopped = true;
+let surface: Surface = "dashboard";
 let attempt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -48,6 +56,10 @@ function handle(msg: BgToUi): void {
       history.value = applySnapshot(msg.entries);
       synced.value = true;
       if (msg.intercept) applyIntercept(msg.intercept);
+      if (msg.ui) uiSettings.value = msg.ui;
+      break;
+    case "ui.state":
+      uiSettings.value = msg.ui;
       break;
     case "history":
       history.value = applyUpserts(history.value, msg.upserts);
@@ -94,12 +106,14 @@ function open(): void {
     connection.value = "disconnected";
     scheduleReconnect();
   });
+  send({ type: "hello", surface });
   send({ type: "ping" });
   send({ type: "getSnapshot" });
 }
 
-export function startClient(): () => void {
+export function startClient(which: Surface = "dashboard"): () => void {
   stopped = false;
+  surface = which;
   open();
   return () => {
     stopped = true;
@@ -118,4 +132,8 @@ export function clearHistory(): void {
   history.value = emptyStore();
   // The hub answers with a snapshot to every connected page.
   send({ type: "clearHistory" });
+}
+
+export function setIconAction(mode: IconAction): void {
+  send({ type: "ui.setIconAction", mode });
 }

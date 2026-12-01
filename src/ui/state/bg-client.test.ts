@@ -68,6 +68,28 @@ afterEach(() => {
 });
 
 describe("bg-client", () => {
+  it("says hello with its surface first on every connection", async () => {
+    const c = await load();
+    const stop = c.startClient("popup");
+    expect(ports[0]?.sent[0]).toEqual({ type: "hello", surface: "popup" });
+    ports[0]?.drop();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(ports[1]?.sent[0]).toEqual({ type: "hello", surface: "popup" });
+    stop();
+  });
+
+  it("keeps the icon action from snapshots and ui.state", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive({ ...snapshot([]), ui: { iconAction: "dashboard" } });
+    expect(c.uiSettings.value.iconAction).toBe("dashboard");
+    ports[0]?.receive({ type: "ui.state", ui: { iconAction: "sidepanel" } });
+    expect(c.uiSettings.value.iconAction).toBe("sidepanel");
+    c.setIconAction("popup");
+    expect(ports[0]?.sent.at(-1)).toEqual({ type: "ui.setIconAction", mode: "popup" });
+    stop();
+  });
+
   it("is unsynced until the snapshot and again after a reconnect", async () => {
     const c = await load();
     const stop = c.startClient();

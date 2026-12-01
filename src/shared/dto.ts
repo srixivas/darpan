@@ -82,3 +82,13 @@ export type PausedItemDto = {
 export type InterceptSnapshotDto = { state: InterceptStateDto; queue: PausedItemDto[] };
 
 export type ForwardResultDto = { id: string; ok: boolean; warnings: string[]; error?: string };
+
+/** What the toolbar icon does when clicked. */
+export const ICON_ACTIONS = ["popup", "sidepanel", "dashboard"] as const;
+export type IconAction = (typeof ICON_ACTIONS)[number];
+
+/** Where a UI page is hosted; sent as `hello` so the background knows who is connected. */
+export const SURFACES = ["dashboard", "sidepanel", "popup"] as const;
+export type Surface = (typeof SURFACES)[number];
+
+export type UiSettingsDto = { iconAction: IconAction };

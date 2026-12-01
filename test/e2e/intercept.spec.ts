@@ -13,6 +13,7 @@ import {
   setToggle,
   startFetch,
   type PageResult,
+  waitUntilPausing,
 } from "./intercept-helpers";
 import { startTestServer } from "../server/server";
 
@@ -380,6 +381,7 @@ test("an event stream is queued unread and flows when forwarded", async ({
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-responses-toggle", true);
+  await waitUntilPausing(ui, target);
 
   await openEventSource(target, "/sse?held=1");
   await selectItem(ui, "sse?held=1");
@@ -403,6 +405,7 @@ test("dropping a held event stream errors the page's EventSource instead of hang
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-responses-toggle", true);
+  await waitUntilPausing(ui, target);
 
   await openEventSource(target, "/sse?dropped=1");
   await selectItem(ui, "sse?dropped=1");
@@ -442,6 +445,7 @@ test("global response interception: dropping a held response fails the page fetc
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-responses-toggle", true);
+  await waitUntilPausing(ui, target);
 
   await startFetch(target, "d", "/json?respdrop=1");
   await selectItem(ui, "respdrop=1");
@@ -457,6 +461,7 @@ test("a paused 302 response is followed when forwarded", async ({ context, serve
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-responses-toggle", true);
+  await waitUntilPausing(ui, target);
 
   await startFetch(target, "r", "/redirect");
   await selectItem(ui, "/redirect");
@@ -482,6 +487,7 @@ test("editing a 302 response to 200 delivers it without following", async ({
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-responses-toggle", true);
+  await waitUntilPausing(ui, target);
   server.reset();
 
   await startFetch(target, "r", "/redirect");
