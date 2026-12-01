@@ -1,6 +1,7 @@
-import { send, session } from "../../state/bg-client";
+import { online, send, session } from "../../state/bg-client";
 import { disableRequests, forwardMany } from "../../state/intercept-actions";
 import { intercept, sheetOpen } from "../../state/intercept-state";
+import { NoTabNote } from "./NoTabNote";
 
 export function InterceptBar() {
   const { state, queue } = intercept.value;
@@ -11,6 +12,7 @@ export function InterceptBar() {
         <input
           type="checkbox"
           data-testid="intercept-toggle"
+          disabled={!online.value}
           checked={state.requests}
           onChange={(e) => {
             if (e.currentTarget.checked) send({ type: "intercept.set", requests: true });
@@ -27,16 +29,13 @@ export function InterceptBar() {
         <input
           type="checkbox"
           data-testid="intercept-responses-toggle"
+          disabled={!online.value}
           checked={state.responses}
           onChange={(e) => send({ type: "intercept.responses", enabled: e.currentTarget.checked })}
         />{" "}
         Intercept responses
       </label>
-      {(state.requests || state.responses) && detached && (
-        <span class="note warn" data-testid="intercept-no-tab">
-          No tab attached: nothing will be paused until you attach one.
-        </span>
-      )}
+      {(state.requests || state.responses) && detached && <NoTabNote />}
       <span class="spacer" />
       <button
         type="button"

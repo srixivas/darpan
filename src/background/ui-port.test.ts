@@ -82,7 +82,7 @@ function setup() {
     get: () => ({ iconAction }),
     setIconAction: vi.fn((mode: IconAction) => Promise.resolve(void (iconAction = mode))),
   };
-  const hub = createUiPortHub({
+  createUiPortHub({
     ports: { onConnect: (l) => (onConnect = l) },
     extensionId: ID,
     uiBaseUrl: UI,
@@ -111,7 +111,6 @@ function setup() {
   }
   return {
     connect,
-    hub,
     ui,
     manager,
     collector,
@@ -477,17 +476,6 @@ describe("intercept", () => {
     expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
   });
 
-  it("tracks the surface each port announced and forgets it on disconnect", () => {
-    const h = setup();
-    const a = h.connect();
-    const b = h.connect({ url: `${UI}popup.html` });
-    a.send({ type: "hello", surface: "dashboard" });
-    b.send({ type: "hello", surface: "popup" });
-    expect(h.hub.surfaces().sort()).toEqual(["dashboard", "popup"]);
-    b.drop();
-    expect(h.hub.surfaces()).toEqual(["dashboard"]);
-  });
-
   it("accepts the popup and side panel pages and rejects a sibling page", () => {
     const h = setup();
     expect(
@@ -523,6 +511,16 @@ describe("intercept", () => {
     a.send({ type: "ui.setIconAction", mode: "sidepanel" });
     await vi.advanceTimersByTimeAsync(0);
     expect(a.sent).toContainEqual({ type: "error", message: "no side panel" });
+  });
+
+  it("tells every surface the mode even when applying it failed halfway", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    h.ui.setIconAction.mockRejectedValueOnce(new Error("quota"));
+    a.send({ type: "ui.setIconAction", mode: "dashboard" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(b.sent).toContainEqual({ type: "ui.state", ui: { iconAction: "popup" } });
   });
 
   it("a failing state broadcast is logged and reported, not thrown", async () => {

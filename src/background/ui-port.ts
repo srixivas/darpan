@@ -1,6 +1,6 @@
 import { isUiToBg, PORT_NAME, type BgToUi, type UiToBg } from "../shared/messages";
 import { isTrustedUiSender, type SenderLike } from "../shared/trusted-sender";
-import type { HistorySummaryDto, IconAction, Surface, UiSettingsDto } from "../shared/dto";
+import type { HistorySummaryDto, IconAction, UiSettingsDto } from "../shared/dto";
 import { toSummary, type Collector } from "./capture/types";
 import { toEntryDto, toInterceptDto, toStateDto, toSummaryDto } from "./dto-map";
 import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
@@ -33,11 +33,11 @@ export interface UiPortHubDeps {
 }
 
 /** Owns the UI ports: trust check, request handling, state fan-out and throttled history batches. */
-export function createUiPortHub(deps: UiPortHubDeps): { surfaces(): Surface[] } {
+export function createUiPortHub(deps: UiPortHubDeps): void {
   const { manager, collector, intercept } = deps;
   const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
-  /** Every trusted port; the surface is known once its `hello` arrives. */
-  const ports = new Map<PortLike, Surface | undefined>();
+  /** Every trusted port. */
+  const ports = new Set<PortLike>();
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<number, HistorySummaryDto>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -131,13 +131,14 @@ export function createUiPortHub(deps: UiPortHubDeps): { surfaces(): Surface[] } 
         manager.detach().catch(reportFailure(port));
         return;
       case "hello":
-        if (ports.has(port)) ports.set(port, msg.surface);
+        // Validated but inert: reserved for per-surface behaviour.
         return;
       case "ui.setIconAction":
         deps.ui
           .setIconAction(msg.mode)
-          .then(() => broadcast({ type: "ui.state", ui: deps.ui.get() }))
-          .catch(reportFailure(port));
+          .catch(reportFailure(port))
+          // Even a failed save may have changed the mode, so every surface re-reads it.
+          .finally(() => broadcast({ type: "ui.state", ui: deps.ui.get() }));
         return;
       case "getSnapshot":
         post(port, snapshot());
@@ -174,7 +175,7 @@ export function createUiPortHub(deps: UiPortHubDeps): { surfaces(): Surface[] } 
       port.disconnect();
       return;
     }
-    ports.set(port, undefined);
+    ports.add(port);
     // Within the grace period the binding still counts the previous surface, so nothing to tell it.
     if (releaseTimer === undefined) {
       if (ports.size === 1) intercept.uiConnected();
@@ -187,6 +188,4 @@ export function createUiPortHub(deps: UiPortHubDeps): { surfaces(): Surface[] } 
     });
     port.onDisconnect.addListener(() => drop(port));
   });
-
-  return { surfaces: () => [...ports.values()].filter((s): s is Surface => s !== undefined) };
 }

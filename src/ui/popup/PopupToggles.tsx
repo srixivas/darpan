@@ -1,6 +1,7 @@
-import { send } from "../state/bg-client";
+import { online, send, session } from "../state/bg-client";
 import { disableRequests } from "../state/intercept-actions";
 import { intercept } from "../state/intercept-state";
+import { NoTabNote } from "../tabs/intercept/NoTabNote";
 import { PANEL_FAILED_NOTE, openPanelForIntercept, panelFailed } from "./panel-guard";
 
 /**
@@ -15,6 +16,7 @@ export function PopupToggles() {
         <input
           type="checkbox"
           data-testid="intercept-toggle"
+          disabled={!online.value}
           checked={state.requests}
           onChange={(e) => {
             if (e.currentTarget.checked) {
@@ -33,6 +35,7 @@ export function PopupToggles() {
         <input
           type="checkbox"
           data-testid="intercept-responses-toggle"
+          disabled={!online.value}
           checked={state.responses}
           onChange={(e) => {
             const enabled = e.currentTarget.checked;
@@ -42,6 +45,7 @@ export function PopupToggles() {
         />{" "}
         Intercept responses
       </label>
+      {(state.requests || state.responses) && session.value.kind !== "attached" && <NoTabNote />}
       {panelFailed.value && (
         <span class="note warn" role="alert" data-testid="popup-panel-failed">
           {PANEL_FAILED_NOTE}

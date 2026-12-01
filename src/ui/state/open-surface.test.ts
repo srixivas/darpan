@@ -30,6 +30,12 @@ describe("openSurface", () => {
     expect(c.sidePanel.open).not.toHaveBeenCalled();
   });
 
+  it("resolves false, without throwing, when the side panel API is missing", async () => {
+    const c = stub();
+    delete (c as { sidePanel?: unknown }).sidePanel;
+    await expect(openSurface("sidepanel")).resolves.toBe(false);
+  });
+
   it("resolves true when the panel opens", async () => {
     stub();
     await expect(openSurface("sidepanel")).resolves.toBe(true);

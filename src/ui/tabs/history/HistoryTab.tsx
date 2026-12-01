@@ -6,10 +6,8 @@ import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
-const selectedId = selectedHistoryId;
-
 function select(id: number): void {
-  selectedId.value = id;
+  selectedHistoryId.value = id;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -17,10 +15,13 @@ function onKeyDown(e: KeyboardEvent): void {
   const { ids } = history.value;
   if (ids.length === 0) return;
   e.preventDefault();
-  const at = selectedId.value === null ? -1 : ids.indexOf(selectedId.value);
+  const at = selectedHistoryId.value === null ? -1 : ids.indexOf(selectedHistoryId.value);
   const next = e.key === "ArrowDown" ? Math.min(ids.length - 1, at + 1) : Math.max(0, at - 1);
   select(ids[next] as number);
 }
+
+/** Chrome around the history list that sits behind the drawer. */
+const OUTSIDE = ".app-header, .current-tab, .attach-bar";
 
 export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const { ids, byId } = history.value;
@@ -37,23 +38,22 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     drawerRequested.value = false;
     dispatch({ type: "focus", narrow });
   }, [wantsDrawer, narrow]);
-  const showDrawer = narrow && open && selectedId.value !== null;
+  const showDrawer = narrow && open && selectedHistoryId.value !== null;
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back.
   useEffect(() => {
     const list = listRef.current;
     if (!list || !showDrawer) return;
-    list.inert = true;
+    // aria-modal alone does not trap Tab: everything outside the drawer must be unreachable.
+    const outside = [list, ...(list.closest(".app")?.querySelectorAll<HTMLElement>(OUTSIDE) ?? [])];
+    for (const el of outside) el.inert = true;
     backRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeDrawer();
-    document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("keydown", onKey);
-      list.inert = false;
+      for (const el of outside) el.inert = false;
       list.querySelector<HTMLElement>('[role="rowgroup"]')?.focus();
     };
   }, [showDrawer]);
-  const id = selectedId.value;
+  const id = selectedHistoryId.value;
   const loaded = loadedEntry.value;
   const detail = id !== null && loaded?.id === id ? loaded.entry : undefined;
 
@@ -63,7 +63,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     if (id === null) return;
     if (summary) send({ type: "getEntry", id });
     // Only a synced store can say an id is gone; after a reconnect it is empty until the snapshot.
-    else if (synced.value) selectedId.value = null;
+    else if (synced.value) selectedHistoryId.value = null;
   }, [id, summary, synced.value]);
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
@@ -119,6 +119,8 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
             role="dialog"
             aria-modal="true"
             aria-label="Request detail"
+            tabIndex={-1}
+            onKeyDown={(e) => e.key === "Escape" && closeDrawer()}
           >
             <div class="drawer-bar">
               <button ref={backRef} type="button" data-testid="drawer-back" onClick={closeDrawer}>

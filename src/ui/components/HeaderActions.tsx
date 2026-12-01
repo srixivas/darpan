@@ -1,10 +1,10 @@
 import type { Surface } from "../../shared/dto";
-import { openSurface } from "../state/open-surface";
+import { openSurface, sidePanelSupported } from "../state/open-surface";
 
 export function HeaderActions({ surface }: { surface: Surface }) {
   return (
     <span class="header-actions">
-      {surface !== "sidepanel" && (
+      {surface !== "sidepanel" && sidePanelSupported() && (
         <button
           type="button"
           data-testid="open-sidepanel"

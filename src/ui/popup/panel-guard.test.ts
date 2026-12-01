@@ -15,4 +15,10 @@ describe("openPanelForIntercept", () => {
     openPanelForIntercept();
     await vi.waitFor(() => expect(panelFailed.value).toBe(false));
   });
+
+  it("flags an unsupported side panel API without throwing", async () => {
+    vi.stubGlobal("chrome", { windows: { WINDOW_ID_CURRENT: -2 } });
+    expect(() => openPanelForIntercept()).not.toThrow();
+    await vi.waitFor(() => expect(panelFailed.value).toBe(true));
+  });
 });

@@ -17,7 +17,7 @@ const WIDE_TABS = ["Dashboard", "History", "Intercept", "Repeater", "Settings"] 
 const NARROW_TABS = ["History", "Intercept", "Settings"] as const;
 type Tab = (typeof WIDE_TABS)[number];
 
-const activeTab = signal<Tab>("Dashboard");
+const section = signal<Tab>("Dashboard");
 const tabId = (t: Tab) => `tab-${t.toLowerCase()}`;
 
 function moveTab(tabs: readonly Tab[], current: Tab) {
@@ -25,7 +25,7 @@ function moveTab(tabs: readonly Tab[], current: Tab) {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     const next = tabs[(tabs.indexOf(current) + step + tabs.length) % tabs.length] as Tab;
-    activeTab.value = next;
+    section.value = next;
     document.getElementById(tabId(next))?.focus();
   };
 }
@@ -36,14 +36,14 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
   useEffect(() => {
     if (surface !== "sidepanel") return;
     return watchEntryFocus((id) => {
-      activeTab.value = "History";
+      section.value = "History";
       selectedHistoryId.value = id;
       drawerRequested.value = true;
     });
   }, [surface]);
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;
   // Narrow has no Dashboard/Repeater tab; History is its landing view.
-  const active: Tab = tabs.includes(activeTab.value) ? activeTab.value : "History";
+  const active: Tab = tabs.includes(section.value) ? section.value : "History";
 
   return (
     <>
@@ -64,7 +64,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
               tabIndex={tab === active ? 0 : -1}
               class={tab === active ? "tab active" : "tab"}
               data-testid={tabId(tab)}
-              onClick={() => (activeTab.value = tab)}
+              onClick={() => (section.value = tab)}
             >
               {tab}
               {tab === "Intercept" && intercept.value.queue.length > 0 && (
@@ -80,7 +80,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
           {connection.value}
         </span>
       </header>
-      {narrow ? <CurrentTab /> : <AttachBar />}
+      {narrow && surface !== "dashboard" ? <CurrentTab /> : <AttachBar />}
       <main class="panel">
         <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
           {active === "History" ? (

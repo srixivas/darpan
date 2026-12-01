@@ -49,7 +49,7 @@ test/e2e/         Playwright specs
 - Paused requests must never hang a page: on UI disconnect or service-worker restart, continue them.
 - Binary bodies round-trip losslessly (base64). When fulfilling, make `Content-Encoding` and
   `Content-Length` match the body actually sent.
-- Minimal permissions: `debugger`, `storage`, `tabs`, `unlimitedStorage`. Adding one needs a stated reason.
+- Minimal permissions: `debugger`, `storage`, `tabs`, `unlimitedStorage`, `sidePanel` (the docked side panel and opening it on icon click). Adding one needs a stated reason.
 - No new runtime dependency without a clear need; prefer a small local implementation.
 - If CDP behaves differently from what a spec or task assumes, report it — don't silently work around it.
 

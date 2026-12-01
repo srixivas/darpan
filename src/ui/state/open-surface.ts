@@ -10,9 +10,13 @@ export function openSurface(target: "sidepanel" | "dashboard"): Promise<boolean>
       () => false,
     );
   }
+  // Absent in some Chromium-based browsers; report it like any other refusal.
+  if (typeof chrome.sidePanel?.open !== "function") return Promise.resolve(false);
   return chrome.sidePanel.open({ windowId: chrome.windows.WINDOW_ID_CURRENT }).then(
     () => true,
     // A missing gesture or a closed window must not surface as an unhandled rejection.
     () => false,
   );
 }
+
+export const sidePanelSupported = (): boolean => typeof chrome.sidePanel?.open === "function";

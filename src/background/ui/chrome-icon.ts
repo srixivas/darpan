@@ -7,7 +7,7 @@ export function chromeIconApi(): IconApi {
   const api: IconApi = {
     setPopup: (popup) => chrome.action.setPopup({ popup }),
   };
-  // sidePanel is newer than the manifest minimum on some builds; feature-detect it.
+  // Chrome has had sidePanel since 114; some other Chromium-based browsers lack it, so feature-detect.
   if (typeof chrome.sidePanel?.setPanelBehavior === "function") {
     api.setOpenPanelOnActionClick = (on) =>
       chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: on });

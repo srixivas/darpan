@@ -1,7 +1,8 @@
 import { activeTab } from "../state/active-tab";
-import { dismissError, lastError, online, send, session } from "../state/bg-client";
+import { online, send, session } from "../state/bg-client";
 import { hostOf, tabRelation } from "../state/layout";
 import { describeSession } from "./attach-state";
+import { BgError } from "./BgError";
 
 /** Side panel / popup: acts on the browser's active tab and never switches the debugger silently. */
 export function CurrentTab() {
@@ -65,14 +66,7 @@ export function CurrentTab() {
           </button>
         </div>
       )}
-      {lastError.value !== null && (
-        <span class="attach-error" role="alert" data-testid="bg-error">
-          {lastError.value}{" "}
-          <button type="button" aria-label="Dismiss error" onClick={dismissError}>
-            ×
-          </button>
-        </span>
-      )}
+      <BgError />
     </div>
   );
 }

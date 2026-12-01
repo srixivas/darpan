@@ -17,17 +17,6 @@ picked up; delete it when done.
 - **Notes and color highlights** on history rows.
 - **Themes & skins** — color schemes (Dracula, monochrome, Solarized, high-contrast) for text/editors + full emoji/icon skin (default colorful), plus genre skins (pixel, creatures, animals, castle) — original art only.
 
-## P4 - UI surfaces (required for the MVP)
-
-- **Popup** on the pinned icon: attach the current tab, intercept toggles, a mini queue, recent
-  requests, and buttons to open the side panel or the full dashboard.
-- **`chrome.sidePanel`** docked panel that opens automatically when intercept is turned on.
-- **Full dashboard** page kept as an option; a Settings choice for what the icon click opens.
-- **Release rule**: interception ends only when no Darpan surface (popup, side panel, dashboard)
-  is open. Needs the new `sidePanel` permission (stated reason: the docked panel).
-- Rework the queue listbox so checkboxes are not children of the listbox (currently `role=none`
-  wrapper rows); do a manual incognito check.
-
 ## Intercept follow-ups
 
 - Spurious "invalid id" error when a forward races with disabling interception.
@@ -35,9 +24,17 @@ picked up; delete it when done.
 - Test gap: recover racing with forward.
 - A dropped queued redirect hop keeps its redirect flag (bounded).
 - Rebind the CodeMirror select-next-occurrence key to Mod-Alt-d (Mod-d is intercept's drop).
-- Lazy-load CodeMirror and `lang-html` (UI bundle is about 200 KB gzip).
+- Lazy-load CodeMirror and `lang-html` (UI bundle is about 200 KB gzip). The popup loads the full
+  bundle, CodeMirror included, on every open, so this also cuts popup open latency.
 - CurlModal: Escape to close and a focus trap.
 - Remember the curl "include cookies" choice.
+- Rework the queue listbox so checkboxes are not children of the listbox (currently `role=none`
+  wrapper rows).
+- Drafts are per-surface: the popup's Forward or turn-off can send originals while the side panel
+  holds an unsent edit. Share drafts, or have the popup refuse items edited elsewhere.
+- Intercept toggles show the wish, not the engine-applied state; add "applying…" or broadcast
+  after `turn()` completes.
+- Popup queue rows are not keyboard-selectable; shortcut chords only work while focus is on the body.
 
 ## Engineering
 
@@ -63,6 +60,8 @@ picked up; delete it when done.
 - `serializeHead` to avoid decoding bodies twice.
 - Remove the redundant `structuredClone` in `dto-map`.
 - Prune descendant child targets when a parent child detaches.
+- Incognito attach and intercept are covered by the manual checklist in `test/e2e/MANUAL.md`.
+- `app.css` is about 800 lines; split the popup and narrow layout styles into their own files.
 - **Never persist incognito traffic** when history persistence lands _(target: P7)_
 - **Regex safety for scope rules**: the nested-quantifier heuristic is bypassable (`((a+))+`,
   `(a|aa)+`); a slow regex blocks the service worker and every pause — consider a linear-time
