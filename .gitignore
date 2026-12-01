@@ -1,6 +1,8 @@
 # Dependencies & build output
 node_modules/
 dist/
+darpan-v*.zip
+darpan-v*.zip.sha256
 *.tsbuildinfo
 
 # Test artifacts

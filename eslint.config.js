@@ -14,6 +14,10 @@ export default tseslint.config(
     languageOptions: { globals: { self: "readonly", fetch: "readonly" } },
   },
   {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },
+  },
+  {
     files: ["src/shared/**/*.ts"],
     rules: {
       "no-restricted-globals": [

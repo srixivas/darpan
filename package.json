@@ -17,7 +17,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "package": "npm run build && node scripts/zip-dist.mjs",
+    "version": "node scripts/sync-version.mjs && git add public/manifest.json"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
