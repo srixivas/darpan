@@ -1,5 +1,5 @@
 /// <reference types="chrome" />
-import { test, expect } from "./fixtures";
+import { attachTo, test, expect } from "./fixtures";
 import {
   attachAndOpenIntercept,
   isPending,
@@ -34,6 +34,16 @@ test("side panel: narrow layout, attach this tab, history drawer focus and Escap
   await expect(drawer).toBeVisible();
   await expect(panel.getByTestId("drawer-back")).toBeFocused();
   await expect(panel.locator(".history-list")).toHaveJSProperty("inert", true);
+  await expect(panel.locator(".app-header")).toHaveJSProperty("inert", true);
+  await expect(panel.locator(".current-tab")).toHaveJSProperty("inert", true);
+
+  // Tab and Shift+Tab never leave the drawer, however many times they are pressed.
+  const insideDrawer = () =>
+    panel.evaluate(() => document.activeElement?.closest('[data-testid="detail-drawer"]') !== null);
+  for (const key of ["Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+    await panel.keyboard.press(key);
+    expect(await insideDrawer()).toBe(true);
+  }
 
   await panel.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -180,8 +190,10 @@ test("releasing waits for the last surface: others keep pauses, the grace period
   await expect(next.getByTestId("intercept-toggle")).toBeChecked();
   await startFetch(target, "q", "/echo?surf=2");
   await expect(queueItem(next, "surf=2")).toHaveCount(1);
-  await next.close();
+  // Connect the new surface before the old one goes: the order is deterministic and the
+  // handoff does not depend on how fast a page loads inside the 1.5 s grace period.
   const handoff = await openSurface(context, extensionId, "sidepanel");
+  await next.close();
   await handoff.getByTestId("tab-intercept").click();
   await expect(queueItem(handoff, "surf=2")).toHaveCount(1);
   expect(await isPending(target, "q")).toBe(true);
@@ -252,4 +264,21 @@ test("focus handoff: a recent request chosen in the popup is selected in the sid
   );
   await expect(panel.getByTestId("detail-drawer")).toBeVisible();
   await expect(panel.getByTestId("drawer-back")).toBeFocused();
+});
+
+test("narrow dashboard: attaches to another tab and captures traffic", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const dashboard = await openUi();
+  await dashboard.setViewportSize({ width: 500, height: 700 });
+  await expect(dashboard.getByTestId("layout-narrow")).toBeVisible();
+  // The dashboard is its own active tab, so it needs the picker, not "Attach to this tab".
+  await expect(dashboard.getByTestId("attach-this-tab")).toHaveCount(0);
+  await attachTo(dashboard, target);
+  await startFetch(target, "n", "/echo?narrow=1");
+  await pageResult(target, "n");
+  await expect(dashboard.getByTestId("history-row").filter({ hasText: "narrow=1" })).toHaveCount(1);
 });
