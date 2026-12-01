@@ -1,4 +1,4 @@
-import type { InterceptSettings } from "../intercept-binding";
+import type { InterceptSettings } from "../intercept-settings";
 import type { AttachApi, SessionStore, TabInfo } from "./state";
 
 const PROTOCOL_VERSION = "1.3";

@@ -5,16 +5,22 @@ import type { Cdp, CdpTarget } from "./cdp";
 export type ChildExtra = { method: keyof ProtocolMapping.Commands; params: object };
 export type ChildSetupExtras = (child: { sessionId: string; type: string }) => ChildExtra[];
 
-export const AUTO_ATTACH = {
-  autoAttach: true,
-  waitForDebuggerOnStart: true,
-  flatten: true,
-} as const;
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } as const;
 const FULL_SETUP_TYPES = new Set(["iframe", "worker", "service_worker"]);
 
 /** Root session setup: enable Network and auto-attach children. Never Runtime.enable. */
 export async function enableRoot(cdp: Cdp, tabId: number): Promise<void> {
   await cdp.send({ tabId }, "Network.enable");
+  await cdp.send({ tabId }, "Target.setAutoAttach", AUTO_ATTACH);
+}
+
+/**
+ * Makes Chrome announce the root's children again. Repeating setAutoAttach with the same params
+ * re-emits nothing; switching it off detaches every child, and switching it on re-attaches each
+ * one with a fresh attachedToTarget (waitingForDebugger false) (P3c spike).
+ */
+export async function relistChildren(cdp: Pick<Cdp, "send">, tabId: number): Promise<void> {
+  await cdp.send({ tabId }, "Target.setAutoAttach", { ...AUTO_ATTACH, autoAttach: false });
   await cdp.send({ tabId }, "Target.setAutoAttach", AUTO_ATTACH);
 }
 

@@ -1,36 +1,11 @@
-import type { Scope } from "../shared/filter/scope";
-import { isScope } from "../shared/filter/scope-guard";
+import { createWish, type InterceptSettings, type Toggles } from "./intercept-settings";
 import { createSerial } from "./intercept/serial";
 import type { InterceptEngine, InterceptState } from "./intercept/types";
 import type { Cdp } from "./session/cdp";
-import { AUTO_ATTACH } from "./session/children";
+import { relistChildren } from "./session/children";
 import type { SessionManager, SessionState } from "./session/manager";
 
-export type Toggles = { requests: boolean; responses: boolean };
-
-/** User settings kept across browser restarts (chrome.storage.local in prod); loads unvalidated. */
-export interface InterceptSettings {
-  load(): Promise<{ scope: unknown; toggles: unknown }>;
-  saveScope(scope: Scope): Promise<void>;
-  saveToggles(toggles: Toggles): Promise<void>;
-}
-
-type Engine = Pick<
-  InterceptEngine,
-  | "getState"
-  | "queue"
-  | "onChange"
-  | "recover"
-  | "setEnabled"
-  | "setResponses"
-  | "setScope"
-  | "releaseAll"
-  | "forward"
-  | "drop"
-  | "forwardMany"
-  | "dropMany"
-  | "forwardAll"
->;
+type Engine = Omit<InterceptEngine, "childExtras">;
 
 /** The engine as the UI drives it: toggles are the user's wish, applied when a tab and UI exist. */
 export interface InterceptBinding extends Engine {
@@ -40,17 +15,12 @@ export interface InterceptBinding extends Engine {
   attach(tabId: number): Promise<void>;
   detach(): Promise<void>;
   uiConnected(): void;
-  /** The last UI going away turns both stages off: nobody is left to forward a pause. */
+  /**
+   * The last UI going away turns the engine off (releasing every pause: nobody is left to forward
+   * one) but keeps the wish, so reopening Darpan resumes interception.
+   */
   uiDisconnected(): Promise<void>;
 }
-
-const OFF: Toggles = { requests: false, responses: false };
-
-const isToggles = (v: unknown): v is Toggles =>
-  typeof v === "object" &&
-  v !== null &&
-  typeof (v as Toggles).requests === "boolean" &&
-  typeof (v as Toggles).responses === "boolean";
 
 const tabOf = (s: SessionState): number | null =>
   s.kind === "attached" || s.kind === "attaching" ? s.tabId : null;
@@ -64,15 +34,12 @@ export function bindIntercept(deps: {
 }): InterceptBinding {
   const { manager, engine, cdp, settings } = deps;
   const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
-  let wanted: Toggles = { ...OFF };
-  // A UI choice made before the settings load must not be overwritten by it.
-  const touched = { toggles: false, scope: false };
+  const wish = createWish(settings, log);
   let loaded = false;
   let uis = 0;
   let current: number | null = null;
   let restoring = false;
   let relistTab: number | null = null;
-  const listeners = new Set<() => void>();
   // Lifecycle steps run in order: recover before enable, release before detach.
   const serial = createSerial();
 
@@ -81,34 +48,32 @@ export function bindIntercept(deps: {
     return s.kind === "attached" ? s.tabId : null;
   };
 
-  function want(next: Toggles): void {
-    wanted = next;
-    touched.toggles = true;
-    settings.saveToggles({ ...next }).catch((err: unknown) => log("saving toggles failed", err));
-    for (const l of listeners) l();
-  }
-
   /**
    * A restored session doesn't know the children attached in the previous worker lifetime, so
-   * they never get Fetch.enable. Repeating setAutoAttach with the same params re-emits nothing;
-   * switching it off and on detaches and re-attaches every child, and the manager's handler sets
-   * each one up again with the intercept extras (P3c spike).
+   * they never get Fetch.enable; relisting makes the manager set each one up again.
    */
-  async function relist(tabId: number): Promise<void> {
-    if (relistTab !== tabId) return;
+  async function relist(tabId: number): Promise<boolean> {
+    if (relistTab !== tabId) return false;
     relistTab = null;
     try {
-      await cdp.send({ tabId }, "Target.setAutoAttach", { ...AUTO_ATTACH, autoAttach: false });
-      await cdp.send({ tabId }, "Target.setAutoAttach", AUTO_ATTACH);
+      await relistChildren(cdp, tabId);
+      return true;
     } catch (err) {
       log("relisting children failed: Target.setAutoAttach", err);
+      return false;
     }
   }
 
   async function turn(stage: keyof Toggles, on: boolean): Promise<void> {
     const tab = attachedTab();
-    if (on && tab !== null) await relist(tab);
-    await (stage === "requests" ? engine.setEnabled(on) : engine.setResponses(on));
+    const relisted = on && tab !== null && (await relist(tab));
+    const set = (): Promise<void> =>
+      stage === "requests" ? engine.setEnabled(on) : engine.setResponses(on);
+    await set();
+    // Relisted children are set up as their attachedToTarget events arrive. One handled before
+    // the stage was on got no Fetch.enable extra, and one recorded after the enable read the
+    // session list was missed by it; a second apply reaches every child recorded by now.
+    if (relisted) await set();
   }
 
   /** Brings the engine in line with the wish, once there is a tab and someone to forward pauses. */
@@ -118,6 +83,7 @@ export function bindIntercept(deps: {
     // Runs once per worker lifetime; a no-op after the attach handler's call.
     await engine.recover(tab);
     const now = engine.getState();
+    const wanted = wish.get();
     if (wanted.requests || now.requests) await turn("requests", wanted.requests);
     if (wanted.responses || now.responses) await turn("responses", wanted.responses);
   }
@@ -153,17 +119,14 @@ export function bindIntercept(deps: {
   });
 
   async function loadSettings(): Promise<void> {
-    const got = await settings.load().catch((err: unknown) => {
-      log("loading settings failed", err);
-      return { scope: undefined, toggles: undefined };
-    });
-    if (!touched.scope && isScope(got.scope)) await engine.setScope(got.scope);
-    if (!touched.toggles && isToggles(got.toggles)) {
-      wanted = { requests: got.toggles.requests, responses: got.toggles.responses };
-      for (const l of listeners) l();
-    }
+    await wish.load((scope) => engine.setScope(scope));
     loaded = true;
     await serial(sync);
+  }
+
+  async function engineOff(): Promise<void> {
+    await engine.setResponses(false);
+    await engine.setEnabled(false);
   }
 
   return {
@@ -175,15 +138,20 @@ export function bindIntercept(deps: {
         .finally(() => (restoring = false));
       return Promise.all([restored, loadSettings()]).then(() => undefined);
     },
+    // Quiesce and the session change are one serial step, so no toggle lands in between.
     async attach(tabId) {
       const owned = tabOf(manager.getState());
-      if (owned !== null && owned !== tabId) await serial(quiesce);
-      await manager.attach(tabId);
+      if (owned === null || owned === tabId) return manager.attach(tabId);
+      await serial(async () => {
+        await quiesce();
+        await manager.attach(tabId);
+      });
     },
-    async detach() {
-      await serial(quiesce);
-      await manager.detach();
-    },
+    detach: () =>
+      serial(async () => {
+        await quiesce();
+        await manager.detach();
+      }),
     uiConnected() {
       uis++;
       if (uis === 1) void serial(sync);
@@ -191,38 +159,33 @@ export function bindIntercept(deps: {
     uiDisconnected() {
       uis = Math.max(0, uis - 1);
       if (uis > 0) return Promise.resolve();
-      want({ ...OFF });
-      return serial(async () => {
-        await engine.setResponses(false);
-        await engine.setEnabled(false);
-      });
+      return serial(engineOff);
     },
-    getState: (): InterceptState => ({ ...engine.getState(), ...wanted }),
+    getState: (): InterceptState => ({ ...engine.getState(), ...wish.get() }),
     queue: () => engine.queue(),
     onChange(l) {
-      listeners.add(l);
-      const off = engine.onChange(l);
+      const offWish = wish.onChange(l);
+      const offEngine = engine.onChange(l);
       return () => {
-        listeners.delete(l);
-        off();
+        offWish();
+        offEngine();
       };
     },
     recover: (tabId) => engine.recover(tabId),
     setEnabled(on) {
-      want({ ...wanted, requests: on });
+      wish.set({ ...wish.get(), requests: on });
       return serial(() => turn("requests", on));
     },
     setResponses(on) {
-      want({ ...wanted, responses: on });
+      wish.set({ ...wish.get(), responses: on });
       return serial(() => turn("responses", on));
     },
     setScope(scope) {
-      touched.scope = true;
-      settings.saveScope(scope).catch((err: unknown) => log("saving scope failed", err));
+      wish.saveScope(scope);
       return engine.setScope(scope);
     },
     forwardAll() {
-      want({ ...wanted, requests: false });
+      wish.set({ ...wish.get(), requests: false });
       return serial(() => engine.forwardAll());
     },
     releaseAll: () => engine.releaseAll(),

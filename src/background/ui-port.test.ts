@@ -54,11 +54,16 @@ function setup() {
   };
   let interceptState: InterceptState = OFF;
   let queue: PausedItem[] = [];
+  let queueFails = false;
   let interceptL!: () => void;
+  const log = vi.fn();
   const result = (id: string) => ({ id, ok: true, warnings: [] });
   const intercept = {
     getState: () => interceptState,
-    queue: () => queue,
+    queue: () => {
+      if (queueFails) throw new Error("bad item");
+      return queue;
+    },
     onChange: (l: () => void) => ((interceptL = l), () => undefined),
     setEnabled: vi.fn((on: boolean) => Promise.resolve(void on)),
     setResponses: vi.fn((on: boolean) => Promise.resolve(void on)),
@@ -79,6 +84,7 @@ function setup() {
     manager,
     collector,
     intercept,
+    log,
   });
 
   function connect(opts: { name?: string; url?: string; id?: string } = {}) {
@@ -101,6 +107,8 @@ function setup() {
     manager,
     collector,
     intercept,
+    log,
+    failQueue: () => (queueFails = true),
     store,
     setIntercept: (st: InterceptState, q: PausedItem[]) => {
       interceptState = st;
@@ -433,5 +441,15 @@ describe("intercept", () => {
     h.setState({ kind: "attaching", tabId: 2 });
     a.drop();
     expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failing state broadcast is logged and reported, not thrown", async () => {
+    const h = setup();
+    const c = h.connect();
+    h.failQueue();
+    expect(() => h.setIntercept(OFF, [])).not.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([{ type: "error", message: "bad item" }]);
+    expect(h.log).toHaveBeenCalledWith("intercept state broadcast failed", expect.any(Error));
   });
 });

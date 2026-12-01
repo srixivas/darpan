@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SCOPE, type Scope } from "../shared/filter/scope";
-import { bindIntercept, type InterceptSettings } from "./intercept-binding";
+import { bindIntercept } from "./intercept-binding";
+import type { InterceptSettings } from "./intercept-settings";
 import type { InterceptState, PausedItem } from "./intercept/types";
 import type { Cdp, CdpTarget } from "./session/cdp";
 import type { SessionState } from "./session/state";
@@ -37,6 +38,8 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
       setState(attached(id));
     }),
     detach: vi.fn(async () => {
+      // The debugger goes away a while after the call, as chrome.debugger.detach does.
+      await flush();
       log.push("manager.detach");
       setState({ kind: "detached", reason: "user" });
     }),
@@ -142,6 +145,7 @@ describe("startup", () => {
       "Target.setAutoAttach 5 false",
       "Target.setAutoAttach 5 true",
       "setEnabled true",
+      "setEnabled true",
       "setResponses true",
     ]);
   });
@@ -244,6 +248,19 @@ describe("attach lifecycle", () => {
     expect(h.binding.getState().requests).toBe(true);
   });
 
+  it("a toggle sent during a detach runs after the debugger is gone", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    h.log.length = 0;
+    const detaching = h.binding.detach();
+    const toggled = h.binding.setResponses(true);
+    await Promise.all([detaching, toggled]);
+    expect(h.log.indexOf("manager.detach")).toBeLessThan(h.log.indexOf("setResponses true"));
+  });
+
   it("clears a leftover queue when the session ends in detached or error", async () => {
     const h = harness();
     await h.binding.start();
@@ -274,6 +291,20 @@ describe("child relisting after restore", () => {
     );
   });
 
+  it("applies the stage again after relisting, for children recorded late", async () => {
+    const h = harness({ restoreTo: 5 });
+    await h.binding.start();
+    h.binding.uiConnected();
+    await flush();
+    await h.binding.setResponses(true);
+    expect(h.log.slice(-4)).toEqual([
+      "Target.setAutoAttach 5 false",
+      "Target.setAutoAttach 5 true",
+      "setResponses true",
+      "setResponses true",
+    ]);
+  });
+
   it("does not relist after a fresh user attach", async () => {
     const h = harness();
     await h.binding.start();
@@ -294,7 +325,7 @@ describe("child relisting after restore", () => {
 });
 
 describe("UI presence", () => {
-  it("turns both stages off and persists that when the last UI goes away", async () => {
+  it("the last UI going turns the engine off but keeps the persisted wish", async () => {
     const h = harness();
     await h.binding.start();
     h.binding.uiConnected();
@@ -302,13 +333,35 @@ describe("UI presence", () => {
     await h.binding.attach(3);
     await h.binding.setEnabled(true);
     await h.binding.setResponses(true);
+    const savedBefore = h.saved.length;
     h.log.length = 0;
     await h.binding.uiDisconnected();
     expect(h.log).toEqual([]);
     await h.binding.uiDisconnected();
     expect(h.log).toEqual(["setResponses false", "setEnabled false"]);
-    expect(h.binding.getState()).toMatchObject({ requests: false, responses: false });
-    expect(h.saved.at(-1)).toEqual(["toggles", { requests: false, responses: false }]);
+    expect(h.engine.getState()).toMatchObject({ requests: false, responses: false });
+    expect(h.binding.getState()).toMatchObject({ requests: true, responses: true });
+    expect(h.saved).toHaveLength(savedBefore);
+    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: true }]);
+  });
+
+  it("reopening a UI re-applies the wish; nothing is held while none is open", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.uiDisconnected();
+    // Without a UI, a newly attached tab must not start pausing.
+    await h.binding.attach(4);
+    await flush();
+    expect(h.engine.getState().requests).toBe(false);
+    h.log.length = 0;
+    h.binding.uiConnected();
+    await flush();
+    expect(h.log).toEqual(["recover 4", "setEnabled true"]);
+    expect(h.engine.getState().requests).toBe(true);
+    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: false }]);
   });
 });
 

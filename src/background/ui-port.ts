@@ -1,9 +1,9 @@
 import { isUiToBg, PORT_NAME, type BgToUi, type UiToBg } from "../shared/messages";
 import { isTrustedUiSender, type SenderLike } from "../shared/trusted-sender";
-import type { ForwardResultDto, HistorySummaryDto } from "../shared/dto";
+import type { HistorySummaryDto } from "../shared/dto";
 import { toSummary, type Collector } from "./capture/types";
 import { toEntryDto, toInterceptDto, toStateDto, toSummaryDto } from "./dto-map";
-import type { InterceptBinding } from "./intercept-binding";
+import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
 import type { SessionManager } from "./session/manager";
 
 const BATCH_MS = 250;
@@ -24,29 +24,15 @@ export interface UiPortHubDeps {
   version(): string;
   manager: Pick<SessionManager, "attach" | "detach" | "getState" | "onState">;
   collector: Pick<Collector, "entries" | "get" | "onChange" | "clear">;
-  intercept: Pick<
-    InterceptBinding,
-    | "getState"
-    | "queue"
-    | "onChange"
-    | "setEnabled"
-    | "setResponses"
-    | "setScope"
-    | "forward"
-    | "drop"
-    | "forwardMany"
-    | "dropMany"
-    | "forwardAll"
-    | "uiConnected"
-    | "uiDisconnected"
-  >;
+  intercept: InterceptControls;
+  /** Failures nobody awaits; never gets request contents. */
+  log?: (msg: string, err: unknown) => void;
 }
-
-type InterceptMsg = Extract<UiToBg, { type: `intercept.${string}` }>;
 
 /** Owns the UI ports: trust check, request handling, state fan-out and throttled history batches. */
 export function createUiPortHub(deps: UiPortHubDeps): void {
   const { manager, collector, intercept } = deps;
+  const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
   const ports = new Set<PortLike>();
   const pending = new Map<number, HistorySummaryDto>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,45 +93,15 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     interceptQueued = true;
     queueMicrotask(() => {
       interceptQueued = false;
-      if (ports.size > 0) broadcast({ type: "intercept.state", ...interceptDto() });
+      if (ports.size === 0) return;
+      try {
+        broadcast({ type: "intercept.state", ...interceptDto() });
+      } catch (err) {
+        log("intercept state broadcast failed", err);
+        broadcast({ type: "error", message: err instanceof Error ? err.message : String(err) });
+      }
     });
   });
-
-  function handleIntercept(port: PortLike, msg: InterceptMsg): void {
-    const fail = reportFailure(port);
-    const reply = (result: ForwardResultDto): void =>
-      post(port, { type: "intercept.result", result });
-    const replyAll = (results: ForwardResultDto[]): void => results.forEach(reply);
-    switch (msg.type) {
-      case "intercept.set":
-        intercept.setEnabled(msg.requests).catch(fail);
-        return;
-      case "intercept.responses":
-        intercept.setResponses(msg.enabled).catch(fail);
-        return;
-      case "intercept.scope":
-        intercept.setScope(msg.scope).catch(fail);
-        return;
-      case "intercept.forward": {
-        const opts =
-          msg.interceptResponse === undefined ? {} : { interceptResponse: msg.interceptResponse };
-        intercept.forward(msg.id, msg.raw, opts).then(reply, fail);
-        return;
-      }
-      case "intercept.drop":
-        intercept.drop(msg.id).then(reply, fail);
-        return;
-      case "intercept.forwardMany":
-        intercept.forwardMany(msg.ids).then(replyAll, fail);
-        return;
-      case "intercept.dropMany":
-        intercept.dropMany(msg.ids).then(replyAll, fail);
-        return;
-      case "intercept.forwardAll":
-        intercept.forwardAll().catch(fail);
-        return;
-    }
-  }
 
   collector.onChange((changed) => {
     for (const e of changed) pending.set(e.id, toSummaryDto(toSummary(e)));
@@ -184,7 +140,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.forwardMany":
       case "intercept.dropMany":
       case "intercept.forwardAll":
-        handleIntercept(port, msg);
+        handleInterceptMessage(intercept, msg, (m) => post(port, m), reportFailure(port));
         return;
     }
   }
