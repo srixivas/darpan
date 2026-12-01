@@ -18,8 +18,6 @@ picked up; delete it when done.
 
 ## Engineering
 
-- Per-environment TypeScript configs (background: WebWorker + chrome; ui: DOM + chrome;
-  tests/config: node) so each context only sees the globals it really has. _(target: P2)_
 - e2e assertions on the test server's `received` log use `expect.poll`. _(target: P3)_
 - Playwright traces for the custom persistent context; worker-scoped test server fixture once
   the suite grows.
@@ -27,7 +25,19 @@ picked up; delete it when done.
 - `restore()` doesn't relist children attached before restore. P3 needs child sessionIds for
   `Fetch.enable`, so spike whether `setAutoAttach` re-emits them. _(target: P3)_
 - Per-call CDP timeout override, for large `getResponseBody` calls.
-- History memory budget: `maxBodyBytes` checks the encoded size, so add a total ring byte budget. _(target: P7)_
+- History memory budget: `maxBodyBytes` checks the encoded size, so add a total ring byte budget. Decoded
+  bodies (e.g. gzip bombs) go over the port in full, so cap the decoded size too. _(target: P7)_
+- Per-slot ExtraInfo queues are unbounded; cap them.
+- The "already attached" message regex on user attach is brittle; match a stable signal instead.
+- The UI history store doesn't receive ring evictions: send `removed` ids with history updates, on top of
+  the UI-side 5000 entry cap.
+- Entry ids restart after a service worker restart; add a background instance id so the UI can
+  tell stale ids apart. _(target: P7)_
+- Lazy-load `@codemirror/lang-html`.
+- Home/End keys in the tablist.
+- e2e for Clear and ↑/↓ keyboard selection.
+- `serializeHead` to avoid decoding bodies twice.
+- Remove the redundant `structuredClone` in `dto-map`.
 - Prune descendant child targets when a parent child detaches.
 
 ## Release

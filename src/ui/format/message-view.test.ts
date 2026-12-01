@@ -59,4 +59,18 @@ describe("buildMessageView", () => {
     const v = buildMessageView({ kind: "response", message: res({ base64: bytesToBase64(ok) }) });
     expect(v.marker).toBeUndefined();
   });
+  it("marks an incomplete request body", () => {
+    const v = buildMessageView({
+      kind: "request",
+      bodyIncomplete: true,
+      message: {
+        method: "POST",
+        url: "https://example.com/",
+        httpVersion: "HTTP/1.1",
+        headers: [],
+        body: { base64: bytesToBase64(utf8Encode("a")) },
+      },
+    });
+    expect(v.marker).toBe("request body incomplete (could not be fully captured)");
+  });
 });

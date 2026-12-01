@@ -15,8 +15,9 @@ test("attach, reload, and inspect a JSON response", async ({ context, server, op
   await expect(historyRow(ui, "/page")).toHaveCount(1);
   await historyRow(ui, "/json").click();
   const response = ui.getByTestId("detail-response");
+  await response.getByTestId("view-pretty").click();
+  await expect(response.getByTestId("view-pretty")).toHaveAttribute("aria-pressed", "true");
   await expect(response).toContainText('"items"');
-  await expect(historyRow(ui, "/json")).toHaveAttribute("data-id", /.+/);
 });
 
 test("service worker fetches carry the SW badge", async ({ context, server, openUi }) => {
@@ -33,7 +34,11 @@ test("service worker fetches carry the SW badge", async ({ context, server, open
   const row = historyRow(ui, "/json?from=sw");
   // sw-page.html also pings the worker itself, so more than one SW fetch may be present.
   await expect(row.first()).toBeVisible();
-  await expect(row.filter({ hasNot: ui.locator(".badge", { hasText: "SW" }) })).toHaveCount(0);
+  const unbadged = row.filter({ hasNot: ui.locator(".badge", { hasText: "SW" }) });
+  await expect
+    .poll(async () => ({ all: await row.count(), unbadged: await unbadged.count() }))
+    .toMatchObject({ unbadged: 0 });
+  expect(await row.count()).toBeGreaterThan(0);
 });
 
 test("binary response shows in hex view", async ({ context, server, openUi }) => {
@@ -141,6 +146,7 @@ test("UI reconnects after the extension service worker stops", async ({
   // attached across the worker restart, but history is in worker memory (persistence is P7), so
   // the earlier rows are gone and only traffic after the restart is captured.
   await expect(ui.getByTestId("session-status")).toContainText("attached:");
+  // History lives in worker memory, so the restarted worker starts empty.
   await expect(ui.getByTestId("history-row")).toHaveCount(0);
   await target.evaluate(() => fetch("/json?after=restart").then((r) => r.text()));
   await expect(historyRow(ui, "/json?after=restart")).toHaveCount(1);

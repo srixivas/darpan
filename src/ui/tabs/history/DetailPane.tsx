@@ -5,7 +5,14 @@ import { buildMessageView } from "../../format/message-view";
 
 export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefined }) {
   const request = useMemo(
-    () => (entry ? buildMessageView({ kind: "request", message: entry.request }) : null),
+    () =>
+      entry
+        ? buildMessageView({
+            kind: "request",
+            message: entry.request,
+            bodyIncomplete: entry.flags.requestBodyIncomplete,
+          })
+        : null,
     [entry],
   );
   const response = useMemo(

@@ -27,7 +27,8 @@ export type MessageView = {
 };
 
 type Input =
-  { kind: "request"; message: HttpRequest } | { kind: "response"; message: HttpResponse };
+  | { kind: "request"; message: HttpRequest; bodyIncomplete?: boolean }
+  | { kind: "response"; message: HttpResponse; bodyIncomplete?: boolean };
 
 /** Raw and pretty views show at most this many bytes of text. */
 export const TEXT_LIMIT = 1024 * 1024;
@@ -51,10 +52,15 @@ export function buildMessageView(input: Input): MessageView {
   const mime =
     (getHeader(message.headers, "Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   const body = message.body;
+  const incomplete = input.bodyIncomplete
+    ? "request body incomplete (could not be fully captured)"
+    : "";
 
   if (!body || body.unavailable !== undefined) {
     const marker =
-      body?.unavailable !== undefined ? `Body unavailable: ${body.unavailable}` : undefined;
+      [body?.unavailable !== undefined ? `Body unavailable: ${body.unavailable}` : "", incomplete]
+        .filter(Boolean)
+        .join("; ") || undefined;
     return { head, binary: false, language: "none", marker, body: () => "" };
   }
 
@@ -63,6 +69,7 @@ export function buildMessageView(input: Input): MessageView {
   const binary = bytes.length > 0 && !isLikelyText(bytes.subarray(0, SNIFF_BYTES));
   const capped = bytes.length > TEXT_LIMIT;
   const notes = [
+    incomplete,
     body.truncated ? "Body truncated: only part of it was captured" : "",
     capped ? `Showing first 1 MB of ${(bytes.length / TEXT_LIMIT).toFixed(1)} MB` : "",
   ].filter(Boolean);
@@ -77,7 +84,12 @@ export function buildMessageView(input: Input): MessageView {
     if (binary) return `[binary body: ${bytes.length} bytes — switch to hex]`;
     const text = rawText();
     // Pretty-printing a capped body would parse a cut-off document, so fall back to raw.
-    return mode === "pretty" && !capped ? prettyPrint(text, mime) : text;
+    if (mode !== "pretty" || capped) return text;
+    try {
+      return prettyPrint(text, mime);
+    } catch {
+      return text;
+    }
   };
   const cache = new Map<BodyMode, string>();
   return {

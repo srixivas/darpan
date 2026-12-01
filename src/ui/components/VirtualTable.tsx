@@ -69,9 +69,8 @@ export function VirtualTable({ total, revealIndex, onKeyDown, renderRow }: Props
       class="vtable-scroll"
       ref={ref}
       tabIndex={0}
-      role="grid"
-      aria-label="HTTP history"
-      aria-rowcount={total}
+      role="rowgroup"
+      aria-label="HTTP history rows"
       onKeyDown={onKeyDown}
       data-testid="history-table"
     >

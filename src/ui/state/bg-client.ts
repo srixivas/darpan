@@ -18,8 +18,6 @@ const MAX_BACKOFF_MS = 5000;
 let port: chrome.runtime.Port | null = null;
 let stopped = true;
 let attempt = 0;
-/** After a clear, history upserts are stale until the follow-up snapshot arrives. */
-let awaitingClear = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function send(msg: UiToBg): void {
@@ -46,12 +44,11 @@ function handle(msg: BgToUi): void {
       break;
     case "snapshot":
       session.value = msg.state;
-      history.value = applySnapshot(history.value, msg.entries, { replace: awaitingClear });
-      awaitingClear = false;
+      history.value = applySnapshot(msg.entries);
       synced.value = true;
       break;
     case "history":
-      if (!awaitingClear) history.value = applyUpserts(history.value, msg.upserts);
+      history.value = applyUpserts(history.value, msg.upserts);
       break;
     case "entry":
       loadedEntry.value = { id: msg.id, entry: msg.entry };
@@ -78,7 +75,6 @@ function open(): void {
   }
   port = p;
   online.value = true;
-  awaitingClear = false;
   // A fresh connection starts from an empty store; upserts may arrive before the snapshot reply.
   history.value = emptyStore();
   synced.value = false;
@@ -106,9 +102,12 @@ export function startClient(): () => void {
   };
 }
 
+export function dismissError(): void {
+  lastError.value = null;
+}
+
 export function clearHistory(): void {
   history.value = emptyStore();
-  awaitingClear = true;
+  // The hub answers with a snapshot to every connected page.
   send({ type: "clearHistory" });
-  send({ type: "getSnapshot" });
 }

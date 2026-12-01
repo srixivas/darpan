@@ -123,6 +123,18 @@ select {
   border-bottom: 1px solid #232833;
 }
 
+.history-grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.attach-error {
+  color: #ff8a80;
+  font-size: 12px;
+}
+
 .history-toolbar {
   display: flex;
   justify-content: space-between;

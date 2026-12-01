@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistorySummaryDto } from "../../shared/dto";
-import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
+import { MAX_ENTRIES, applySnapshot, applyUpserts, emptyStore } from "./history-store";
 
 const e = (id: number, status?: number): HistorySummaryDto => ({
   id,
@@ -22,16 +22,17 @@ describe("history store", () => {
     expect(s.ids).toEqual([1, 2, 3]);
     expect(s.byId.get(2)?.status).toBe(200);
   });
-  it("snapshot arriving after newer upserts keeps them and wins for shared ids", () => {
-    let s = applyUpserts(emptyStore(), [e(3, 200), e(5)]);
-    s = applySnapshot(s, [e(1), e(2), e(3, 404)]);
-    expect(s.ids).toEqual([1, 2, 3, 5]);
-    expect(s.byId.get(3)?.status).toBe(404);
+  it("snapshot builds a fresh store", () => {
+    expect(applySnapshot([e(3), e(1)]).ids).toEqual([1, 3]);
+    expect(applySnapshot([]).ids).toEqual([]);
   });
-  it("replace makes the snapshot authoritative", () => {
-    const s = applyUpserts(emptyStore(), [e(1), e(2)]);
-    expect(applySnapshot(s, [e(3)], { replace: true }).ids).toEqual([3]);
-    expect(applySnapshot(s, [], { replace: true }).ids).toEqual([]);
+  it("caps the store, dropping the oldest ids", () => {
+    const many = Array.from({ length: MAX_ENTRIES + 3 }, (_, i) => e(i + 1));
+    const s = applyUpserts(emptyStore(), many);
+    expect(s.ids).toHaveLength(MAX_ENTRIES);
+    expect(s.ids[0]).toBe(4);
+    expect(s.byId.has(1)).toBe(false);
+    expect(s.byId.size).toBe(MAX_ENTRIES);
   });
   it("does not mutate the previous store", () => {
     const a = applyUpserts(emptyStore(), [e(1)]);

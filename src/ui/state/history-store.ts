@@ -2,6 +2,9 @@ import type { HistorySummaryDto } from "../../shared/dto";
 
 export type HistoryStore = { byId: ReadonlyMap<number, HistorySummaryDto>; ids: readonly number[] };
 
+/** Matches the background ring capacity; the oldest ids go first. */
+export const MAX_ENTRIES = 5000;
+
 export const emptyStore = (): HistoryStore => ({ byId: new Map(), ids: [] });
 
 /** Insert or replace by id, keeping `ids` sorted. Safe to apply in any order, any number of times. */
@@ -22,19 +25,17 @@ export function applyUpserts(store: HistoryStore, upserts: HistorySummaryDto[]):
     }
     byId.set(u.id, u);
   }
+  if (ids.length > MAX_ENTRIES) {
+    const drop = ids.length - MAX_ENTRIES;
+    for (const id of ids.slice(0, drop)) byId.delete(id);
+    ids = ids.slice(drop);
+  }
   return { byId, ids };
 }
 
-/**
- * Default merges: upserts that raced ahead of the snapshot reply must survive. With `replace`
- * the snapshot is authoritative (used after a clear, where older upserts are stale).
- */
-export function applySnapshot(
-  store: HistoryStore,
-  entries: HistorySummaryDto[],
-  opts: { replace?: boolean } = {},
-): HistoryStore {
-  return applyUpserts(opts.replace ? emptyStore() : store, entries);
+/** Ports deliver in order and the hub builds snapshots synchronously, so a snapshot is authoritative. */
+export function applySnapshot(entries: HistorySummaryDto[]): HistoryStore {
+  return applyUpserts(emptyStore(), entries);
 }
 
 function lowerBound(ids: number[], id: number): number {

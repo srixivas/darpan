@@ -65,7 +65,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
 
 export function HistoryHeader() {
   return (
-    <div class="hrow hhead" role="row">
+    <div class="hrow hhead" role="row" aria-rowindex={1}>
       <span role="columnheader" class="c-id">
         #
       </span>

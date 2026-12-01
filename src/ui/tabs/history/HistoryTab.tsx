@@ -46,30 +46,37 @@ export function HistoryTab() {
             Clear
           </button>
         </div>
-        <HistoryHeader />
-        {ids.length === 0 ? (
-          <div class="detail-empty">History is empty. Attach to a tab to capture requests.</div>
-        ) : (
-          <VirtualTable
-            total={ids.length}
-            revealIndex={revealIndex}
-            onKeyDown={onKeyDown}
-            renderRow={(i, top) => {
-              const rowId = ids[i] as number;
-              const entry = byId.get(rowId);
-              return entry ? (
-                <HistoryRow
-                  key={rowId}
-                  index={i}
-                  entry={entry}
-                  top={top}
-                  selected={rowId === id}
-                  onSelect={() => select(rowId)}
-                />
-              ) : null;
-            }}
-          />
-        )}
+        <div
+          class="history-grid"
+          role="grid"
+          aria-label="HTTP history"
+          aria-rowcount={ids.length + 1}
+        >
+          <HistoryHeader />
+          {ids.length === 0 ? (
+            <div class="detail-empty">History is empty. Attach to a tab to capture requests.</div>
+          ) : (
+            <VirtualTable
+              total={ids.length}
+              revealIndex={revealIndex}
+              onKeyDown={onKeyDown}
+              renderRow={(i, top) => {
+                const rowId = ids[i] as number;
+                const entry = byId.get(rowId);
+                return entry ? (
+                  <HistoryRow
+                    key={rowId}
+                    index={i}
+                    entry={entry}
+                    top={top}
+                    selected={rowId === id}
+                    onSelect={() => select(rowId)}
+                  />
+                ) : null;
+              }}
+            />
+          )}
+        </div>
       </div>
       <DetailPane entry={id === null ? undefined : detail} />
     </div>

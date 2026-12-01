@@ -26,14 +26,20 @@ function prettyJson(text: string): string {
   }
 }
 
+// Deeper nesting is flattened: unbounded indents can exceed the maximum string length.
+const MAX_INDENT = 32;
+// A lone "<" token is stray text, not a tag.
+const isMarkup = (tok: string): boolean => tok.length > 1 && tok.startsWith("<");
+const indent = (depth: number): string => "  ".repeat(Math.min(depth, MAX_INDENT));
+
 /** Indents tags one per line; inline text between a tag pair stays on the same line. */
 function prettyMarkup(text: string): string {
-  const tokens = text.match(/<[^>]+>|[^<]+/g) ?? [];
+  const tokens = text.match(/<[^<>]*>|[^<]+|</g) ?? [];
   const lines: string[] = [];
   let depth = 0;
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i] as string;
-    const isTag = tok.startsWith("<");
+    const isTag = isMarkup(tok);
     const name = /^<\/?([A-Za-z][\w:-]*)/.exec(tok)?.[1]?.toLowerCase() ?? "";
     const closing = tok.startsWith("</");
     const selfContained =
@@ -51,17 +57,18 @@ function prettyMarkup(text: string): string {
       !closing &&
       !selfContained &&
       next &&
-      !next.startsWith("<") &&
-      after?.startsWith("</")
+      !isMarkup(next) &&
+      after !== undefined &&
+      after.startsWith("</")
     ) {
       if (next.trim()) {
-        lines.push("  ".repeat(depth) + tok + next.trim() + after);
+        lines.push(indent(depth) + tok + next.trim() + after);
         i += 2;
         continue;
       }
     }
     if (!isTag && !tok.trim()) continue;
-    lines.push("  ".repeat(depth) + (isTag ? tok : tok.trim()));
+    lines.push(indent(depth) + (isTag ? tok : tok.trim()));
     if (isTag && !closing && !selfContained) depth++;
   }
   return lines.join("\n");

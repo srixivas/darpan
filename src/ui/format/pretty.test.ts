@@ -24,4 +24,18 @@ describe("prettyPrint", () => {
     expect(prettyPrint("a=1&b=2", "text/plain")).toBe("a=1&b=2");
     expect(prettyPrint("", "application/json")).toBe("");
   });
+  it("formats a long run of '<' in linear time", () => {
+    const input = "<".repeat(200_000);
+    const t = performance.now();
+    prettyPrint(input, "text/html");
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+  it("keeps a stray '<' from swallowing the next tag", () => {
+    expect(prettyPrint("<p>x < y</p>", "text/html")).toBe("<p>\n  x\n  <\n  y\n</p>");
+  });
+  it("bounds indentation for deeply nested markup", () => {
+    const out = prettyPrint("<a>".repeat(40_000), "text/html");
+    const widest = Math.max(...out.split("\n").map((l) => l.length - l.trimStart().length));
+    expect(widest).toBeLessThanOrEqual(64);
+  });
 });
