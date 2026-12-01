@@ -58,7 +58,7 @@ test("edited request reaches the server with the new header and body", async ({
   await expect(ui.getByTestId("queue-item")).toHaveCount(0);
 });
 
-test.fixme("selecting an item does not mark it as edited", async ({ context, server, openUi }) => {
+test("selecting an item does not mark it as edited", async ({ context, server, openUi }) => {
   // Product bug: RawEditor compares CodeMirror's LF text with the CRLF raw message, so merely
   // opening an item creates a draft and the queue row shows the edited marker.
   const target = await openTarget(context, `${server.url}/page`);
@@ -107,9 +107,8 @@ test("forward all releases every queued request and switches interception off", 
   await expect(ui.getByTestId("queue-item")).toHaveCount(3);
   await expect(ui.getByTestId("intercept-count")).toHaveText("3");
   await ui.getByTestId("forward-all-button").click();
-  // Product bug (see the fixme test below): the auto-selected item is wrongly counted as edited,
-  // so Forward all asks which version to send. These are all unedited, so send the originals.
-  await ui.getByTestId("bulk-forward-originals").click();
+  // Nothing was edited, so no unsent-edits dialog may appear.
+  await expect(ui.getByTestId("bulk-forward-originals")).toHaveCount(0);
 
   for (const k of ["1", "2", "3"]) {
     expect(echoOf(await pageResult(target, k)).path).toBe(`/echo?all=${k}`);

@@ -1,5 +1,7 @@
 import type { ForwardResultDto, PausedItemDto } from "../../shared/dto";
 
+import { reconcileDraft } from "./reconcile-draft";
+
 /** Unsent edits by paused-item id. Only entries that differ from the original are kept. */
 export type Drafts = ReadonlyMap<string, string>;
 
@@ -13,8 +15,9 @@ export function isEdited(drafts: Drafts, item: PausedItemDto): boolean {
 
 export function setDraft(drafts: Drafts, item: PausedItemDto, text: string): Drafts {
   const next = new Map(drafts);
-  if (text === item.raw) next.delete(item.id);
-  else next.set(item.id, text);
+  const r = reconcileDraft(item.raw, text);
+  if (r.edited) next.set(item.id, r.text);
+  else next.delete(item.id);
   return next;
 }
 
