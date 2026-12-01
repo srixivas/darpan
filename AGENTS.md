@@ -3,6 +3,7 @@
 Guidelines for anyone — human or AI agent — working on Darpan.
 
 ## What this is
+
 Darpan is a Chrome (Manifest V3) extension for authorized web security testing: HTTP history,
 request/response intercept, repeater, copy-as-curl and a live dashboard. Every request is sent by
 Chrome's own network stack through `chrome.debugger` and the Chrome DevTools Protocol (CDP), so the
@@ -10,10 +11,12 @@ browser's TLS/HTTP2 fingerprint, cookies and connections are untouched. No proxy
 no native helper, and the extension never makes network calls of its own.
 
 ## Stack
+
 TypeScript (strict) · Vite · Preact + @preact/signals · CodeMirror 6 (bundled) · Vitest · Playwright ·
 ESLint + Prettier · Node 22.
 
 ## Commands
+
 ```sh
 npm ci                 # install
 npm run dev            # watch build into dist/
@@ -26,6 +29,7 @@ npm run check          # typecheck + lint + unit + build — must pass before an
 ```
 
 ## Layout
+
 ```
 src/background/   service worker: session (attach/detach, child targets), capture, intercept, repeater
 src/shared/       pure logic: http, curl, filter, endpoint, converters, har, messages, types
@@ -36,6 +40,7 @@ test/e2e/         Playwright specs
 ```
 
 ## Architecture rules
+
 - `src/shared/` is pure: no `chrome.*`, no DOM, no Preact. Everything here gets unit tests.
 - `background/` and `ui/` communicate only through the typed protocol in `src/shared/messages.ts`.
 - All CDP calls go through the typed wrapper in `src/background/session/` so they can be faked in tests.
@@ -49,13 +54,15 @@ test/e2e/         Playwright specs
 - If CDP behaves differently from what a spec or task assumes, report it — don't silently work around it.
 
 ## Code style
+
 - Small, single-purpose modules; one concept per file; files over ~300 lines are a smell.
 - Named exports, explicit types at module boundaries, no `any` (use `unknown` and narrow).
-- Readable over clever. Comments explain *why*, not *what*. No dead code, no commented-out code,
+- Readable over clever. Comments explain _why_, not _what_. No dead code, no commented-out code,
   no stray TODOs without an issue.
 - Errors are handled where they can be acted on; CDP failures surface to the UI as state, not console noise.
 
 ## Testing
+
 - Test-first for logic. Unit tests sit next to code as `*.test.ts`.
 - Every `shared/` module has unit tests covering edge cases (binary, empty, malformed, huge input).
 - Every user-visible feature has at least one Playwright e2e that proves real behavior against the
@@ -63,6 +70,7 @@ test/e2e/         Playwright specs
 - A change is done only when `npm run check` and the relevant e2e pass. Report failures honestly.
 
 ## Repository hygiene (this repo will be public)
+
 - Commit only what is needed to build, test and run the extension.
 - Never commit secrets, tokens, `.env` files, captured traffic, or real-site fixtures.
 - Never commit PII or system information: no absolute paths, usernames, home directories, hostnames,
@@ -70,20 +78,23 @@ test/e2e/         Playwright specs
   Use `example.com`/`localhost` and generic names in tests.
 - Planning notes and scratch files live in the gitignored `.plans/` directory.
 - No extra docs for now; `README.md` and `DECISIONS.md` will be added deliberately later.
+- Deferred work and ideas go in `BACKLOG.md` (short entries; remove them when done).
 
 ## Workflow
+
 - One branch and one pull request per phase/feature: `phase/<n>-<slug>` or `feat/<slug>`.
 - Conventional commit messages (`feat:`, `fix:`, `test:`, `chore:`, `refactor:`), small and focused.
 - Before a PR: `npm run check` green, e2e green, review done (see the agent team below).
 - Pull requests are merged by the maintainer.
 
 ## Agent team (`.claude/agents/`)
-| Agent | Role |
-|---|---|
-| `builder` | Implements one task at a time, test-first, in an isolated worktree |
+
+| Agent        | Role                                                                                |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `builder`    | Implements one task at a time, test-first, in an isolated worktree                  |
 | `cdp-expert` | CDP/`chrome.debugger` spikes and review of `src/background/`; flags spec deviations |
-| `tester` | Owns test server, unit and e2e suites; runs them and reports evidence |
-| `reviewer` | Readability, module boundaries, security and public-repo hygiene review |
+| `tester`     | Owns test server, unit and e2e suites; runs them and reports evidence               |
+| `reviewer`   | Readability, module boundaries, security and public-repo hygiene review             |
 
 Phase loop: plan tasks → `builder` per task (independent tasks in parallel) → `tester` →
 `reviewer` + `cdp-expert` in parallel → fixes → PR.

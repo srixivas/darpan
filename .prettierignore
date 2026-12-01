@@ -1,0 +1,7 @@
+dist
+coverage
+.plans
+.superpowers
+package-lock.json
+playwright-report
+test-results

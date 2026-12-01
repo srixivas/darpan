@@ -1,0 +1,12 @@
+<!doctype html>
+<title>sw-page</title>
+<script>
+  navigator.serviceWorker
+    .register("/sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      const ping = () => navigator.serviceWorker.controller.postMessage("fetch");
+      if (navigator.serviceWorker.controller) ping();
+      else navigator.serviceWorker.addEventListener("controllerchange", ping);
+    });
+</script>

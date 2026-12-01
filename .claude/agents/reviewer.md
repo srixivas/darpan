@@ -10,6 +10,7 @@ Read `AGENTS.md` first; it is the standard you review against. Review the diff a
 (`git diff main...HEAD`), reading surrounding code as needed.
 
 Check, in this order:
+
 1. **Correctness**: bugs, unhandled errors, races (especially around paused requests and service
    worker restarts), lossy binary handling.
 2. **Security**: message-passing trust (only accept messages from the extension's own pages),

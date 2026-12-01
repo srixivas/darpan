@@ -13,6 +13,7 @@ Ground truth over memory: check behavior against the CDP docs
 with a small spike or e2e run against `test/server` when it matters.
 
 Areas you own:
+
 - Attach/detach lifecycle, `Target.setAutoAttach` (flatten) and child sessions, including how
   service workers, dedicated/shared workers and OOPIFs are reached from an extension.
 - `Fetch` patterns and stages, `continueRequest` / `fulfillRequest` / `failRequest`, body encoding,

@@ -1,0 +1,20 @@
+import { defineConfig } from "vite";
+import preact from "@preact/preset-vite";
+
+export default defineConfig(({ mode }) => ({
+  plugins: [preact()],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    sourcemap: mode === "development",
+    target: "chrome125",
+    modulePreload: false,
+    rollupOptions: {
+      input: { background: "src/background/index.ts", ui: "src/ui/index.html" },
+      output: {
+        entryFileNames: (c) =>
+          c.name === "background" ? "background.js" : "assets/[name]-[hash].js",
+      },
+    },
+  },
+}));
