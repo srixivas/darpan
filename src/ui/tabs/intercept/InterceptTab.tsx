@@ -1,24 +1,34 @@
 import { useEffect } from "preact/hooks";
 import { send } from "../../state/bg-client";
-import { drop, forward, forwardAll } from "../../state/intercept-actions";
-import { intercept, selectedItem } from "../../state/intercept-state";
+import { drop, forward, forwardMany } from "../../state/intercept-actions";
+import { autoSelectedAt, intercept, selectedItem } from "../../state/intercept-state";
+import { BulkConfirm } from "./BulkConfirm";
 import { ItemPanel } from "./ItemPanel";
 import { QueueList } from "./QueueList";
+import { ResultsPanel } from "./ResultsPanel";
 import { ScopeEditor } from "./ScopeEditor";
+import { decide, isMacPlatform, isQuiet, type KeyContext } from "./shortcut";
 
-/** Mounted only while the Intercept tab is shown, so Ctrl/Cmd+D never reaches other tabs. */
+const mac = isMacPlatform(navigator.platform);
+
+/** Registered only while the Intercept tab is mounted, so Ctrl/Cmd+D never leaks to other tabs. */
 function onShortcut(e: KeyboardEvent): void {
-  const mod = e.ctrlKey || e.metaKey;
-  if (!mod) return;
+  const t = e.target instanceof Element ? e.target : document.body;
+  const ctx: KeyContext = {
+    isField: t.matches("input, textarea, select"),
+    inRawEditor: t.closest(".raw-editor") !== null,
+    inPanel: t.closest(".intercept") !== null,
+    isBody: t === document.body,
+  };
+  const { action, swallow } = decide(e, ctx, mac);
+  // The browser would open its bookmark dialog for Ctrl/Cmd+D.
+  if (swallow) e.preventDefault();
+  if (!action) return;
   const item = selectedItem();
-  if (e.key.toLowerCase() === "d") {
-    // Always swallow it here: the browser would otherwise open its bookmark dialog.
-    e.preventDefault();
-    if (item) drop(item);
-  } else if (e.key === "Enter" && item) {
-    e.preventDefault();
-    forward(item, e.shiftKey);
-  }
+  if (!item || isQuiet(Date.now(), autoSelectedAt.value)) return;
+  e.preventDefault();
+  if (action === "drop") drop(item);
+  else forward(item, action === "forwardIntercept");
 }
 
 export function InterceptTab() {
@@ -57,16 +67,23 @@ export function InterceptTab() {
           type="button"
           data-testid="forward-all-button"
           disabled={queue.length === 0}
-          onClick={forwardAll}
+          onClick={() =>
+            forwardMany(
+              queue.map((i) => i.id),
+              true,
+            )
+          }
         >
           Forward all ({queue.length})
         </button>
       </div>
+      <BulkConfirm />
+      <ResultsPanel />
       <ScopeEditor />
       <div class="intercept-body">
         <QueueList />
         {item ? (
-          <ItemPanel item={item} />
+          <ItemPanel key={item.id} item={item} />
         ) : (
           <div class="detail-empty">
             Select a paused item. Ctrl/Cmd+Enter forwards, Ctrl/Cmd+D drops.

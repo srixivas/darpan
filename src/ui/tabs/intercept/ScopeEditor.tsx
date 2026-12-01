@@ -1,38 +1,39 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import type { ResourceType } from "../../../shared/filter/scope";
-import { send } from "../../state/bg-client";
+import { send, synced } from "../../state/bg-client";
 import { intercept } from "../../state/intercept-state";
-import {
-  METHODS,
-  RESOURCE_TYPES,
-  buildScope,
-  scopeToForm,
-  validateForm,
-  type ScopeForm,
-} from "./scope-form";
+import { METHODS, RESOURCE_TYPES, validateForm, type ScopeForm } from "./scope-form";
+import { EMPTY_SYNC, markSent, pendingScope, syncForm } from "./scope-sync";
 
 const SEND_DELAY_MS = 300;
-const form = signal<ScopeForm | null>(null);
+const sync = signal(EMPTY_SYNC);
 
 const toggle = <T,>(list: T[], v: T): T[] =>
   list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 
 export function ScopeEditor() {
-  const scope = intercept.value.state.scope;
-  // Seed from the background once; after that the form is the source of truth.
-  if (form.value === null) form.value = scopeToForm(scope);
-  const f = form.value;
-  const error = validateForm(f);
-  const edit = (patch: Partial<ScopeForm>) => (form.value = { ...f, ...patch });
+  const bgScope = intercept.value.state.scope;
+  // Seed after the first snapshot, follow the background while untouched, reset when offline.
+  const next = syncForm(sync.value, bgScope, synced.value);
+  if (next !== sync.value) sync.value = next;
+  const f = sync.value.form;
+  const edit = (patch: Partial<ScopeForm>) => {
+    if (f) sync.value = { ...sync.value, form: { ...f, ...patch } };
+  };
 
   useEffect(() => {
-    if (error !== null) return;
-    const next = buildScope(f);
-    if (JSON.stringify(next) === JSON.stringify(scope)) return;
-    const t = setTimeout(() => send({ type: "intercept.scope", scope: next }), SEND_DELAY_MS);
+    const scope = pendingScope(sync.value);
+    if (!scope) return;
+    const t = setTimeout(() => {
+      sync.value = markSent(sync.value, scope);
+      send({ type: "intercept.scope", scope });
+    }, SEND_DELAY_MS);
     return () => clearTimeout(t);
-  }, [f, error]);
+  }, [sync.value.form, sync.value.seen]);
+
+  if (!f) return <div class="scope">Scope: connecting…</div>;
+  const error = validateForm(f);
 
   return (
     <details class="scope" data-testid="scope-editor">

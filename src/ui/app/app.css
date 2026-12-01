@@ -474,3 +474,29 @@ select {
   color: #f2b866;
   font-size: 12px;
 }
+
+.qrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qrow .qitem {
+  flex: 1;
+  min-width: 0;
+}
+
+.bulk-confirm,
+.results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+  border-bottom: 1px solid #232833;
+  font-size: 12px;
+}
+
+.results .warnings {
+  padding-left: 16px;
+}

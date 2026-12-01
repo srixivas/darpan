@@ -1,11 +1,15 @@
-import { useRef } from "preact/hooks";
+import { signal } from "@preact/signals";
+import { useEffect, useRef } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
-import { bulk } from "../../state/intercept-actions";
+import { dropMany, forwardMany } from "../../state/intercept-actions";
 import { checkedIds, drafts, filterText, intercept, selectedId } from "../../state/intercept-state";
 import { filterQueue, isEdited, rangeIds, toggleId } from "../../state/intercept-store";
 
+const now = signal(Date.now());
+const optionId = (id: string): string => `qitem-${id.replace(/[^\w-]/g, "_")}`;
+
 const age = (ms: number): string => {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const s = Math.max(0, Math.round((now.value - ms) / 1000));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m`;
 };
 
@@ -20,10 +24,16 @@ function onKeyDown(e: KeyboardEvent, ids: string[]): void {
 
 export function QueueList() {
   const anchor = useRef<string | null>(null);
+  useEffect(() => {
+    const t = setInterval(() => (now.value = Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
   const queue = intercept.value.queue;
   const shown = filterQueue(queue, filterText.value);
   const ids = shown.map((i) => i.id);
   const checked = [...checkedIds.value];
+  const noFilter = filterText.value.trim() === "";
+  const selecting = checked.length > 0;
 
   function click(e: MouseEvent, item: PausedItemDto): void {
     if (e.shiftKey && anchor.current !== null) {
@@ -50,7 +60,8 @@ export function QueueList() {
           type="button"
           data-testid="forward-selected-button"
           disabled={checked.length === 0}
-          onClick={() => bulk("forwardMany", checked)}
+          title={selecting ? undefined : "Tick items first"}
+          onClick={() => forwardMany(checked)}
         >
           Forward selected ({checked.length})
         </button>
@@ -58,23 +69,30 @@ export function QueueList() {
           type="button"
           data-testid="drop-selected-button"
           disabled={checked.length === 0}
-          onClick={() => bulk("dropMany", checked)}
+          title={selecting ? undefined : "Tick items first"}
+          onClick={() => dropMany(checked)}
         >
           Drop selected
         </button>
         <button
           type="button"
           data-testid="forward-matching-button"
-          disabled={ids.length === 0 || filterText.value.trim() === ""}
-          onClick={() => bulk("forwardMany", ids)}
+          disabled={ids.length === 0 || noFilter}
+          title={
+            noFilter ? "Type a filter first" : ids.length === 0 ? "Nothing matches" : undefined
+          }
+          onClick={() => forwardMany(ids)}
         >
           Forward matching ({ids.length})
         </button>
         <button
           type="button"
           data-testid="drop-matching-button"
-          disabled={ids.length === 0 || filterText.value.trim() === ""}
-          onClick={() => bulk("dropMany", ids)}
+          disabled={ids.length === 0 || noFilter}
+          title={
+            noFilter ? "Type a filter first" : ids.length === 0 ? "Nothing matches" : undefined
+          }
+          onClick={() => dropMany(ids)}
         >
           Drop matching
         </button>
@@ -84,38 +102,46 @@ export function QueueList() {
         role="listbox"
         aria-label="Paused items"
         aria-multiselectable="true"
+        aria-activedescendant={selectedId.value === null ? undefined : optionId(selectedId.value)}
         tabIndex={0}
         onKeyDown={(e) => onKeyDown(e, ids)}
       >
         {shown.length === 0 && <div class="detail-empty">Nothing paused</div>}
         {shown.map((item) => (
-          <div
-            key={item.id}
-            role="option"
-            aria-selected={item.id === selectedId.value}
-            class={`qitem${item.id === selectedId.value ? " selected" : ""}`}
-            data-testid="queue-item"
-            data-id={item.id}
-            data-stage={item.stage}
-            onClick={(e) => click(e, item)}
-          >
+          <div key={item.id} class="qrow" role="none">
             <input
               type="checkbox"
-              aria-label="Select for bulk action"
+              aria-label={`Select ${item.method} ${item.url} for bulk action`}
               checked={checkedIds.value.has(item.id)}
-              onClick={(e) => e.stopPropagation()}
               onChange={() => (checkedIds.value = toggleId(checkedIds.value, item.id))}
             />
-            <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
-            <span class="q-method">{item.method}</span>
-            {item.status !== undefined && <span class="q-status">{item.status}</span>}
-            <span class="q-url" title={item.url}>
-              {item.url}
-            </span>
-            <span class="q-meta">
-              {item.resourceType} · {age(item.pausedAt)}
-              {isEdited(drafts.value, item) ? " · ✎" : ""}
-            </span>
+            <div
+              id={optionId(item.id)}
+              role="option"
+              aria-selected={
+                selecting ? checkedIds.value.has(item.id) : item.id === selectedId.value
+              }
+              class={`qitem${item.id === selectedId.value ? " selected" : ""}`}
+              data-testid="queue-item"
+              data-id={item.id}
+              data-stage={item.stage}
+              onClick={(e) => click(e, item)}
+            >
+              <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
+              <span class="q-method">{item.method}</span>
+              {item.status !== undefined && <span class="q-status">{item.status}</span>}
+              <span class="q-url" title={item.url}>
+                {item.url}
+              </span>
+              <span class="q-meta">
+                {item.resourceType} · {age(item.pausedAt)}
+              </span>
+              {isEdited(drafts.value, item) && (
+                <span role="img" aria-label="edited" title="Unsent edits">
+                  ✎
+                </span>
+              )}
+            </div>
           </div>
         ))}
       </div>

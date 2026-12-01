@@ -9,6 +9,8 @@ import {
   rangeIds,
   selectAfterChange,
   setDraft,
+  splitByDraft,
+  summarizeResults,
   toggleId,
 } from "./intercept-store";
 
@@ -86,5 +88,34 @@ describe("selectAfterChange", () => {
   it("selects the first item when nothing is selected, null when empty", () => {
     expect(selectAfterChange([], ["a", "b"], null)).toBe("a");
     expect(selectAfterChange(["a"], [], "a")).toBeNull();
+  });
+});
+
+describe("splitByDraft", () => {
+  it("separates edited targets", () => {
+    const a = item("a");
+    const b = item("b");
+    const d = setDraft(new Map(), a, "x");
+    const r = splitByDraft([a, b], d);
+    expect(r.edited.map((i) => i.id)).toEqual(["a"]);
+    expect(r.plain.map((i) => i.id)).toEqual(["b"]);
+  });
+});
+
+describe("summarizeResults", () => {
+  it("labels warnings and errors and counts successes", () => {
+    const labels = new Map([["a", "GET /a"]]);
+    const s = summarizeResults(
+      [
+        { id: "a", ok: true, warnings: ["w"] },
+        { id: "b", ok: false, warnings: [], error: "boom" },
+      ],
+      labels,
+    );
+    expect(s.okCount).toBe(1);
+    expect(s.lines).toEqual([
+      { id: "a", label: "GET /a", text: "w", error: false },
+      { id: "b", label: "b", text: "boom", error: true },
+    ]);
   });
 });

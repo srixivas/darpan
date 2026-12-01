@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals";
 import type { HistoryEntryDto, SessionStateDto } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
-import { applyIntercept, lastResult } from "./intercept-state";
+import { applyIntercept, results } from "./intercept-state";
 import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
 
 export const connection = signal("connecting…");
@@ -59,7 +59,7 @@ function handle(msg: BgToUi): void {
       applyIntercept({ state: msg.state, queue: msg.queue });
       break;
     case "intercept.result":
-      lastResult.value = msg.result;
+      results.value = [...results.value, msg.result];
       break;
     case "error":
       lastError.value = msg.message;

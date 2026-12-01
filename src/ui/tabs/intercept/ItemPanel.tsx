@@ -2,8 +2,8 @@ import type { PausedItemDto } from "../../../shared/dto";
 import { parseRawRequest } from "../../../shared/http";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { drop, forward } from "../../state/intercept-actions";
-import { drafts, lastResult } from "../../state/intercept-state";
-import { draftText, isEdited, setDraft } from "../../state/intercept-store";
+import { drafts, wantResponse } from "../../state/intercept-state";
+import { draftText, isEdited, setDraft, toggleId } from "../../state/intercept-store";
 import { RawEditor } from "./RawEditor";
 
 function curlSource(item: PausedItemDto): RequestSource {
@@ -16,8 +16,6 @@ function curlSource(item: PausedItemDto): RequestSource {
 
 export function ItemPanel({ item }: { item: PausedItemDto }) {
   const edited = isEdited(drafts.value, item);
-  const result = lastResult.value;
-  const messages = result ? [...result.warnings, ...(result.error ? [result.error] : [])] : [];
   const isRequest = item.stage === "request";
 
   return (
@@ -37,8 +35,8 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
       )}
       {item.redirect && (
         <p class="note">
-          Redirect: Chrome follows the original redirect, so this response is read-only. Forward it
-          and edit the follow-up request instead.
+          Redirect: edits apply only if you change the status to a non-3xx code; otherwise it&apos;s
+          forwarded unchanged. Edit the follow-up request to change what is sent next.
         </p>
       )}
       {item.bodyUnavailable && <p class="note">Body not shown: {item.bodyUnavailable}</p>}
@@ -61,13 +59,23 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         initial={draftText(drafts.value, item)}
         original={item.raw}
         edited={edited}
-        readOnly={item.redirect}
         onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
       />
       <div class="item-actions">
         <button type="button" data-testid="forward-button" onClick={() => forward(item)}>
           Forward
         </button>
+        {isRequest && (
+          <label>
+            <input
+              type="checkbox"
+              data-testid="intercept-response-checkbox"
+              checked={wantResponse.value.has(item.id)}
+              onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
+            />{" "}
+            Intercept response to this request
+          </label>
+        )}
         {isRequest && (
           <button
             type="button"
@@ -86,15 +94,6 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           Send to Repeater
         </button>
       </div>
-      {messages.length > 0 && (
-        <ul class="warnings" data-testid="intercept-warnings">
-          {messages.map((m) => (
-            <li key={m} class={result?.error ? "err" : ""}>
-              {m}
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

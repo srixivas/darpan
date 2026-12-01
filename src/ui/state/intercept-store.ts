@@ -1,4 +1,4 @@
-import type { PausedItemDto } from "../../shared/dto";
+import type { ForwardResultDto, PausedItemDto } from "../../shared/dto";
 
 /** Unsent edits by paused-item id. Only entries that differ from the original are kept. */
 export type Drafts = ReadonlyMap<string, string>;
@@ -70,4 +70,31 @@ export function selectAfterChange(
     .reverse()
     .find((id) => live.has(id));
   return before ?? nextIds[0] ?? null;
+}
+
+/** Splits action targets into those with an unsent edit and those without. */
+export function splitByDraft(
+  targets: readonly PausedItemDto[],
+  drafts: Drafts,
+): { edited: PausedItemDto[]; plain: PausedItemDto[] } {
+  const edited = targets.filter((i) => drafts.has(i.id));
+  return { edited, plain: targets.filter((i) => !drafts.has(i.id)) };
+}
+
+export type ResultLine = { id: string; label: string; text: string; error: boolean };
+
+/** Warnings and errors of the results since the last action, labelled by what was forwarded. */
+export function summarizeResults(
+  results: readonly ForwardResultDto[],
+  labels: ReadonlyMap<string, string>,
+): { lines: ResultLine[]; okCount: number } {
+  const lines: ResultLine[] = [];
+  let okCount = 0;
+  for (const r of results) {
+    const label = labels.get(r.id) ?? r.id;
+    for (const w of r.warnings) lines.push({ id: r.id, label, text: w, error: false });
+    if (r.error) lines.push({ id: r.id, label, text: r.error, error: true });
+    if (r.ok) okCount++;
+  }
+  return { lines, okCount };
 }

@@ -1,7 +1,10 @@
+import { history } from "@codemirror/commands";
+import { highlightSelectionMatches } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { darkTheme } from "../../components/cm-theme";
+import { editorKeymap } from "../../format/raw-keys";
 import { rawLanguage } from "../../format/raw-lang";
 
 type Props = {
@@ -10,12 +13,11 @@ type Props = {
   /** The original message; replaces the text when it changes and nothing was edited. */
   original: string;
   edited: boolean;
-  readOnly: boolean;
   onChange: (text: string) => void;
 };
 
 /** Editable raw message. The parent keys it by item id so each item gets its own view. */
-export function RawEditor({ initial, original, edited, readOnly, onChange }: Props) {
+export function RawEditor({ initial, original, edited, onChange }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const change = useRef(onChange);
@@ -30,9 +32,9 @@ export function RawEditor({ initial, original, edited, readOnly, onChange }: Pro
           lineNumbers(),
           rawLanguage,
           EditorView.lineWrapping,
-          EditorState.readOnly.of(readOnly),
-          EditorView.editable.of(!readOnly),
-          // Enter is bound explicitly: the default keymap (and its auto-indent) is not loaded.
+          history(),
+          highlightSelectionMatches(),
+          // Enter is bound explicitly (plain newline, no auto-indent); the shared keymap has no Enter.
           keymap.of([
             {
               key: "Enter",
@@ -42,6 +44,7 @@ export function RawEditor({ initial, original, edited, readOnly, onChange }: Pro
               },
             },
           ]),
+          keymap.of([...editorKeymap]),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) change.current(u.state.doc.toString());
           }),
@@ -52,7 +55,7 @@ export function RawEditor({ initial, original, edited, readOnly, onChange }: Pro
     view.current = v;
     return () => v.destroy();
     // Mount-once: the parent re-keys this component for another item.
-  }, [readOnly]);
+  }, []);
 
   useEffect(() => {
     const v = view.current;

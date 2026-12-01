@@ -1,7 +1,13 @@
 import { signal } from "@preact/signals";
 import type { ForwardResultDto, InterceptSnapshotDto, PausedItemDto } from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
-import { pruneDrafts, pruneSelection, selectAfterChange, type Drafts } from "./intercept-store";
+import {
+  filterQueue,
+  pruneDrafts,
+  pruneSelection,
+  selectAfterChange,
+  type Drafts,
+} from "./intercept-store";
 
 export const intercept = signal<InterceptSnapshotDto>({
   state: { requests: false, responses: false, scope: DEFAULT_SCOPE },
@@ -13,14 +19,28 @@ export const checkedIds = signal<ReadonlySet<string>>(new Set());
 export const drafts = signal<Drafts>(new Map());
 export const filterText = signal("");
 /** Outcome of the latest forward, shown until the next action. */
-export const lastResult = signal<ForwardResultDto | null>(null);
+export const results = signal<ForwardResultDto[]>([]);
+/** "METHOD url" by id, captured when an action starts: the item is gone by the time its result arrives. */
+export const resultLabels = signal<ReadonlyMap<string, string>>(new Map());
+/** Request items the user wants the response of intercepted when they are forwarded. */
+export const wantResponse = signal<ReadonlySet<string>>(new Set());
+/** Unsent edits found by a bulk forward, waiting for the user's choice. */
+export type BulkConfirm = { ids: string[]; all: boolean; editedCount: number };
+export const bulkConfirm = signal<BulkConfirm | null>(null);
+/** When the selection last changed because the queue did, not the user. */
+export const autoSelectedAt = signal(0);
 
 export function applyIntercept(next: InterceptSnapshotDto): void {
-  const prevIds = intercept.value.queue.map((i) => i.id);
+  // Only items the filter shows can become the selection.
+  const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
+  const prevIds = visible(intercept.value.queue);
   const nextIds = next.queue.map((i) => i.id);
   intercept.value = next;
-  selectedId.value = selectAfterChange(prevIds, nextIds, selectedId.value);
+  const chosen = selectAfterChange(prevIds, visible(next.queue), selectedId.value);
+  if (chosen !== selectedId.value) autoSelectedAt.value = Date.now();
+  selectedId.value = chosen;
   checkedIds.value = pruneSelection(checkedIds.value, nextIds);
+  wantResponse.value = pruneSelection(wantResponse.value, nextIds);
   drafts.value = pruneDrafts(drafts.value, next.queue);
 }
 
