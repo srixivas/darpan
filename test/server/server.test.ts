@@ -125,6 +125,17 @@ describe("test server", () => {
     expect(srv.received).toHaveLength(0);
   });
 
+  it("streams server-sent events and keeps the connection open", async () => {
+    const ctl = new AbortController();
+    const res = await fetch(`${srv.url}/sse`, { signal: ctl.signal });
+    expect(res.headers.get("content-type")).toBe("text/event-stream");
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain("data: hello");
+    expect(first.done).toBe(false);
+    ctl.abort();
+  });
+
   it("survives a throwing handler", async () => {
     routes.set("GET /boom", () => {
       throw new Error("boom");

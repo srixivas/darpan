@@ -98,6 +98,14 @@ export const routes = new Map<string, Handler>([
       res.end();
     },
   ],
+  [
+    "GET /sse",
+    (_req, res) => {
+      // Stays open until the client leaves, like a real event stream.
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.write("retry: 60000\ndata: hello\n\n");
+    },
+  ],
   ["GET /page", html(PAGE_HTML)],
   ["GET /sw-page", html(staticFile("sw-page.html"))],
   ["GET /sw.js", (_req, res) => send(res, 200, "text/javascript", staticFile("sw.js"))],
