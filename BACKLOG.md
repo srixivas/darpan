@@ -76,13 +76,6 @@ picked up; delete it when done.
 - Surface a failed root `Fetch.enable` as intercept state, not a silent no-op.
 - Summarize the key CDP facts (P1 and P3b findings) in `DECISIONS.md`; `.plans/` is private.
 
-## Release
-
-- **GitHub Releases workflow** _(target: right after P4, first release `v0.1.0`; the MVP is P3 + P4)_:
-  `npm version` bumps `package.json` and a script syncs `manifest.json`; pushing a `v*` tag runs
-  full CI, builds, zips `dist/` as `darpan-vX.Y.Z.zip` and creates a GitHub Release with generated
-  notes. `contents: write` only on that job; no secrets.
-
 ## Before going public
 
 - **Chrome Web Store** publishing (unlisted first): developer account, privacy policy, listing

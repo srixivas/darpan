@@ -47,7 +47,13 @@ npm ci && npm run build
 2. Click **Load unpacked** and choose the `dist/` folder.
 3. Pin the Darpan icon to the toolbar.
 
-> GitHub Releases with ready-made zips are coming; until then, build from source.
+> Prefer a ready-made build? See [Releases](#-releases).
+
+### 📦 Releases
+
+Download `darpan-vX.Y.Z.zip` (and its `.sha256`) from the Releases page, unzip it, then open `chrome://extensions`, switch on **Developer mode** and **Load unpacked** the unzipped folder.
+
+Maintainers: `npm version minor && git push --follow-tags`. The version script syncs `manifest.json`, and the pushed `v*` tag runs CI, builds and publishes the release. `npm run package` builds the same zip locally (needs the `zip` CLI).
 
 ## 🧭 Tour
 
@@ -224,7 +230,7 @@ Read [AGENTS.md](AGENTS.md) for the conventions. [test/e2e/MANUAL.md](test/e2e/M
 
 ## 🗺️ Roadmap
 
-See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including one called "Sheesh Mahal"), persistent history and export, WebSocket frames, and GitHub Releases.
+See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including one called "Sheesh Mahal"), persistent history and export, and WebSocket frames.
 
 ## ⚖️ Responsible use
 
