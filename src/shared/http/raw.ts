@@ -61,6 +61,7 @@ export function serializeResponse(res: HttpResponse): string {
 }
 
 const REQUEST_LINE = /^(\S+) (\S+)(?: (HTTP\/\S+))?$/;
+const HEADER_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const ABSOLUTE_FORM = /^https?:\/\//i;
 
 function fail(error: string): { ok: false; error: string } {
@@ -76,7 +77,9 @@ function parseHeaderLines(lines: string[]): ParseResult<Header[]> {
     }
     const colon = line.indexOf(":");
     if (colon <= 0) return fail(`line ${lineNo}: malformed header "${line}"`);
-    headers.push({ name: line.slice(0, colon), value: line.slice(colon + 1).trim() });
+    const name = line.slice(0, colon);
+    if (!HEADER_TOKEN.test(name)) return fail(`line ${lineNo}: invalid header name "${name}"`);
+    headers.push({ name, value: line.slice(colon + 1).trim() });
   }
   return { ok: true, value: headers };
 }
@@ -91,7 +94,7 @@ export function parseRawRequest(
   const bodyRaw = split ? raw.slice(split.index + split[0].length) : "";
 
   const [requestLine = "", ...headerLines] = head.split(/\r?\n/);
-  const match = REQUEST_LINE.exec(requestLine);
+  const match = REQUEST_LINE.exec(requestLine.trimEnd());
   if (!match) return fail(`line 1: malformed request line "${requestLine}"`);
   const [, method = "", target = "", version] = match;
 

@@ -15,6 +15,7 @@ picked up; delete it when done.
 - **WebSocket frames** via `Network.webSocketFrame*` events.
 - **Comparer**: side-by-side diff of two responses.
 - **Notes and color highlights** on history rows.
+- **Themes & skins** — color schemes (Dracula, monochrome, Solarized, high-contrast) for text/editors + full emoji/icon skin (default colorful), plus genre skins (pixel, creatures, animals, castle) — original art only.
 
 ## Engineering
 
@@ -39,6 +40,7 @@ picked up; delete it when done.
 - `serializeHead` to avoid decoding bodies twice.
 - Remove the redundant `structuredClone` in `dto-map`.
 - Prune descendant child targets when a parent child detaches.
+- **Never persist incognito traffic** when history persistence lands _(target: P7)_
 
 ## Release
 
