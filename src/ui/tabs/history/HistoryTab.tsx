@@ -6,9 +6,15 @@ import { DetailPane } from "./DetailPane";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
 const selectedId = signal<number | null>(null);
+/** Narrow layout only: whether the detail slide-over is showing. */
+const drawerOpen = signal(false);
 
 function select(id: number): void {
   selectedId.value = id;
+}
+
+function closeDrawer(): void {
+  drawerOpen.value = false;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -21,7 +27,7 @@ function onKeyDown(e: KeyboardEvent): void {
   select(ids[next] as number);
 }
 
-export function HistoryTab() {
+export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const { ids, byId } = history.value;
   const id = selectedId.value;
   const loaded = loadedEntry.value;
@@ -70,7 +76,10 @@ export function HistoryTab() {
                     entry={entry}
                     top={top}
                     selected={rowId === id}
-                    onSelect={() => select(rowId)}
+                    onSelect={() => {
+                      select(rowId);
+                      drawerOpen.value = true;
+                    }}
                   />
                 ) : null;
               }}
@@ -78,7 +87,27 @@ export function HistoryTab() {
           )}
         </div>
       </div>
-      <DetailPane entry={id === null ? undefined : detail} />
+      {narrow ? (
+        id !== null &&
+        drawerOpen.value && (
+          <aside
+            class="drawer"
+            data-testid="detail-drawer"
+            aria-label="Request detail"
+            onKeyDown={(e) => e.key === "Escape" && closeDrawer()}
+          >
+            <div class="drawer-bar">
+              <button type="button" data-testid="drawer-back" onClick={closeDrawer}>
+                ← Back
+              </button>
+              <span class="q-url">{summary?.url}</span>
+            </div>
+            <DetailPane entry={detail} />
+          </aside>
+        )
+      ) : (
+        <DetailPane entry={id === null ? undefined : detail} />
+      )}
     </div>
   );
 }
