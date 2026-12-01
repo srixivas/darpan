@@ -5,7 +5,11 @@ import type { Cdp, CdpTarget } from "./cdp";
 export type ChildExtra = { method: keyof ProtocolMapping.Commands; params: object };
 export type ChildSetupExtras = (child: { sessionId: string; type: string }) => ChildExtra[];
 
-const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } as const;
+export const AUTO_ATTACH = {
+  autoAttach: true,
+  waitForDebuggerOnStart: true,
+  flatten: true,
+} as const;
 const FULL_SETUP_TYPES = new Set(["iframe", "worker", "service_worker"]);
 
 /** Root session setup: enable Network and auto-attach children. Never Runtime.enable. */

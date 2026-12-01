@@ -1,3 +1,4 @@
+import type { Scope } from "./filter/scope";
 import type { HttpRequest, HttpResponse } from "./http";
 
 /** Plain-data mirrors of the background session/capture types, safe to structured-clone over a port. */
@@ -29,6 +30,12 @@ export type HistorySummaryDto = {
     fromCache: boolean;
     redirected: boolean;
     requestBodyIncomplete: boolean;
+    /** Paused by intercept (absent when never paused). */
+    intercepted?: boolean;
+    /** Forwarded with a user edit. */
+    edited?: boolean;
+    /** Response replaced by a user edit. */
+    responseEdited?: boolean;
   };
   method: string;
   url: string;
@@ -43,3 +50,35 @@ export type HistoryEntryDto = Omit<
   request: HttpRequest;
   response?: HttpResponse;
 };
+
+export type InterceptStateDto = { requests: boolean; responses: boolean; scope: Scope };
+
+/** A paused request or response, as the Intercept editor shows it. */
+export type PausedItemDto = {
+  id: string;
+  stage: "request" | "response";
+  method: string;
+  url: string;
+  resourceType: string;
+  pausedAt: number;
+  /** Response stage only. */
+  status?: number;
+  /**
+   * Editable raw message. A body the editor can't hold is shown as a `[body unavailable: …]`
+   * placeholder; leaving it unchanged forwards the original body.
+   */
+  raw: string;
+  /** Why the body is not in `raw`: still loading, streaming, not provided by Chrome, too large. */
+  bodyUnavailable?: string;
+  /** A 3xx with Location: Chrome follows the original redirect. */
+  redirect: boolean;
+  notes: string[];
+  /** Original Set-Cookie lines, read-only: Chrome stored them before the pause. */
+  setCookies: string[];
+  /** An endless body: an unedited forward fails the request instead of continuing it. */
+  streaming: boolean;
+};
+
+export type InterceptSnapshotDto = { state: InterceptStateDto; queue: PausedItemDto[] };
+
+export type ForwardResultDto = { id: string; ok: boolean; warnings: string[]; error?: string };

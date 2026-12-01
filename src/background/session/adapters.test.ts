@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chromeAttachApi, chromeSessionStore, chromeTabInfo } from "./adapters";
+import { DEFAULT_SCOPE } from "../../shared/filter/scope";
+import {
+  chromeAttachApi,
+  chromeInterceptSettings,
+  chromeSessionStore,
+  chromeTabInfo,
+} from "./adapters";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,5 +52,22 @@ describe("chrome adapters", () => {
     expect(await tabs.get(1)).toEqual({ title: "T", url: "https://example.com/" });
     expect(await tabs.get(1)).toEqual({ title: "", url: "" });
     expect(await tabs.get(2)).toBeNull();
+  });
+
+  it("keeps intercept settings in local storage under darpan.scope and darpan.intercept", async () => {
+    const local = {
+      get: vi.fn().mockResolvedValue({ "darpan.scope": { x: 1 }, "darpan.intercept": "junk" }),
+      set: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.stubGlobal("chrome", { storage: { local } });
+    const settings = chromeInterceptSettings();
+    expect(await settings.load()).toEqual({ scope: { x: 1 }, toggles: "junk" });
+    expect(local.get).toHaveBeenCalledWith(["darpan.scope", "darpan.intercept"]);
+    await settings.saveScope(DEFAULT_SCOPE);
+    await settings.saveToggles({ requests: true, responses: false });
+    expect(local.set).toHaveBeenCalledWith({ "darpan.scope": DEFAULT_SCOPE });
+    expect(local.set).toHaveBeenCalledWith({
+      "darpan.intercept": { requests: true, responses: false },
+    });
   });
 });

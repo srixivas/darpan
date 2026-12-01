@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { toEntryDto, toStateDto, toSummaryDto } from "./dto-map";
+import { DEFAULT_SCOPE } from "../shared/filter/scope";
+import {
+  bytesToBase64,
+  serializeRequest,
+  serializeResponse,
+  utf8Encode,
+  type Body,
+} from "../shared/http";
+import {
+  MAX_UI_RAW_CHARS,
+  toEntryDto,
+  toInterceptDto,
+  toPausedItemDto,
+  toStateDto,
+  toSummaryDto,
+} from "./dto-map";
+import { buildContinue } from "./intercept/edit";
+import { buildResponseRelease } from "./intercept/response-edit";
+import type { PausedItem } from "./intercept/types";
 import { toSummary, type HistoryEntry } from "./capture/types";
 import type { SessionState } from "./session/state";
 
@@ -62,5 +80,152 @@ describe("toSummaryDto / toEntryDto", () => {
     expect(dto.response?.headers).not.toBe(e.response?.headers);
     expect(dto.response?.body).not.toBe(e.response?.body);
     expect(structuredClone(dto)).toEqual(dto);
+  });
+});
+
+describe("history flags", () => {
+  it("carries the intercept flags into the summary", () => {
+    const e = entry();
+    e.flags = { ...e.flags, intercepted: true, edited: true, responseEdited: true };
+    const dto = toSummaryDto(toSummary(e));
+    expect(dto.flags).toMatchObject({ intercepted: true, edited: true, responseEdited: true });
+    expect(toEntryDto(e).flags).toMatchObject({ intercepted: true, responseEdited: true });
+  });
+});
+
+const base64 = (s: string): string => bytesToBase64(utf8Encode(s));
+
+const requestItem = (body?: string): PausedItem => ({
+  id: "root:f1",
+  stage: "request",
+  fetchRequestId: "f1",
+  target: { tabId: 1 },
+  request: {
+    method: "POST",
+    url: "https://example.com/api?q=1",
+    httpVersion: "HTTP/1.1",
+    headers: [{ name: "Content-Type", value: "text/plain" }],
+    ...(body !== undefined ? { body: { base64: base64(body) } } : {}),
+  },
+  resourceType: "Fetch",
+  pausedAt: 1000,
+});
+
+const ok200 = {
+  status: 200,
+  statusText: "OK",
+  httpVersion: "HTTP/1.1",
+  headers: [{ name: "Content-Type", value: "text/plain" }],
+};
+
+const responseItem = (body: Body, extra: Partial<PausedItem> = {}): PausedItem => ({
+  ...requestItem(),
+  id: "root:f1:response",
+  stage: "response",
+  response: { ...ok200, body },
+  ...extra,
+});
+
+describe("toPausedItemDto", () => {
+  it("maps a request pause to plain data with the editor text", () => {
+    const item = requestItem("hello");
+    const dto = toPausedItemDto(item);
+    expect(dto).toEqual({
+      id: "root:f1",
+      stage: "request",
+      method: "POST",
+      url: "https://example.com/api?q=1",
+      resourceType: "Fetch",
+      pausedAt: 1000,
+      raw: serializeRequest(item.request),
+      redirect: false,
+      notes: [],
+      setCookies: [],
+      streaming: false,
+    });
+    expect(structuredClone(dto)).toEqual(dto);
+  });
+
+  it("maps a response pause with status, notes, cookies and streaming", () => {
+    const body = { base64: "", unavailable: "streaming" };
+    const item = responseItem(body, {
+      notes: ["n"],
+      setCookies: ["a=1; HttpOnly"],
+      mustTerminate: true,
+      redirect: true,
+    });
+    const dto = toPausedItemDto(item);
+    expect(dto).toMatchObject({
+      stage: "response",
+      status: 200,
+      raw: serializeResponse({ ...ok200, body }),
+      bodyUnavailable: "streaming",
+      redirect: true,
+      notes: ["n"],
+      setCookies: ["a=1; HttpOnly"],
+      streaming: true,
+    });
+    expect(dto.notes).not.toBe(item.notes);
+    expect(dto.setCookies).not.toBe(item.setCookies);
+  });
+
+  it("reports the request body as unavailable at the request stage", () => {
+    const item = requestItem();
+    item.request.body = { base64: "", unavailable: "not provided by Chrome" };
+    expect(toPausedItemDto(item).bodyUnavailable).toBe("not provided by Chrome");
+  });
+
+  it("keeps a raw text of exactly the cap", () => {
+    const head = serializeRequest(requestItem("").request);
+    const item = requestItem("a".repeat(MAX_UI_RAW_CHARS - head.length));
+    expect(toPausedItemDto(item).raw).toHaveLength(MAX_UI_RAW_CHARS);
+  });
+
+  describe("over the cap", () => {
+    const big = "a".repeat(MAX_UI_RAW_CHARS);
+
+    it("replaces the body with a placeholder and says why", () => {
+      const dto = toPausedItemDto(requestItem(big));
+      expect(dto.raw.length).toBeLessThan(1000);
+      expect(dto.raw).toMatch(/\r\n\r\n\[body unavailable: too large to show here [^\]]*\]$/);
+      expect(dto.bodyUnavailable).toMatch(/too large/);
+    });
+
+    it("a request edited around the placeholder keeps the original body", () => {
+      const item = requestItem(big);
+      const raw = toPausedItemDto(item).raw.replace("text/plain", "text/x-edited");
+      const out = buildContinue(item, raw);
+      expect(out.ok).toBe(true);
+      if (!out.ok) return;
+      expect(out.params.headers).toContainEqual({ name: "Content-Type", value: "text/x-edited" });
+      expect(out.params.postData).toBeUndefined();
+    });
+
+    it("a response edited around the placeholder is fulfilled with the original body", () => {
+      const body = { base64: base64(big) };
+      const item = responseItem(body);
+      const raw = toPausedItemDto(item).raw.replace("text/plain", "text/x-edited");
+      const out = buildResponseRelease(item, raw);
+      expect(out.ok).toBe(true);
+      if (!out.ok || !out.send) throw new Error("expected a release");
+      expect(out.send.method).toBe("Fetch.fulfillRequest");
+      expect(out.send.params).toMatchObject({ body: body.base64 });
+    });
+
+    it("an untouched placeholder is not an edit", () => {
+      const item = responseItem({ base64: base64(big) });
+      const out = buildResponseRelease(item, toPausedItemDto(item).raw);
+      expect(out).toEqual({ ok: true, send: null, edited: false, warnings: [] });
+    });
+  });
+});
+
+describe("toInterceptDto", () => {
+  it("copies state and maps the queue", () => {
+    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE };
+    const dto = toInterceptDto(state, [requestItem("x")]);
+    expect(dto.state).toEqual(state);
+    expect(dto.state.scope).not.toBe(DEFAULT_SCOPE);
+    expect(dto.queue.map((q) => q.id)).toEqual(["root:f1"]);
   });
 });

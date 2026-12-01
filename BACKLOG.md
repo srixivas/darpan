@@ -23,8 +23,10 @@ picked up; delete it when done.
 - Playwright traces for the custom persistent context; worker-scoped test server fixture once
   the suite grows.
 - CI builds twice (`check` then `test:e2e`); run `playwright test` directly in CI.
-- `restore()` doesn't relist children attached before restore. P3 needs child sessionIds for
-  `Fetch.enable`, so spike whether `setAutoAttach` re-emits them. _(target: P3)_
+- After `restore()`, children are relisted only when interception turns on; History's context column
+  shows "other" for older children until then.
+- `intercept.state` resends every queued item's raw text (up to 2 MB each) on every change; send
+  per-item upserts if queues grow large.
 - Per-call CDP timeout override, for large `getResponseBody` calls.
 - History memory budget: `maxBodyBytes` checks the encoded size, so add a total ring byte budget. Decoded
   bodies (e.g. gzip bombs) go over the port in full, so cap the decoded size too. _(target: P7)_
