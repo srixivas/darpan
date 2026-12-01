@@ -26,4 +26,17 @@ describe("isTrustedUiSender", () => {
     const url = `chrome-extension://${ID}/src/ui-evil/index.html`;
     expect(isTrustedUiSender({ id: ID, url }, ID, BASE)).toBe(false);
   });
+  it.each(["index.html", "popup.html", "sidepanel.html"])(
+    "accepts %s with query and hash",
+    (page) => {
+      const url = `${BASE}${page}?surface=popup#x`;
+      expect(isTrustedUiSender({ id: ID, url }, ID, BASE)).toBe(true);
+    },
+  );
+  it.each(["evil.html", "popup.html.evil", "popupxhtml", "sub/popup.html", "popup.htm"])(
+    "rejects sibling page %s under the UI directory",
+    (page) => {
+      expect(isTrustedUiSender({ id: ID, url: `${BASE}${page}` }, ID, BASE)).toBe(false);
+    },
+  );
 });

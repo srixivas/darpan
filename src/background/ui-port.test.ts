@@ -3,6 +3,7 @@ import { createUiPortHub, type PortLike } from "./ui-port";
 import { toSummary, type HistoryEntry } from "./capture/types";
 import type { SessionState } from "./session/state";
 import type { BgToUi } from "../shared/messages";
+import type { IconAction } from "../shared/dto";
 import { DEFAULT_SCOPE } from "../shared/filter/scope";
 import type { InterceptState, PausedItem } from "./intercept/types";
 
@@ -76,7 +77,12 @@ function setup() {
     uiConnected: vi.fn(),
     uiDisconnected: vi.fn(() => Promise.resolve()),
   };
-  createUiPortHub({
+  let iconAction: IconAction = "popup";
+  const ui = {
+    get: () => ({ iconAction }),
+    setIconAction: vi.fn((mode: IconAction) => Promise.resolve(void (iconAction = mode))),
+  };
+  const hub = createUiPortHub({
     ports: { onConnect: (l) => (onConnect = l) },
     extensionId: ID,
     uiBaseUrl: UI,
@@ -84,6 +90,7 @@ function setup() {
     manager,
     collector,
     intercept,
+    ui,
     log,
   });
 
@@ -104,6 +111,8 @@ function setup() {
   }
   return {
     connect,
+    hub,
+    ui,
     manager,
     collector,
     intercept,
@@ -186,6 +195,7 @@ describe("requests", () => {
         state: { kind: "detached" },
         entries: [toSummary(mkEntry(1, 200))],
         intercept: emptyIntercept,
+        ui: { iconAction: "popup" },
       },
     ]);
   });
@@ -211,6 +221,7 @@ describe("requests", () => {
       state: { kind: "detached" },
       entries: [],
       intercept: emptyIntercept,
+      ui: { iconAction: "popup" },
     };
     expect(a.sent).toEqual([empty]);
     expect(b.sent).toEqual([empty]);
@@ -418,29 +429,100 @@ describe("intercept", () => {
     expect(snap.intercept.queue.map((q) => q.id)).toEqual(["root:9"]);
   });
 
-  it("tells the binding about every trusted UI port coming and going", () => {
+  it("tells the binding once when the first surface arrives and once after the grace period", async () => {
     const h = setup();
     const a = h.connect();
     const b = h.connect();
     h.connect({ name: "other" });
-    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(2);
+    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(1);
     a.drop();
     a.drop();
-    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
     b.drop();
-    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
   });
 
-  it("counts a port whose postMessage throws as gone, once", () => {
+  it("a surface reconnecting within the grace period cancels the release", async () => {
+    const h = setup();
+    const popup = h.connect({ url: `${UI}popup.html` });
+    popup.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    h.connect({ url: `${UI}sidepanel.html` });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
+    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("connecting after the release counts as a fresh first surface", async () => {
+    const h = setup();
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(1500);
+    h.connect();
+    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts a port whose postMessage throws as gone, once", async () => {
     const h = setup();
     const a = h.connect();
-    h.connect();
     a.port.postMessage = () => {
       throw new Error("disconnected");
     };
     h.setState({ kind: "attaching", tabId: 2 });
     a.drop();
+    await vi.advanceTimersByTimeAsync(1500);
     expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("tracks the surface each port announced and forgets it on disconnect", () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect({ url: `${UI}popup.html` });
+    a.send({ type: "hello", surface: "dashboard" });
+    b.send({ type: "hello", surface: "popup" });
+    expect(h.hub.surfaces().sort()).toEqual(["dashboard", "popup"]);
+    b.drop();
+    expect(h.hub.surfaces()).toEqual(["dashboard"]);
+  });
+
+  it("accepts the popup and side panel pages and rejects a sibling page", () => {
+    const h = setup();
+    expect(
+      h.connect({ url: `${UI}popup.html?surface=popup` }).port.disconnect,
+    ).not.toHaveBeenCalled();
+    expect(h.connect({ url: `${UI}sidepanel.html` }).port.disconnect).not.toHaveBeenCalled();
+    expect(h.connect({ url: `${UI}other.html` }).port.disconnect).toHaveBeenCalled();
+  });
+
+  it("the snapshot carries the icon action", () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({ type: "getSnapshot" });
+    expect(c.sent[0]).toMatchObject({ type: "snapshot", ui: { iconAction: "popup" } });
+  });
+
+  it("ui.setIconAction applies the mode and tells every surface", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    a.send({ type: "ui.setIconAction", mode: "sidepanel" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.ui.setIconAction).toHaveBeenCalledWith("sidepanel");
+    const msg = { type: "ui.state", ui: { iconAction: "sidepanel" } };
+    expect(a.sent).toContainEqual(msg);
+    expect(b.sent).toContainEqual(msg);
+  });
+
+  it("a failing ui.setIconAction is reported to the sender", async () => {
+    const h = setup();
+    const a = h.connect();
+    h.ui.setIconAction.mockRejectedValueOnce(new Error("no side panel"));
+    a.send({ type: "ui.setIconAction", mode: "sidepanel" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.sent).toContainEqual({ type: "error", message: "no side panel" });
   });
 
   it("a failing state broadcast is logged and reported, not thrown", async () => {

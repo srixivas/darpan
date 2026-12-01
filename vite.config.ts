@@ -10,7 +10,12 @@ export default defineConfig(({ mode }) => ({
     target: "chrome125",
     modulePreload: false,
     rollupOptions: {
-      input: { background: "src/background/index.ts", ui: "src/ui/index.html" },
+      input: {
+        background: "src/background/index.ts",
+        ui: "src/ui/index.html",
+        popup: "src/ui/popup.html",
+        sidepanel: "src/ui/sidepanel.html",
+      },
       output: {
         entryFileNames: (c) =>
           c.name === "background" ? "background.js" : "assets/[name]-[hash].js",

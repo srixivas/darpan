@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import type { Surface } from "../../shared/dto";
 import { AttachBar } from "../components/AttachBar";
 import { connection, startClient } from "../state/bg-client";
 import { HistoryTab } from "../tabs/history/HistoryTab";
@@ -20,14 +21,17 @@ function moveTab(e: KeyboardEvent): void {
   document.getElementById(tabId(next))?.focus();
 }
 
-export function App() {
-  useEffect(startClient, []);
+export function App({ surface = "dashboard" }: { surface?: Surface }) {
+  useEffect(() => startClient(surface), [surface]);
   const active = activeTab.value;
 
   return (
     <div class="app">
       <header class="app-header">
         <h1>Darpan</h1>
+        <span class="surface-name" data-testid="surface-name">
+          {surface}
+        </span>
         <nav class="tabs" role="tablist" aria-label="Sections" onKeyDown={moveTab}>
           {TABS.map((tab) => (
             <button

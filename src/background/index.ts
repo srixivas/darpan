@@ -14,6 +14,8 @@ import {
 import { chromeDebuggerApi } from "./session/chrome-debugger";
 import { createSessionManager } from "./session/manager";
 import { createUiPortHub } from "./ui-port";
+import { chromeIconApi, chromeIconStore } from "./ui/chrome-icon";
+import { createIconAction } from "./ui/icon-action";
 
 const UI_PATH = "src/ui/index.html";
 
@@ -48,6 +50,16 @@ const intercept = bindIntercept({ manager, engine, cdp, settings: chromeIntercep
 // Started before the hub, so a restored session is in flight before any UI attach can arrive.
 void intercept.start();
 
+const icon = createIconAction({
+  api: chromeIconApi(),
+  store: chromeIconStore(),
+  log: (msg, err) => console.warn(`[darpan] ${msg}`, err),
+});
+// Popup/side-panel settings are not persisted by Chrome across restarts, so re-apply every time.
+void icon.start();
+chrome.runtime.onStartup.addListener(() => void icon.start());
+chrome.runtime.onInstalled.addListener(() => void icon.start());
+
 createUiPortHub({
   ports: { onConnect: (l) => chrome.runtime.onConnect.addListener(l) },
   extensionId: chrome.runtime.id,
@@ -61,8 +73,11 @@ createUiPortHub({
   },
   collector,
   intercept,
+  ui: { get: () => icon.get(), setIconAction: (mode) => icon.set(mode) },
 });
 
 chrome.action.onClicked.addListener(() => {
-  void chrome.tabs.create({ url: chrome.runtime.getURL(UI_PATH) });
+  void icon.current().then((mode) => {
+    if (mode === "dashboard") void chrome.tabs.create({ url: chrome.runtime.getURL(UI_PATH) });
+  });
 });
