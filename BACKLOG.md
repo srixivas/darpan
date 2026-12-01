@@ -17,6 +17,8 @@ picked up; delete it when done.
 - **Notes and color highlights** on history rows.
 - **Themes & skins** — color schemes (Dracula, monochrome, Solarized, high-contrast) for text/editors + full emoji/icon skin (default colorful), plus genre skins (pixel, creatures, animals, castle) — original art only.
 
+- **Intercept editor undo/redo and search**: needs `@codemirror/commands` (history, search keymap), not currently a dependency.
+
 ## Engineering
 
 - e2e assertions on the test server's `received` log use `expect.poll`. _(target: P3)_
