@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytesToBase64, utf8Encode } from "./bytes";
+import { bytesToBase64, utf8Decode, utf8Encode } from "./bytes";
 import {
   getHeader,
   parseRawRequest,
@@ -206,5 +206,26 @@ describe("withContentLength", () => {
     expect(getHeader(withContentLength({ ...get, method: "POST" }).headers, "Content-Length")).toBe(
       "0",
     );
+  });
+});
+
+describe("parseRawRequest hardening", () => {
+  const parse = (raw: string) => parseRawRequest(raw, { scheme: "https" });
+
+  it("rejects non-token header names with the line number", () => {
+    const r = parse("GET / HTTP/1.1\r\nHost: example.com\r\nBad Name: x\r\n\r\n");
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("line 3") });
+  });
+
+  it("accepts token punctuation in header names", () => {
+    expect(parse("GET / HTTP/1.1\r\nHost: example.com\r\nX-A_b.c~: x\r\n\r\n").ok).toBe(true);
+  });
+
+  it("tolerates trailing whitespace on the request line", () => {
+    expect(parse("GET / HTTP/1.1  \r\nHost: example.com\r\n\r\n").ok).toBe(true);
+  });
+
+  it("keeps a leading BOM when decoding", () => {
+    expect(utf8Decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x61]))).toBe("\ufeffa");
   });
 });

@@ -584,3 +584,114 @@ describe("collector", () => {
     expect(s.collector.entries()[1]?.response?.body?.unavailable).toBe("detached");
   });
 });
+
+describe("markIntercept", () => {
+  it("flags the current entry as intercepted, then edited", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.collector.markIntercept("r1", { edited: false });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: false });
+    s.collector.markIntercept("r1", { edited: true });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: true });
+    expect(s.changes.at(-1)?.[0]?.flags.edited).toBe(true);
+  });
+
+  it("applies a mark that arrives before requestWillBeSent", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r2" }));
+    expect(s.collector.entries()[1]?.flags.intercepted).toBeUndefined();
+  });
+
+  it("an edited mark is never downgraded by a late unedited one", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { edited: true });
+    s.collector.markIntercept("r1", { edited: false });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ intercepted: true, edited: true });
+  });
+});
+
+describe("markIntercept responseEdited", () => {
+  it("flags an edited response, early or late, without downgrading", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]?.flags).toMatchObject({
+      intercepted: true,
+      edited: false,
+      responseEdited: true,
+    });
+    s.collector.markIntercept("r1", { edited: true });
+    expect(s.collector.entries()[0]?.flags).toMatchObject({ edited: true, responseEdited: true });
+  });
+});
+
+it("marks an edited response on an entry that already completed", async () => {
+  const s = setup();
+  s.collector.start(TAB);
+  s.emit("requestWillBeSent", fx.requestWillBeSent());
+  s.emit("responseReceived", fx.responseReceived("r1"));
+  s.emit("loadingFinished", fx.loadingFinished("r1"));
+  await s.flush();
+  s.collector.markIntercept("r1", { responseEdited: true });
+  expect(s.collector.entries()[0]?.flags.responseEdited).toBe(true);
+});
+
+describe("response interception support", () => {
+  it("exposes response ExtraInfo that arrived before its response, by status", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.pendingResponseExtra("r1", 200)).toBeUndefined();
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "set-cookie": "a=1\nb=2" }));
+    expect(s.collector.pendingResponseExtra("r1", 200)?.headers).toEqual({
+      "set-cookie": "a=1\nb=2",
+    });
+    expect(s.collector.pendingResponseExtra("r1", 302)).toBeUndefined();
+    expect(s.collector.pendingResponseExtra("nope", 200)).toBeUndefined();
+  });
+
+  it("records the delivered headers of an edited response, not the stale ExtraInfo", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Fulfilled": "1" } }));
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "X-Fulfilled", value: "1" },
+    ]);
+  });
+
+  it("ignores ExtraInfo arriving after an edited response", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.collector.markIntercept("r1", { responseEdited: true });
+    s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Fulfilled": "1" } }));
+    s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+    expect(s.collector.entries()[0]?.response?.headers).toEqual([
+      { name: "X-Fulfilled", value: "1" },
+    ]);
+  });
+});
+
+it("an explicit responseEdited:false un-marks a failed response edit", () => {
+  const s = setup();
+  s.collector.start(TAB);
+  s.emit("requestWillBeSent", fx.requestWillBeSent());
+  s.emit("responseReceivedExtraInfo", fx.responseExtra("r1", { "x-orig": "1" }));
+  s.collector.markIntercept("r1", { responseEdited: true });
+  s.collector.markIntercept("r1", { responseEdited: false });
+  s.emit("responseReceived", fx.responseReceived("r1", { headers: { "X-Delivered": "1" } }));
+  const e = s.collector.entries()[0];
+  expect(e?.flags).toMatchObject({ intercepted: true, responseEdited: false });
+  expect(e?.response?.headers).toEqual([{ name: "x-orig", value: "1" }]);
+});

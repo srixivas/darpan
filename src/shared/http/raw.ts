@@ -61,22 +61,26 @@ export function serializeResponse(res: HttpResponse): string {
 }
 
 const REQUEST_LINE = /^(\S+) (\S+)(?: (HTTP\/\S+))?$/;
+const HEADER_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const ABSOLUTE_FORM = /^https?:\/\//i;
 
 function fail(error: string): { ok: false; error: string } {
   return { ok: false, error };
 }
 
-function parseHeaderLines(lines: string[]): ParseResult<Header[]> {
+/** Header lines of a raw message; the start line is line 1 in error messages. */
+export function parseHeaderLines(lines: string[]): ParseResult<Header[]> {
   const headers: Header[] = [];
   for (const [i, line] of lines.entries()) {
-    const lineNo = i + 2; // the request line is line 1
+    const lineNo = i + 2; // the start line is line 1
     if (line.startsWith(" ") || line.startsWith("\t")) {
       return fail(`line ${lineNo}: obsolete line folding is not supported`);
     }
     const colon = line.indexOf(":");
     if (colon <= 0) return fail(`line ${lineNo}: malformed header "${line}"`);
-    headers.push({ name: line.slice(0, colon), value: line.slice(colon + 1).trim() });
+    const name = line.slice(0, colon);
+    if (!HEADER_TOKEN.test(name)) return fail(`line ${lineNo}: invalid header name "${name}"`);
+    headers.push({ name, value: line.slice(colon + 1).trim() });
   }
   return { ok: true, value: headers };
 }
@@ -91,7 +95,7 @@ export function parseRawRequest(
   const bodyRaw = split ? raw.slice(split.index + split[0].length) : "";
 
   const [requestLine = "", ...headerLines] = head.split(/\r?\n/);
-  const match = REQUEST_LINE.exec(requestLine);
+  const match = REQUEST_LINE.exec(requestLine.trimEnd());
   if (!match) return fail(`line 1: malformed request line "${requestLine}"`);
   const [, method = "", target = "", version] = match;
 

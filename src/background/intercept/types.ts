@@ -1,0 +1,103 @@
+import type { Collector } from "../capture/types";
+import type { Cdp, CdpTarget } from "../session/cdp";
+import type { Scope } from "../../shared/filter/scope";
+import type { HttpRequest, HttpResponse } from "../../shared/http";
+
+export type Stage = "request" | "response";
+
+export type PausedItem = {
+  /** `${sessionId ?? "root"}:${fetchRequestId}`, plus `:response` at the response stage. */
+  id: string;
+  stage: Stage;
+  fetchRequestId: string;
+  networkId?: string;
+  target: CdpTarget;
+  request: HttpRequest;
+  resourceType: string;
+  pausedAt: number;
+  /** Response stage only: status, Fetch responseHeaders and the decoded body once loaded. */
+  response?: HttpResponse;
+  /** A 3xx with Location: Chrome follows the original redirect, so it is not editable as a 3xx. */
+  redirect?: boolean;
+  /** Caveats the UI should show next to the item. */
+  notes?: string[];
+  /** Original Set-Cookie lines from ExtraInfo, read-only context (already stored by Chrome). */
+  setCookies?: string[];
+  /**
+   * A body read is stuck on this pause (e.g. an endless stream). Only fulfillRequest or failRequest
+   * can end it now (P3b Q7): every unedited release fails it instead of continuing.
+   */
+  mustTerminate?: boolean;
+  /** A body read is running; until it completes the pause is persisted as `terminate`. */
+  readPending?: boolean;
+};
+
+export type InterceptState = { requests: boolean; responses: boolean; scope: Scope };
+
+export type ForwardResult = { id: string; ok: boolean; warnings: string[]; error?: string };
+
+/** Minimal record of a pause, enough to release it from a restarted service worker. */
+export type PausedRecord = {
+  fetchRequestId: string;
+  sessionId?: string;
+  tabId: number;
+  /** Absent means "request". */
+  stage?: "response";
+  /** Release with failRequest (see PausedItem.mustTerminate). */
+  terminate?: true;
+};
+
+/** chrome.storage.session in prod. */
+export interface PausedStore {
+  load(): Promise<PausedRecord[]>;
+  save(items: PausedRecord[]): Promise<void>;
+}
+
+export interface InterceptEngine {
+  getState(): InterceptState;
+  queue(): readonly PausedItem[];
+  setEnabled(requests: boolean): Promise<void>;
+  /** Pause every in-scope response. */
+  setResponses(enabled: boolean): Promise<void>;
+  setScope(scope: Scope): Promise<void>;
+  /**
+   * Request stage: continue, edited or not; `interceptResponse` pauses this request's response too.
+   * Response stage: fulfil with the edited response, or continue it unmodified.
+   */
+  forward(
+    id: string,
+    editedRaw?: string,
+    opts?: { interceptResponse?: boolean },
+  ): Promise<ForwardResult>;
+  /** Fails the request (either stage) as blocked by client. */
+  drop(id: string): Promise<ForwardResult>;
+  /** One result per id, in order; never rejects. */
+  forwardMany(ids: string[]): Promise<ForwardResult[]>;
+  dropMany(ids: string[]): Promise<ForwardResult[]>;
+  /** Continue everything (both stages), then disable request interception. */
+  forwardAll(): Promise<void>;
+  /** Continue everything without changing the enabled state; waits for releases in flight. */
+  releaseAll(): Promise<void>;
+  /**
+   * Releases pauses left by a previous service-worker lifetime on the restored tab, then clears
+   * them from the store. Runs at most once; setEnabled(true) runs it first if it has not run yet.
+   */
+  recover(tabId: number): Promise<void>;
+  onChange(l: () => void): () => void;
+  childExtras(child: { sessionId: string; type: string }): Array<{
+    method: "Fetch.enable";
+    params: object;
+  }>;
+}
+
+export type InterceptDeps = {
+  cdp: Cdp;
+  tabId(): number | null;
+  sessions(): Array<{ target: CdpTarget; type: string }>;
+  store: PausedStore;
+  collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
+  badge: (count: number) => void;
+  now(): number;
+  /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */
+  log?: (msg: string, err: unknown) => void;
+};

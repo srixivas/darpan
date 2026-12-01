@@ -1,5 +1,5 @@
 import type { Cdp, CdpTarget } from "./cdp";
-import { enableRoot, setupChild } from "./children";
+import { enableRoot, setupChild, type ChildSetupExtras } from "./children";
 import {
   errorMessage,
   isRestrictedMessage,
@@ -11,6 +11,7 @@ import {
   type TabInfo,
 } from "./state";
 
+export type { ChildExtra, ChildSetupExtras } from "./children";
 export type {
   AttachApi,
   ChildTarget,
@@ -32,6 +33,8 @@ export interface SessionManager {
   /** Context of the session that reported an event; reads live children, which precede their events. */
   contextOf(sessionId?: string): ContextType;
   getState(): SessionState;
+  /** Root plus recorded child sessions of the owned tab; empty when no tab is owned. */
+  sessions(): Array<{ target: CdpTarget; type: string }>;
   onState(l: (s: SessionState) => void): () => void;
 }
 
@@ -40,8 +43,9 @@ export function createSessionManager(deps: {
   attachApi: AttachApi;
   store: SessionStore;
   tabs: TabInfo;
+  childSetupExtras?: ChildSetupExtras;
 }): SessionManager {
-  const { cdp, attachApi, store, tabs } = deps;
+  const { cdp, attachApi, store, tabs, childSetupExtras } = deps;
   let state: SessionState = { kind: "detached" };
   let tabId: number | null = null;
   let children: ChildTarget[] = [];
@@ -175,7 +179,9 @@ export function createSessionManager(deps: {
     // Resume any waiting child even before we know our tab (e.g. an event that woke a restarted
     // service worker); every event from chrome.debugger belongs to our own session.
     if ("tabId" in target && (params.waitingForDebugger || isOurTab(target))) {
-      void setupChild(cdp, target.tabId, sessionId, targetInfo.type);
+      // Extras (e.g. Fetch.enable) only for our own tab: a foreign child is resumed and left alone.
+      const extras = isOurTab(target) ? childSetupExtras : undefined;
+      void setupChild(cdp, target.tabId, sessionId, targetInfo.type, extras);
     }
     if (!isOurTab(target)) return;
     children.push({ sessionId, type: targetInfo.type, url: targetInfo.url });
@@ -210,6 +216,14 @@ export function createSessionManager(deps: {
       return type !== undefined && CHILD_CONTEXTS.has(type) ? (type as ContextType) : "other";
     },
     getState: () => state,
+    sessions() {
+      if (tabId === null) return [];
+      const id = tabId;
+      return [
+        { target: { tabId: id }, type: "page" },
+        ...children.map((c) => ({ target: { tabId: id, sessionId: c.sessionId }, type: c.type })),
+      ];
+    },
     onState(l) {
       listeners.add(l);
       return () => listeners.delete(l);

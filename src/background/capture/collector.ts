@@ -22,7 +22,8 @@ import {
 import { createRing, type Ring } from "./ring";
 import { finishEntry } from "./finish";
 import { abandonOpen } from "./abandon";
-import type { Collector, CollectorDeps, HistoryEntry } from "./types";
+import { createEarlyMarks, mergeMarks } from "./marks";
+import type { Collector, CollectorDeps, HistoryEntry, InterceptMark } from "./types";
 
 export type { Collector, CollectorDeps } from "./types";
 
@@ -52,6 +53,7 @@ export function createCollector(deps: CollectorDeps): Collector {
   // Entries whose response body fetch is in flight, so stop() can say why the body never came.
   const fetching = new Set<number>();
   const listeners = new Set<(changed: HistoryEntry[]) => void>();
+  const earlyMarks = createEarlyMarks();
 
   const emit = (changed: HistoryEntry[]): void => {
     if (changed.length === 0) return;
@@ -121,6 +123,8 @@ export function createCollector(deps: CollectorDeps): Collector {
       },
     };
     if (target.sessionId) entry.sessionId = target.sessionId;
+    const early = earlyMarks.take(p.requestId);
+    if (early) entry.flags = { ...entry.flags, ...early };
     slot.id = id;
     slot.target = target;
     slot.startTs = p.timestamp;
@@ -163,7 +167,11 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (slot?.id === undefined) return;
     const id = slot.id;
     const r = p.response;
-    const expectExtra = p.hasExtraInfo !== false;
+    // ExtraInfo of a response the user replaced describes the original wire response (P3b Q5),
+    // so it is discarded and the delivered headers from responseReceived are kept.
+    const edited = !!ring.get(id)?.flags.responseEdited;
+    if (edited) slot.hops.resp.queue.shift();
+    const expectExtra = p.hasExtraInfo !== false && !edited;
     const extra = claimResponseExtra(slot.hops, id, r.status, expectExtra);
     const response = responseFromCdp(r, extra?.headers);
     const next = ring.update(id, (e) => ({
@@ -241,7 +249,35 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (next) emit([next]);
   }
 
+  function latestFor(requestId: string): HistoryEntry | undefined {
+    const id = slots.get(requestId)?.id;
+    if (id !== undefined) return ring.get(id);
+    // The slot is released once a response settles; an edited response is marked after that.
+    const all = ring.entries();
+    for (let i = all.length - 1; i >= 0; i--) if (all[i]?.requestId === requestId) return all[i];
+    return undefined;
+  }
+
+  function markIntercept(requestId: string, mark: InterceptMark): void {
+    const current = latestFor(requestId);
+    // A request-stage mark may precede its own requestWillBeSent, so only a live entry takes it;
+    // a response-stage mark always follows its request.
+    if (current && (current.state === "pending" || mark.responseEdited !== undefined)) {
+      const next = ring.update(current.id, (e) => ({
+        ...e,
+        flags: { ...e.flags, ...mergeMarks(e.flags, mark) },
+      }));
+      if (next) emit([next]);
+      return;
+    }
+    earlyMarks.add(requestId, mark);
+  }
+
   return {
+    markIntercept,
+    pendingResponseExtra(requestId, statusCode) {
+      return slots.get(requestId)?.hops.resp.queue.find((x) => x.statusCode === statusCode);
+    },
     start(tabId: number): () => void {
       stopCurrent?.();
       const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tabId;
@@ -264,6 +300,7 @@ export function createCollector(deps: CollectorDeps): Collector {
         for (const off of offs) off();
         gen++;
         slots = new Map();
+        earlyMarks.clear();
         emit(abandonOpen(ring, fetching));
         fetching.clear();
         if (stopCurrent === stop) stopCurrent = undefined;
@@ -282,6 +319,7 @@ export function createCollector(deps: CollectorDeps): Collector {
       fetching.clear();
       ring.clear();
       slots = new Map();
+      earlyMarks.clear();
     },
   };
 }
