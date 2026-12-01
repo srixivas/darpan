@@ -10,6 +10,10 @@ export default tseslint.config(
   ...tseslint.configs.strict,
   prettier,
   {
+    files: ["test/server/static/sw.js"],
+    languageOptions: { globals: { self: "readonly", fetch: "readonly" } },
+  },
+  {
     files: ["src/shared/**/*.ts"],
     rules: {
       "no-restricted-globals": ["error", "chrome", "document", "window"],

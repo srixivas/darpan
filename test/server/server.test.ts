@@ -1,0 +1,125 @@
+import { get } from "node:http";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startTestServer, type TestServer } from "./server";
+
+let srv: TestServer;
+beforeAll(async () => {
+  srv = await startTestServer({ port: 0, limit: 2 });
+});
+afterAll(async () => {
+  await srv.close();
+});
+beforeEach(() => {
+  srv.reset();
+});
+
+function rawContentEncoding(url: string): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    get(url, (r) => {
+      r.resume();
+      resolve(r.headers["content-encoding"]);
+    }).on("error", reject);
+  });
+}
+
+describe("test server", () => {
+  it("binds a real port and reports the url", () => {
+    expect(srv.port).toBeGreaterThan(0);
+    expect(srv.url).toBe(`http://127.0.0.1:${srv.port}`);
+  });
+
+  it("echoes method, path, headers and body", async () => {
+    const res = await fetch(`${srv.url}/echo?a=1`, { method: "PATCH", body: "hi" });
+    const j = (await res.json()) as { method: string; path: string; bodyBase64: string };
+    expect(j.method).toBe("PATCH");
+    expect(j.path).toBe("/echo?a=1");
+    expect(Buffer.from(j.bodyBase64, "base64").toString()).toBe("hi");
+  });
+
+  it("serves json", async () => {
+    const res = await fetch(`${srv.url}/json`);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({ ok: true, items: [1, 2, 3] });
+  });
+
+  it("serves gzip that decodes", async () => {
+    const res = await fetch(`${srv.url}/gzip`);
+    expect(await res.text()).toBe("hello gzip");
+    expect(await rawContentEncoding(`${srv.url}/gzip`)).toBe("gzip");
+  });
+
+  it("serves bytes 0..255", async () => {
+    const res = await fetch(`${srv.url}/binary`);
+    expect(res.headers.get("content-type")).toBe("application/octet-stream");
+    const buf = new Uint8Array(await res.arrayBuffer());
+    expect(buf.length).toBe(256);
+    expect(buf[0]).toBe(0);
+    expect(buf[255]).toBe(255);
+  });
+
+  it("redirects to /json", async () => {
+    const res = await fetch(`${srv.url}/redirect`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/json");
+  });
+
+  it("sets two cookies", async () => {
+    const res = await fetch(`${srv.url}/cookie`);
+    expect(res.headers.getSetCookie()).toEqual([
+      "session=abc; Path=/; HttpOnly",
+      "theme=dark; Path=/",
+    ]);
+  });
+
+  it("answers CORS preflight and PUT", async () => {
+    const pre = await fetch(`${srv.url}/cors`, { method: "OPTIONS" });
+    expect(pre.status).toBe(204);
+    expect(pre.headers.get("access-control-allow-origin")).toBe("*");
+    expect(pre.headers.get("access-control-allow-methods")).toBe("PUT, POST");
+    expect(pre.headers.get("access-control-allow-headers")).toBe("x-custom, content-type");
+    const put = await fetch(`${srv.url}/cors`, { method: "PUT", body: "x" });
+    expect(put.status).toBe(200);
+    expect(put.headers.get("access-control-allow-origin")).toBe("*");
+    expect(((await put.json()) as { method: string }).method).toBe("PUT");
+  });
+
+  it("counts uploaded bytes", async () => {
+    const res = await fetch(`${srv.url}/upload`, { method: "POST", body: new Uint8Array(1000) });
+    expect(await res.json()).toEqual({ bytes: 1000 });
+  });
+
+  it("rate limits after limit hits until reset", async () => {
+    const codes: number[] = [];
+    for (let i = 0; i < 3; i++) codes.push((await fetch(`${srv.url}/limited`)).status);
+    expect(codes).toEqual([200, 200, 429]);
+    const last = await fetch(`${srv.url}/limited`);
+    expect(last.headers.get("retry-after")).toBe("30");
+    srv.reset();
+    expect((await fetch(`${srv.url}/limited`)).status).toBe(200);
+  });
+
+  it("serves pages and service worker", async () => {
+    const page = await fetch(`${srv.url}/page`);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(await page.text()).toContain("fetch('/json')");
+    const sw = await fetch(`${srv.url}/sw-page`);
+    expect(sw.headers.get("content-type")).toContain("text/html");
+    expect(await sw.text()).toContain('.register("/sw.js")');
+    const js = await fetch(`${srv.url}/sw.js`);
+    expect(js.headers.get("content-type")).toContain("text/javascript");
+    expect(await js.text()).toContain("/json?from=sw");
+  });
+
+  it("404s unknown routes", async () => {
+    expect((await fetch(`${srv.url}/nope`)).status).toBe(404);
+  });
+
+  it("records requests and clears them on reset", async () => {
+    await fetch(`${srv.url}/echo`, { method: "POST", body: "abc" });
+    expect(srv.received).toHaveLength(1);
+    expect(srv.received[0]?.method).toBe("POST");
+    expect(srv.received[0]?.body.toString()).toBe("abc");
+    srv.reset();
+    expect(srv.received).toHaveLength(0);
+  });
+});
