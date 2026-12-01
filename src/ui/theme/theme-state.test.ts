@@ -8,6 +8,7 @@ let listeners: StorageListener[];
 let mediaListeners: (() => void)[];
 let systemDark: boolean;
 let dataset: Record<string, string>;
+let local: Record<string, string>;
 
 beforeEach(() => {
   store = {};
@@ -15,6 +16,8 @@ beforeEach(() => {
   mediaListeners = [];
   systemDark = true;
   dataset = {};
+  local = {};
+  vi.stubGlobal("localStorage", { setItem: (k: string, v: string) => (local[k] = v) });
   vi.stubGlobal("document", { documentElement: { dataset } });
   vi.stubGlobal("window", {
     matchMedia: () => ({
@@ -58,6 +61,40 @@ describe("theme state", () => {
     await setTheme("dracula");
     expect(dataset["theme"]).toBe("dracula");
     expect(store[THEME_KEY]).toBe("dracula");
+    expect(local[THEME_KEY]).toBe("dracula");
+  });
+
+  it("registers listeners even when the initial read fails", async () => {
+    vi.stubGlobal("chrome", {
+      storage: {
+        local: { get: async () => Promise.reject(new Error("boom")) },
+        onChanged: {
+          addListener: (fn: StorageListener) => listeners.push(fn),
+          removeListener: () => undefined,
+        },
+      },
+    });
+    await initTheme();
+    expect(listeners).toHaveLength(1);
+    expect(dataset["theme"]).toBe("darpan-dark");
+  });
+
+  it("keeps a change that arrives while the initial read is pending", async () => {
+    let release: (v: Record<string, unknown>) => void = () => undefined;
+    vi.stubGlobal("chrome", {
+      storage: {
+        local: { get: () => new Promise((r) => (release = r)) },
+        onChanged: {
+          addListener: (fn: StorageListener) => listeners.push(fn),
+          removeListener: () => undefined,
+        },
+      },
+    });
+    const ready = initTheme();
+    listeners[0]?.({ [THEME_KEY]: { newValue: "dracula" } }, "local");
+    release({ [THEME_KEY]: "light" });
+    await ready;
+    expect(dataset["theme"]).toBe("dracula");
   });
 
   it("follows storage changes from other surfaces", async () => {

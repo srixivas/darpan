@@ -24,6 +24,7 @@ npm run build          # production build → dist/ (load unpacked at chrome://e
 npm run typecheck
 npm run lint
 npm test               # unit tests (Vitest)
+npm run tokens         # regenerate src/ui/theme/tokens.css after editing a theme profile
 npm run test:e2e       # Playwright e2e against test/server
 npm run check          # typecheck + lint + unit + build — must pass before any PR
 ```

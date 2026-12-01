@@ -12,6 +12,17 @@ const BODY: [TokenName, TokenName][] = [
   ["muted", "bg"],
   ["ed-text", "ed-bg"],
   ["ed-gutter-fg", "ed-gutter-bg"],
+  ["ed-selection", "ed-text"],
+  ["text", "chip-bg"],
+  ["ed-keyword", "ed-bg"],
+  ["ed-string", "ed-bg"],
+  ["ed-number", "ed-bg"],
+  ["ed-property", "ed-bg"],
+  ["ed-tag", "ed-bg"],
+  ["ed-attr", "ed-bg"],
+  ["ed-comment", "ed-bg"],
+  ["ed-meta", "ed-bg"],
+  ["ed-invalid", "ed-bg"],
 ];
 const UI: [TokenName, TokenName][] = [
   ["accent", "bg"],
@@ -30,15 +41,6 @@ const UI: [TokenName, TokenName][] = [
   ["dot-on", "bg"],
   ["dot-off", "bg"],
   ["on-accent", "accent"],
-  ["ed-keyword", "ed-bg"],
-  ["ed-string", "ed-bg"],
-  ["ed-number", "ed-bg"],
-  ["ed-property", "ed-bg"],
-  ["ed-tag", "ed-bg"],
-  ["ed-attr", "ed-bg"],
-  ["ed-comment", "ed-bg"],
-  ["ed-meta", "ed-bg"],
-  ["ed-invalid", "ed-bg"],
 ];
 
 describe("profiles", () => {

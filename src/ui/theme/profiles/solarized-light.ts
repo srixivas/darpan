@@ -3,8 +3,9 @@ import type { Profile } from "../tokens";
 /**
  * Official Solarized on base3/base2. Text is base02 (base01 is 4.4:1 on the base2 panel) and
  * muted is base01. Green and yellow are 2.9:1 on base3, so the status/ok/warn roles use darker
- * mixes (#7a8c00, #9a7400) that reach 3:1; gutter text (#566c73) and strings (#299e95) are base01
- * and cyan darkened 2% to reach 4.5:1 and 3:1. Other accents are published values.
+ * mixes (#7a8c00, #9a7400) that reach 3:1; gutter text (#566c73) is base01
+ * darkened 2% to reach 4.5:1. Every syntax role is the published accent darkened
+ * 3-20% (never hue-shifted) so it reaches 4.5:1 on base3. Other accents are published values.
  */
 export const solarizedLight: Profile = {
   id: "solarized-light",
@@ -46,14 +47,14 @@ export const solarizedLight: Profile = {
     "ed-gutter-fg": "#566c73",
     "ed-selection": "#cfe0e3",
     "ed-cursor": "#073642",
-    "ed-keyword": "#7a8c00",
-    "ed-string": "#299e95",
-    "ed-number": "#d33682",
-    "ed-property": "#268bd2",
-    "ed-tag": "#268bd2",
-    "ed-attr": "#9a7400",
+    "ed-keyword": "#697800",
+    "ed-string": "#217e77",
+    "ed-number": "#c8337c",
+    "ed-property": "#2076b3",
+    "ed-tag": "#2076b3",
+    "ed-attr": "#8f6c00",
     "ed-comment": "#586e75",
-    "ed-meta": "#cb4b16",
-    "ed-invalid": "#dc322f",
+    "ed-meta": "#c34815",
+    "ed-invalid": "#d5312e",
   },
 };

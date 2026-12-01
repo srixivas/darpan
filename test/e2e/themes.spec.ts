@@ -60,3 +60,43 @@ test("follow system honours prefers-color-scheme", async ({ openUi }) => {
   await ui.getByTestId("tab-settings").click();
   await expect(ui.getByTestId("setting-theme-system")).toBeChecked();
 });
+
+test("a stored Light theme is already applied at first paint on every surface", async ({
+  context,
+  extensionId,
+  openUi,
+}) => {
+  const ui = await openUi();
+  await pick(ui, "light");
+  await expect.poll(() => ui.evaluate(() => localStorage.getItem("darpan.theme"))).toBe("light");
+
+  for (const file of ["index.html", "popup.html", "sidepanel.html"]) {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const w = window as unknown as Record<string, string>;
+        w["firstPaintBg"] = getComputedStyle(document.body).backgroundColor;
+        w["firstPaintTheme"] = document.documentElement.dataset["theme"] ?? "";
+      });
+    });
+    await page.goto(`chrome-extension://${extensionId}/src/ui/${file}`);
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as Record<string, string>;
+      return [w["firstPaintTheme"], w["firstPaintBg"]];
+    });
+    expect(seen, file).toEqual(["light", "rgb(255, 255, 255)"]);
+  }
+});
+
+test("monochrome shows status with a symbol", async ({ context, server, openUi }) => {
+  const target = await context.newPage();
+  await target.goto(`${server.url}/page`);
+  const ui = await openUi();
+  await pick(ui, "monochrome");
+  await attachTo(ui, target);
+  await target.reload();
+  const status = historyRow(ui, "/page").locator(".c-status");
+  await expect(status).toHaveText("200");
+  const symbol = await status.evaluate((el) => getComputedStyle(el, "::before").content);
+  expect(symbol).toContain("✓");
+});

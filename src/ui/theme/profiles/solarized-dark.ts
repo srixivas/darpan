@@ -3,7 +3,8 @@ import type { Profile } from "../tokens";
 /**
  * Official Solarized accents on base03/base02. Body text is base1 rather than base0 because
  * base0 is 4.1:1 on the base02 panel; base0 stays as `muted` (4.75:1 on the background).
- * The gutter text is base1 (base0 is 4.1:1 on base02). Raised/border/selection tints are mixes of base03, base02 and base01 (not published colours).
+ * Syntax and invalid colours are lightened 8-25% toward white to reach 4.5:1 on base03; selection
+ * and chip tints are darkened for 4.5:1 with body text. The gutter text is base1 (base0 is 4.1:1 on base02). Raised/border/selection tints are mixes of base03, base02 and base01 (not published colours).
  */
 export const solarizedDark: Profile = {
   id: "solarized-dark",
@@ -33,7 +34,7 @@ export const solarizedDark: Profile = {
     "marker-edited": "#2aa198",
     selected: "#0a3a4a",
     "selected-soft": "#0a3c49",
-    "chip-bg": "#0f4553",
+    "chip-bg": "#093a47",
     "warn-bg": "#333308",
     "dot-on": "#859900",
     "dot-off": "#dc322f",
@@ -43,16 +44,16 @@ export const solarizedDark: Profile = {
     "ed-text": "#93a1a1",
     "ed-gutter-bg": "#073642",
     "ed-gutter-fg": "#93a1a1",
-    "ed-selection": "#0e4756",
+    "ed-selection": "#083b49",
     "ed-cursor": "#93a1a1",
     "ed-keyword": "#859900",
     "ed-string": "#2aa198",
-    "ed-number": "#d33682",
-    "ed-property": "#268bd2",
-    "ed-tag": "#268bd2",
+    "ed-number": "#dd629e",
+    "ed-property": "#3794d6",
+    "ed-tag": "#3794d6",
     "ed-attr": "#b58900",
     "ed-comment": "#839496",
-    "ed-meta": "#cb4b16",
-    "ed-invalid": "#dc322f",
+    "ed-meta": "#d67147",
+    "ed-invalid": "#e56563",
   },
 };

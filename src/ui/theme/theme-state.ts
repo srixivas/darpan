@@ -15,6 +15,16 @@ function apply(setting: ThemeSetting): void {
   const id = resolveTheme(setting, window.matchMedia(DARK_QUERY).matches);
   activeTheme.value = id;
   document.documentElement.dataset["theme"] = id;
+  mirror(setting);
+}
+
+/** Lets /theme-boot.js paint the right colours synchronously on the next page load. */
+function mirror(setting: ThemeSetting): void {
+  try {
+    localStorage.setItem(THEME_KEY, setting);
+  } catch {
+    // Boot falls back to the default; chrome.storage.local still holds the choice.
+  }
 }
 
 export async function setTheme(setting: ThemeSetting): Promise<void> {
@@ -27,12 +37,13 @@ export async function setTheme(setting: ThemeSetting): Promise<void> {
  * surface in sync with other surfaces and with the OS preference. Returns an unsubscribe.
  */
 export async function initTheme(): Promise<() => void> {
-  const stored = await chrome.storage.local.get(THEME_KEY);
-  apply(parseThemeSetting(stored[THEME_KEY]));
-
+  // Listeners go first so a change landing while the initial read is in flight is not lost.
+  let changedDuringLoad = false;
   const onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     const change = changes[THEME_KEY];
-    if (area === "local" && change) apply(parseThemeSetting(change.newValue));
+    if (area !== "local" || !change) return;
+    changedDuringLoad = true;
+    apply(parseThemeSetting(change.newValue));
   };
   const media = window.matchMedia(DARK_QUERY);
   const onMedia = () => {
@@ -40,6 +51,13 @@ export async function initTheme(): Promise<() => void> {
   };
   chrome.storage.onChanged.addListener(onStorage);
   media.addEventListener("change", onMedia);
+
+  try {
+    const stored = await chrome.storage.local.get(THEME_KEY);
+    if (!changedDuringLoad) apply(parseThemeSetting(stored[THEME_KEY]));
+  } catch {
+    if (!changedDuringLoad) apply(DEFAULT_THEME);
+  }
   return () => {
     chrome.storage.onChanged.removeListener(onStorage);
     media.removeEventListener("change", onMedia);

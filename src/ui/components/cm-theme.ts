@@ -1,15 +1,19 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
+import { effect } from "@preact/signals";
+import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { getProfile } from "../theme/profiles";
+import { activeTheme } from "../theme/theme-state";
 
 const v = (token: string): string => `var(--ed-${token})`;
 
 /**
  * One editor theme for every profile. Colours are CSS variables resolved at paint time, so a
- * profile switch recolours existing editor views without reconfiguring or recreating them.
+ * profile switch recolours existing editor views. Only the `dark` flag (which picks CodeMirror's
+ * built-in light/dark defaults for panels and tooltips) needs a reconfigure, done by `followTheme`.
  */
-export function createEditorTheme(): Extension {
+function createEditorTheme(dark: boolean): Extension {
   const theme = EditorView.theme(
     {
       "&": { backgroundColor: v("bg"), color: v("text"), height: "100%" },
@@ -20,7 +24,7 @@ export function createEditorTheme(): Extension {
       "&.cm-focused": { outline: "none" },
       ".cm-selectionBackground, ::selection": { backgroundColor: `${v("selection")} !important` },
     },
-    { dark: true },
+    { dark },
   );
 
   const highlight = HighlightStyle.define([
@@ -38,4 +42,17 @@ export function createEditorTheme(): Extension {
   return [theme, syntaxHighlighting(highlight)];
 }
 
-export const editorTheme = createEditorTheme();
+const compartment = new Compartment();
+
+/** Extension for a new editor view; pair it with `followTheme(view)`. */
+export function editorTheme(): Extension {
+  return compartment.of(createEditorTheme(getProfile(activeTheme.peek()).isDark));
+}
+
+/** Keeps a view's `dark` flag in step with the active profile. Returns an unsubscribe. */
+export function followTheme(view: EditorView): () => void {
+  return effect(() => {
+    const dark = getProfile(activeTheme.value).isDark;
+    view.dispatch({ effects: compartment.reconfigure(createEditorTheme(dark)) });
+  });
+}
