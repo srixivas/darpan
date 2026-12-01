@@ -7,11 +7,12 @@ function toDebuggee(target: CdpTarget): chrome.debugger.DebuggerSession {
     : { targetId: target.targetId, ...session };
 }
 
-function fromDebuggee(source: chrome.debugger.DebuggerSession): CdpTarget {
+/** Returns undefined for a source with no id, so callers drop it instead of inventing a target. */
+function fromDebuggee(source: chrome.debugger.DebuggerSession): CdpTarget | undefined {
   const base = source.sessionId === undefined ? {} : { sessionId: source.sessionId };
-  return source.tabId !== undefined
-    ? { tabId: source.tabId, ...base }
-    : { targetId: source.targetId ?? "", ...base };
+  if (source.tabId !== undefined) return { tabId: source.tabId, ...base };
+  if (source.targetId !== undefined) return { targetId: source.targetId, ...base };
+  return undefined;
 }
 
 export function chromeDebuggerApi(): DebuggerApi {
@@ -19,14 +20,18 @@ export function chromeDebuggerApi(): DebuggerApi {
     sendCommand: (target, method, params) =>
       chrome.debugger.sendCommand(toDebuggee(target), method, params),
     onEvent(listener) {
-      const l = (source: chrome.debugger.DebuggerSession, method: string, params?: object) =>
-        listener(fromDebuggee(source), method, params);
+      const l = (source: chrome.debugger.DebuggerSession, method: string, params?: object) => {
+        const target = fromDebuggee(source);
+        if (target) listener(target, method, params);
+      };
       chrome.debugger.onEvent.addListener(l);
       return () => chrome.debugger.onEvent.removeListener(l);
     },
     onDetach(listener) {
-      const l = (source: chrome.debugger.Debuggee, reason: string) =>
-        listener(fromDebuggee(source), reason);
+      const l = (source: chrome.debugger.Debuggee, reason: string) => {
+        const target = fromDebuggee(source);
+        if (target) listener(target, reason);
+      };
       chrome.debugger.onDetach.addListener(l);
       return () => chrome.debugger.onDetach.removeListener(l);
     },

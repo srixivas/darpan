@@ -43,8 +43,21 @@ export interface Cdp {
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
+function isMessageObject(err: unknown): err is { message: string; code?: unknown } {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "message" in err &&
+    typeof (err as { message: unknown }).message === "string"
+  );
+}
+
 // Chrome reports protocol errors as a message that may itself be a JSON `{code,message}` payload.
 function toCdpError(method: string, err: unknown): CdpError {
+  // Errors fall through to the string path so a JSON payload in their message is still parsed.
+  if (!(err instanceof Error) && isMessageObject(err)) {
+    return new CdpError(method, err.message, typeof err.code === "number" ? err.code : undefined);
+  }
   const raw = err instanceof Error ? err.message : String(err);
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -58,24 +71,38 @@ function toCdpError(method: string, err: unknown): CdpError {
   return new CdpError(method, raw);
 }
 
-export function createCdp(api: DebuggerApi, opts: { timeoutMs?: number } = {}): Cdp {
+export interface CdpOptions {
+  timeoutMs?: number;
+  /** Called when an event handler throws; the remaining handlers still run. */
+  onHandlerError?: (err: unknown, method: string) => void;
+}
+
+export function createCdp(api: DebuggerApi, opts: CdpOptions = {}): Cdp {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const onHandlerError =
+    opts.onHandlerError ??
+    ((err: unknown, method: string) => {
+      console.error("[darpan] CDP handler error", method, err);
+    });
 
   return {
     send(target, method, ...params) {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new CdpTimeoutError(method, timeoutMs)), timeoutMs);
         const arg = params[0] as object | undefined;
-        api.sendCommand(target, method, arg).then(
-          (result) => {
-            clearTimeout(timer);
-            resolve(result as never);
-          },
-          (err: unknown) => {
-            clearTimeout(timer);
-            reject(toCdpError(method, err));
-          },
-        );
+        // Deferring the call folds a synchronous throw from sendCommand into the same rejection path.
+        Promise.resolve()
+          .then(() => api.sendCommand(target, method, arg))
+          .then(
+            (result) => {
+              clearTimeout(timer);
+              resolve(result as never);
+            },
+            (err: unknown) => {
+              clearTimeout(timer);
+              reject(toCdpError(method, err));
+            },
+          );
       });
     },
     on(method, handler) {
@@ -83,8 +110,9 @@ export function createCdp(api: DebuggerApi, opts: { timeoutMs?: number } = {}): 
         if (name !== method) return;
         try {
           handler(target, params as never);
-        } catch {
+        } catch (err) {
           // one faulty handler must not break the others
+          onHandlerError(err, method);
         }
       });
     },

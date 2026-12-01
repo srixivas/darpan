@@ -76,6 +76,68 @@ describe("send", () => {
     expect((err as CdpError).code).toBeUndefined();
     expect((err as CdpError).message).toContain("Debugger is not attached");
   });
+
+  it("maps a synchronous throw from sendCommand to CdpError and clears the timer", async () => {
+    const { api } = fakeApi(() => {
+      throw new Error("Debugger is not attached");
+    });
+    const err = await createCdp(api)
+      .send(tab, "Network.enable")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CdpError);
+    expect((err as CdpError).method).toBe("Network.enable");
+    expect((err as CdpError).message).toContain("Debugger is not attached");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("uses the message and code of a plain-object rejection", async () => {
+    const { api } = fakeApi(() =>
+      Promise.reject({ code: -32000, message: "No node with given id" }),
+    );
+    const err = await createCdp(api)
+      .send(tab, "DOM.describeNode")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CdpError);
+    expect((err as CdpError).code).toBe(-32000);
+    expect((err as CdpError).message).toContain("No node with given id");
+    expect((err as CdpError).message).not.toContain("[object Object]");
+  });
+
+  it("omits code for a plain-object rejection without a numeric code", async () => {
+    const { api } = fakeApi(() => Promise.reject({ message: "Target closed" }));
+    const err = await createCdp(api)
+      .send(tab, "Network.enable")
+      .catch((e: unknown) => e);
+    expect((err as CdpError).code).toBeUndefined();
+    expect((err as CdpError).message).toContain("Target closed");
+  });
+
+  it("clears the timer when a command settles before the timeout", async () => {
+    const { api } = fakeApi(() => Promise.resolve({}));
+    await createCdp(api, { timeoutMs: 1000 }).send(tab, "Network.enable");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores a late resolve or reject after the timeout", async () => {
+    const pending: { resolve?: (v: unknown) => void; reject?: (e: unknown) => void } = {};
+    const { api } = fakeApi(
+      () =>
+        new Promise((resolve, reject) => {
+          pending.resolve = resolve;
+          pending.reject = reject;
+        }),
+    );
+    const p = createCdp(api, { timeoutMs: 1000 }).send(tab, "Network.enable");
+    const assertion = expect(p).rejects.toBeInstanceOf(CdpTimeoutError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+
+    pending.resolve?.({ late: true });
+    pending.reject?.(new Error("late failure"));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+
+    await expect(p).rejects.toBeInstanceOf(CdpTimeoutError);
+  });
 });
 
 describe("on", () => {
@@ -114,6 +176,50 @@ describe("on", () => {
       for (const l of events) l(tab, "Network.requestWillBeSent", {});
     }).not.toThrow();
     expect(good).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a throwing handler to onHandlerError and still runs the others", () => {
+    const { api, events } = fakeApi();
+    const onHandlerError = vi.fn();
+    const cdp = createCdp(api, { onHandlerError });
+    const boom = new Error("boom");
+    const good = vi.fn();
+    cdp.on("Network.requestWillBeSent", () => {
+      throw boom;
+    });
+    cdp.on("Network.requestWillBeSent", good);
+    for (const l of events) l(tab, "Network.requestWillBeSent", {});
+    expect(onHandlerError).toHaveBeenCalledWith(boom, "Network.requestWillBeSent");
+    expect(good).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a throwing handler to console.error by default", () => {
+    const { api, events } = fakeApi();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const boom = new Error("boom");
+    createCdp(api).on("Network.requestWillBeSent", () => {
+      throw boom;
+    });
+    for (const l of events) l(tab, "Network.requestWillBeSent", {});
+    expect(spy).toHaveBeenCalledWith(
+      "[darpan] CDP handler error",
+      "Network.requestWillBeSent",
+      boom,
+    );
+    spy.mockRestore();
+  });
+
+  it("types event params from the method name", () => {
+    const { api, events } = fakeApi();
+    const seen: string[] = [];
+    createCdp(api).on("Network.requestWillBeSent", (_target, params) => {
+      const id: string = params.requestId;
+      // @ts-expect-error requestId is the only field this test relies on
+      void params.notARealField;
+      seen.push(id);
+    });
+    for (const l of events) l(tab, "Network.requestWillBeSent", { requestId: "r9" });
+    expect(seen).toEqual(["r9"]);
   });
 });
 
