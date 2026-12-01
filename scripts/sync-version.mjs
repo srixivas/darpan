@@ -2,7 +2,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const VERSION_LINE = /^(\s*"version"\s*:\s*)"[^"]*"/m;
+// Top-level key only: exactly two spaces of indentation, so nested "version" keys are ignored.
+const VERSION_LINE = /^( {2}"version"\s*:\s*)"[^"]*"/m;
 
 /** Returns manifest text with its top-level "version" replaced; formatting is untouched. */
 export function syncVersion(packageJsonText, manifestText) {
@@ -12,10 +13,30 @@ export function syncVersion(packageJsonText, manifestText) {
   return manifestText.replace(VERSION_LINE, (_m, prefix) => `${prefix}${JSON.stringify(version)}`);
 }
 
+function fail(message) {
+  console.error(`sync-version: ${message}`);
+  process.exit(1);
+}
+
+function readText(url, label) {
+  try {
+    return readFileSync(url, "utf8");
+  } catch (err) {
+    return fail(`cannot read ${label}: ${err.code ?? err.message}`);
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pkgPath = new URL("../package.json", import.meta.url);
   const manifestPath = new URL("../public/manifest.json", import.meta.url);
-  const next = syncVersion(readFileSync(pkgPath, "utf8"), readFileSync(manifestPath, "utf8"));
-  writeFileSync(manifestPath, next);
+  const pkg = readText(pkgPath, "package.json");
+  const manifest = readText(manifestPath, "public/manifest.json");
+  let next;
+  try {
+    next = syncVersion(pkg, manifest);
+    writeFileSync(manifestPath, next);
+  } catch (err) {
+    fail(err.message);
+  }
   console.log(`manifest.json version set to ${JSON.parse(next).version}`);
 }

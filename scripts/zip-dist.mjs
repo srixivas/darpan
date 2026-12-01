@@ -2,16 +2,32 @@
 // SHA-256 checksum file. Requires the `zip` CLI (preinstalled on ubuntu runners and macOS).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+
+function fail(message) {
+  console.error(`zip-dist: ${message}`);
+  process.exit(1);
+}
 
 const root = resolve(import.meta.dirname, "..");
 const { version } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+
+const distManifest = resolve(root, "dist", "manifest.json");
+if (!existsSync(distManifest)) fail("dist/manifest.json is missing; run npm run build first");
+const distVersion = JSON.parse(readFileSync(distManifest, "utf8")).version;
+if (distVersion !== version) {
+  fail(`dist manifest version ${distVersion} does not match package.json ${version}; rebuild`);
+}
+
 const name = `darpan-v${version}.zip`;
 const out = resolve(root, name);
 
 rmSync(out, { force: true });
-execFileSync("zip", ["-r", "-X", "-q", out, "."], { cwd: resolve(root, "dist"), stdio: "inherit" });
+execFileSync("zip", ["-r", "-X", "-q", out, ".", "-x", "*.DS_Store", "*.map"], {
+  cwd: resolve(root, "dist"),
+  stdio: "inherit",
+});
 const sum = createHash("sha256").update(readFileSync(out)).digest("hex");
 writeFileSync(`${out}.sha256`, `${sum}  ${name}\n`);
 console.log(`${name}\n${sum}`);
