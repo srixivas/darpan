@@ -78,6 +78,7 @@ test/e2e/         Playwright specs
   Use `example.com`/`localhost` and generic names in tests.
 - Planning notes and scratch files live in the gitignored `.plans/` directory.
 - No extra docs for now; `README.md` and `DECISIONS.md` will be added deliberately later.
+- Deferred work and ideas go in `BACKLOG.md` (short entries; remove them when done).
 
 ## Workflow
 
