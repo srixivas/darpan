@@ -6,7 +6,7 @@ import { CurrentTab } from "../components/CurrentTab";
 import { HeaderActions } from "../components/HeaderActions";
 import { connection } from "../state/bg-client";
 import { watchEntryFocus } from "../state/focus-entry";
-import { selectedHistoryId } from "../state/history-select";
+import { drawerRequested, selectedHistoryId } from "../state/history-select";
 import { intercept } from "../state/intercept-state";
 import type { Layout } from "../state/layout";
 import { HistoryTab } from "../tabs/history/HistoryTab";
@@ -38,6 +38,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
     return watchEntryFocus((id) => {
       activeTab.value = "History";
       selectedHistoryId.value = id;
+      drawerRequested.value = true;
     });
   }, [surface]);
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;

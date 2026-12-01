@@ -30,12 +30,19 @@ describe("openSurface", () => {
     expect(c.sidePanel.open).not.toHaveBeenCalled();
   });
 
-  it("handles a rejected open instead of leaking it", async () => {
-    const rejected = Promise.reject(new Error("no gesture"));
-    const caught = vi.spyOn(rejected, "catch");
-    stub(vi.fn(() => rejected));
-    expect(() => openSurface("sidepanel")).not.toThrow();
-    expect(caught).toHaveBeenCalledTimes(1);
-    await expect(caught.mock.results[0]?.value).resolves.toBeUndefined();
+  it("resolves true when the panel opens", async () => {
+    stub();
+    await expect(openSurface("sidepanel")).resolves.toBe(true);
+  });
+
+  it("resolves false, without throwing, when the open is refused", async () => {
+    stub(vi.fn(() => Promise.reject(new Error("no gesture"))));
+    await expect(openSurface("sidepanel")).resolves.toBe(false);
+  });
+
+  it("resolves false when the dashboard tab cannot be created", async () => {
+    const c = stub();
+    c.tabs.create = vi.fn(() => Promise.reject(new Error("closed")));
+    await expect(openSurface("dashboard")).resolves.toBe(false);
   });
 });

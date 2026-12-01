@@ -14,6 +14,7 @@ function contextOf(e: KeyboardEvent): KeyContext {
     inPanel: t.closest(".intercept") !== null,
     isBody: t === document.body,
     inList: t.classList.contains("queue-list"),
+    noHelp: t.closest(".layout-compact") !== null,
     blocked:
       sheetOpen.value ||
       bulkConfirm.value !== null ||

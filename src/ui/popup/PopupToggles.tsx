@@ -1,7 +1,7 @@
 import { send } from "../state/bg-client";
 import { disableRequests } from "../state/intercept-actions";
 import { intercept } from "../state/intercept-state";
-import { openSurface } from "../state/open-surface";
+import { PANEL_FAILED_NOTE, openPanelForIntercept, panelFailed } from "./panel-guard";
 
 /**
  * Turning interception on opens the side panel first: the popup closes on blur, and without a
@@ -18,7 +18,7 @@ export function PopupToggles() {
           checked={state.requests}
           onChange={(e) => {
             if (e.currentTarget.checked) {
-              openSurface("sidepanel");
+              openPanelForIntercept();
               send({ type: "intercept.set", requests: true });
             } else {
               // The box follows the background's state, so it stays ticked until that arrives.
@@ -36,12 +36,17 @@ export function PopupToggles() {
           checked={state.responses}
           onChange={(e) => {
             const enabled = e.currentTarget.checked;
-            if (enabled) openSurface("sidepanel");
+            if (enabled) openPanelForIntercept();
             send({ type: "intercept.responses", enabled });
           }}
         />{" "}
         Intercept responses
       </label>
+      {panelFailed.value && (
+        <span class="note warn" role="alert" data-testid="popup-panel-failed">
+          {PANEL_FAILED_NOTE}
+        </span>
+      )}
     </div>
   );
 }

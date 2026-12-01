@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
-import { selectedHistoryId } from "../../state/history-select";
+import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
@@ -30,6 +30,13 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
+  const wantsDrawer = drawerRequested.value;
+  // Consumed once, so a later layout change cannot re-open it. Runs after the layout effect.
+  useEffect(() => {
+    if (!wantsDrawer) return;
+    drawerRequested.value = false;
+    dispatch({ type: "focus", narrow });
+  }, [wantsDrawer, narrow]);
   const showDrawer = narrow && open && selectedId.value !== null;
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back.

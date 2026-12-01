@@ -125,6 +125,7 @@ describe("single keys", () => {
     expect(decide(k("f"), blocked, true).action).toBeNull();
     expect(decide(key({ ctrlKey: true }), { ...panel, blocked: true }, false).action).toBeNull();
     expect(decide(k("?", { shiftKey: true }), blocked, true).action).toBe("help");
+    expect(decide(k("?", { shiftKey: true }), { ...panel, noHelp: true }, true).action).toBeNull();
   });
   it("still swallows the bookmark shortcut while blocked", () => {
     const r = decide(key({ key: "d", ctrlKey: true }), { ...panel, blocked: true }, false);

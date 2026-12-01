@@ -1,15 +1,8 @@
-import { ICON_ACTIONS, type IconAction } from "../../../shared/dto";
-import { setIconAction, uiSettings } from "../../state/bg-client";
-import { online } from "../../state/bg-client";
 import { signal } from "@preact/signals";
+import { ICON_ACTIONS, type IconAction } from "../../../shared/dto";
+import { online, setIconAction, uiSettings } from "../../state/bg-client";
 import { ShortcutList } from "../intercept/ShortcutSheet";
-import { iconActionNote } from "./icon-action-note";
-
-const LABELS: Record<IconAction, string> = {
-  popup: "Popup",
-  sidepanel: "Side panel",
-  dashboard: "Dashboard",
-};
+import { ICON_ACTION_LABELS as LABELS, iconActionNote } from "./icon-action-note";
 
 /** What the user last picked here; the effective mode comes back from the background. */
 const requested = signal<IconAction | null>(null);
