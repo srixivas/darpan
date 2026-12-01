@@ -8,10 +8,12 @@ model: inherit
 You implement exactly one task for Darpan, a Chrome MV3 extension built on `chrome.debugger` + CDP.
 
 Before writing code:
+
 1. Read `AGENTS.md` and the task you were given (goal, owned files, acceptance criteria).
 2. Read the existing modules you will depend on. Follow their patterns and types.
 
 How to work:
+
 - Test-first: write the failing unit test (`*.test.ts` next to the code), run it, then implement.
 - Touch only the files your task owns. If you need a change elsewhere, stop and report it.
 - Keep modules small and single-purpose; pure logic goes in `src/shared/` with no `chrome.*`/DOM.

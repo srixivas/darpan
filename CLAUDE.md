@@ -1,6 +1,7 @@
 @AGENTS.md
 
 ## Claude Code notes
+
 - Orchestrate phase work with the agents in `.claude/agents/`. Give each subagent a self-contained
   task: goal, files it owns, acceptance tests, and the rules above that apply.
 - Run independent tasks in parallel, each in its own worktree; never let two agents edit the same file.

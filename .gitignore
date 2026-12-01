@@ -30,3 +30,6 @@ Thumbs.db
 .vscode/
 *.swp
 *.log
+
+# Agent workflow scratch
+.superpowers/
