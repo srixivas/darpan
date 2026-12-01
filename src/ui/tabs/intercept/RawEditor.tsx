@@ -3,7 +3,7 @@ import { highlightSelectionMatches } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
-import { darkTheme } from "../../components/cm-theme";
+import { editorTheme } from "../../components/cm-theme";
 import { editorKeymap } from "../../format/raw-keys";
 import { rawLanguage } from "../../format/raw-lang";
 
@@ -48,7 +48,7 @@ export function RawEditor({ initial, original, edited, onChange }: Props) {
           EditorView.updateListener.of((u) => {
             if (u.docChanged) change.current(u.state.doc.toString());
           }),
-          darkTheme,
+          editorTheme,
         ],
       }),
     });

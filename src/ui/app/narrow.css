@@ -1,0 +1,85 @@
+/* Narrow: side panel, popup, or a collapsed dashboard window. */
+.layout-narrow .app-header {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 12px;
+}
+
+.layout-narrow .surface-name {
+  display: none;
+}
+
+.layout-narrow .tabs {
+  order: 3;
+  flex: 1 1 100%;
+}
+
+.layout-narrow .tab {
+  flex: 1;
+  padding: 4px 8px;
+}
+
+.layout-narrow .status {
+  margin-left: auto;
+}
+
+.layout-narrow .history {
+  grid-template-rows: 1fr;
+}
+
+.layout-narrow .history-list {
+  border-bottom: 0;
+}
+
+.layout-narrow .hrow {
+  grid-template-columns: 52px minmax(0, 1fr) 48px;
+  padding: 0 8px;
+}
+
+.layout-narrow .hrow .c-id,
+.layout-narrow .hrow .c-host,
+.layout-narrow .hrow .c-len,
+.layout-narrow .hrow .c-mime,
+.layout-narrow .hrow .c-time,
+.layout-narrow .hrow .c-dur {
+  display: none;
+}
+
+.layout-narrow .intercept-bar,
+.layout-narrow .results,
+.layout-narrow .bulk-confirm {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 12px;
+}
+
+.layout-narrow .intercept-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(96px, 35%) minmax(0, 1fr);
+}
+
+.layout-narrow .queue {
+  border-right: 0;
+  border-bottom: 1px solid var(--border);
+  overflow: auto;
+}
+
+.layout-narrow .item-panel {
+  overflow: auto;
+}
+
+.layout-narrow .item-panel .cm-host {
+  flex: 1 0 160px;
+}
+
+.layout-narrow .item-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.layout-narrow .scope-grid {
+  grid-template-columns: 1fr;
+}

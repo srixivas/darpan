@@ -1,0 +1,199 @@
+.intercept {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.intercept-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.scope {
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.scope-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.scope textarea {
+  display: block;
+  width: 100%;
+  font-family: var(--mono);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.scope-error,
+.err,
+.note.warn {
+  color: var(--danger);
+}
+
+.intercept-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 40%) 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 4px;
+  border-right: 1px solid var(--border);
+}
+
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.queue-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  outline: none;
+}
+
+.qitem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.qitem.selected {
+  background: var(--selected);
+}
+
+.q-url {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-meta {
+  color: var(--muted);
+}
+
+.stage {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--chip-bg);
+  font-size: 10px;
+}
+
+.stage.response {
+  background: var(--warn-bg);
+}
+
+.item-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.note {
+  margin: 0;
+  padding: 2px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.item-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+}
+
+.warnings {
+  margin: 0;
+  padding: 4px 16px 8px 32px;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.qrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qrow .qitem {
+  flex: 1;
+  min-width: 0;
+}
+
+.bulk-confirm,
+.results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.results .warnings {
+  padding-left: 16px;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.shortcut-sheet {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.shortcut-sheet dl {
+  margin: 0 0 8px;
+}
+
+.shortcut-row {
+  display: flex;
+  gap: 12px;
+}
+
+.shortcut-row dt {
+  min-width: 150px;
+}
+
+.shortcut-row dd {
+  margin: 0;
+}

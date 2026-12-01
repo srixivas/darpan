@@ -1,0 +1,38 @@
+/* Monochrome carries status in symbol and weight, since hue is unavailable. */
+:root[data-theme="monochrome"] .s2xx::before {
+  content: "✓ ";
+}
+
+:root[data-theme="monochrome"] .s3xx::before {
+  content: "→ ";
+}
+
+:root[data-theme="monochrome"] .s4xx::before {
+  content: "! ";
+}
+
+:root[data-theme="monochrome"] .s5xx::before,
+:root[data-theme="monochrome"] .failed::before {
+  content: "✕ ";
+}
+
+:root[data-theme="monochrome"] .s4xx,
+:root[data-theme="monochrome"] .s5xx,
+:root[data-theme="monochrome"] .failed {
+  font-weight: 700;
+}
+
+:root[data-theme="monochrome"] .s5xx,
+:root[data-theme="monochrome"] .failed {
+  text-decoration: underline;
+}
+
+:root[data-theme="monochrome"] .dot {
+  background: transparent;
+  border: 2px solid var(--dot-off);
+}
+
+:root[data-theme="monochrome"] .dot.on {
+  background: var(--dot-on);
+  border-color: var(--dot-on);
+}
