@@ -1,0 +1,98 @@
+import type { HistorySummaryDto } from "../../../shared/dto";
+import { ROW_HEIGHT } from "../../components/VirtualTable";
+import { formatBytes, formatDuration, formatTime, splitUrl, statusClass } from "./columns";
+
+const BADGES: Record<string, string> = {
+  iframe: "iframe",
+  worker: "worker",
+  service_worker: "SW",
+};
+
+type Props = {
+  index: number;
+  entry: HistorySummaryDto;
+  top: number;
+  selected: boolean;
+  onSelect: () => void;
+};
+
+export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) {
+  const { host, path } = splitUrl(e.url);
+  const cls = statusClass(e);
+  const badge = BADGES[e.contextType];
+  return (
+    <div
+      class={selected ? "hrow selected" : "hrow"}
+      role="row"
+      aria-selected={selected}
+      aria-rowindex={index + 2}
+      data-testid="history-row"
+      data-id={e.id}
+      style={{ top: `${top}px`, height: `${ROW_HEIGHT}px` }}
+      onClick={onSelect}
+    >
+      <span role="gridcell" class="c-id">
+        {e.id}
+      </span>
+      <span role="gridcell" class="c-method">
+        {e.method}
+      </span>
+      <span role="gridcell" class="c-host" title={host}>
+        {host}
+      </span>
+      <span role="gridcell" class="c-path" title={e.url}>
+        {badge && <span class="badge">{badge}</span>}
+        {path}
+      </span>
+      <span role="gridcell" class={`c-status ${cls}`} title={e.error}>
+        {e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
+      </span>
+      <span role="gridcell" class="c-len">
+        {formatBytes(e.responseBytes ?? e.encodedBytes)}
+      </span>
+      <span role="gridcell" class="c-mime">
+        {e.mimeType ?? ""}
+      </span>
+      <span role="gridcell" class="c-time">
+        {formatTime(e.startedAt)}
+      </span>
+      <span role="gridcell" class="c-dur">
+        {formatDuration(e.durationMs)}
+      </span>
+    </div>
+  );
+}
+
+export function HistoryHeader() {
+  return (
+    <div class="hrow hhead" role="row" aria-rowindex={1}>
+      <span role="columnheader" class="c-id">
+        #
+      </span>
+      <span role="columnheader" class="c-method">
+        Method
+      </span>
+      <span role="columnheader" class="c-host">
+        Host
+      </span>
+      <span role="columnheader" class="c-path">
+        Path
+      </span>
+      <span role="columnheader" class="c-status">
+        Status
+      </span>
+      <span role="columnheader" class="c-len">
+        Length
+      </span>
+      <span role="columnheader" class="c-mime">
+        MIME
+      </span>
+      <span role="columnheader" class="c-time">
+        Time
+      </span>
+      <span role="columnheader" class="c-dur">
+        Duration
+      </span>
+    </div>
+  );
+}

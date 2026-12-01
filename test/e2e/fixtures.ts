@@ -1,4 +1,4 @@
-import { test as base, chromium, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, expect, chromium, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
 import { startTestServer } from "../server/server";
 
@@ -40,4 +40,19 @@ export const test = base.extend<Fixtures>({
     });
   },
 });
+/** Select the given tab in the attach bar, click Attach and wait for the attached state. */
+export async function attachTo(ui: Page, target: Page): Promise<void> {
+  const option = ui.getByTestId("attach-select").locator("option", { hasText: target.url() });
+  await expect(option).toHaveCount(1);
+  await ui
+    .getByTestId("attach-select")
+    .selectOption((await option.getAttribute("value")) as string);
+  await ui.getByTestId("tab-history").click();
+  await ui.getByTestId("attach-button").click();
+  await expect(ui.getByTestId("session-status")).toContainText("attached:");
+}
+
+export function historyRow(ui: Page, pathname: string) {
+  return ui.getByTestId("history-row").filter({ has: ui.locator(`.c-path[title$="${pathname}"]`) });
+}
 export { expect } from "@playwright/test";

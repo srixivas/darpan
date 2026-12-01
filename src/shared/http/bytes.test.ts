@@ -8,9 +8,19 @@ describe("base64", () => {
   });
 
   it("round-trips a 3 MB buffer", () => {
-    const bytes = new Uint8Array(3 * 1024 * 1024);
-    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + (i >> 8)) & 0xff;
-    expect(base64ToBytes(bytesToBase64(bytes))).toEqual(bytes);
+    const N = 3 * 1024 * 1024;
+    const bytes = new Uint8Array(N);
+    for (let i = 0; i < N; i++) bytes[i] = (i * 31 + 7) & 0xff;
+    const out = base64ToBytes(bytesToBase64(bytes));
+    expect(out.length).toBe(N);
+    let firstMismatch = -1;
+    for (let i = 0; i < N; i++) {
+      if (out[i] !== bytes[i]) {
+        firstMismatch = i;
+        break;
+      }
+    }
+    expect(firstMismatch).toBe(-1);
   });
 
   it("handles empty input", () => {

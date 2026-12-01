@@ -154,8 +154,10 @@ export function createSessionManager(deps: {
 
   async function restore(): Promise<void> {
     // Load first: an epoch taken with nothing to restore would strand an attach already in flight.
+    const e0 = epoch;
     const rec = await store.load();
-    if (!rec || state.kind !== "detached") return;
+    // Any attach/detach during the load owns the state now; restoring would undo the user's choice.
+    if (epoch !== e0 || !rec || state.kind !== "detached") return;
     const gen = ++epoch;
     const id = rec.tabId;
     tabId = id;

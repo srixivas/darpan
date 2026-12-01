@@ -1,5 +1,6 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2022"], "types": ["node"] },
-  "include": ["test", "*.ts", "*.js"]
+  "include": ["test", "*.ts", "*.js"],
+  "exclude": ["test/e2e"]
 }

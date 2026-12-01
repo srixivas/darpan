@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HistorySummaryDto } from "../../shared/dto";
+import type { UiToBg } from "../../shared/messages";
+
+const e = (id: number, status?: number): HistorySummaryDto => ({
+  id,
+  requestId: `r${id}`,
+  contextType: "page",
+  resourceType: "XHR",
+  startedAt: id,
+  state: "complete",
+  flags: { preflight: false, fromCache: false, redirected: false, requestBodyIncomplete: false },
+  method: "GET",
+  url: "https://example.com/",
+  ...(status === undefined ? {} : { status }),
+});
+
+class FakePort {
+  sent: UiToBg[] = [];
+  private messageListeners: ((m: unknown) => void)[] = [];
+  private disconnectListeners: (() => void)[] = [];
+  onMessage = { addListener: (fn: (m: unknown) => void) => this.messageListeners.push(fn) };
+  onDisconnect = { addListener: (fn: () => void) => this.disconnectListeners.push(fn) };
+  postMessage(m: UiToBg): void {
+    this.sent.push(m);
+  }
+  disconnect(): void {}
+  receive(m: unknown): void {
+    for (const fn of this.messageListeners) fn(m);
+  }
+  drop(): void {
+    for (const fn of this.disconnectListeners) fn();
+  }
+}
+
+const detached = { kind: "detached" } as const;
+const snapshot = (entries: HistorySummaryDto[]) => ({
+  type: "snapshot",
+  state: detached,
+  entries,
+});
+
+let ports: FakePort[];
+
+async function load() {
+  vi.resetModules();
+  return import("./bg-client");
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  ports = [];
+  vi.stubGlobal("chrome", {
+    runtime: {
+      lastError: undefined,
+      connect: () => {
+        const p = new FakePort();
+        ports.push(p);
+        return p;
+      },
+    },
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("bg-client", () => {
+  it("is unsynced until the snapshot and again after a reconnect", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    expect(c.synced.value).toBe(false);
+    ports[0]?.receive(snapshot([e(1)]));
+    expect(c.synced.value).toBe(true);
+    ports[0]?.drop();
+    expect(c.online.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(ports).toHaveLength(2);
+    expect(c.synced.value).toBe(false);
+    expect(c.history.value.ids).toEqual([]);
+    ports[1]?.receive(snapshot([e(1), e(2)]));
+    expect(c.synced.value).toBe(true);
+    expect(c.history.value.ids).toEqual([1, 2]);
+    stop();
+  });
+
+  it("a snapshot replaces the store", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive(snapshot([e(1), e(2)]));
+    ports[0]?.receive(snapshot([e(3)]));
+    expect(c.history.value.ids).toEqual([3]);
+    stop();
+  });
+
+  it("upserts before the snapshot apply, then the snapshot wins", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive({ type: "history", upserts: [e(5), e(6)] });
+    expect(c.history.value.ids).toEqual([5, 6]);
+    ports[0]?.receive(snapshot([e(5, 200)]));
+    expect(c.history.value.ids).toEqual([5]);
+    expect(c.history.value.byId.get(5)?.status).toBe(200);
+    stop();
+  });
+
+  it("an empty snapshot from another page's clear empties the store", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive(snapshot([e(1), e(2)]));
+    ports[0]?.receive(snapshot([]));
+    expect(c.history.value.ids).toEqual([]);
+    stop();
+  });
+
+  it("clearHistory sends only the clear command", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive(snapshot([e(1)]));
+    const before = ports[0]?.sent.length ?? 0;
+    c.clearHistory();
+    expect(c.history.value.ids).toEqual([]);
+    expect(ports[0]?.sent.slice(before)).toEqual([{ type: "clearHistory" }]);
+    stop();
+  });
+
+  it("surfaces and dismisses errors", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive({ type: "error", message: "boom" });
+    expect(c.lastError.value).toBe("boom");
+    c.dismissError();
+    expect(c.lastError.value).toBeNull();
+    stop();
+  });
+});

@@ -1,0 +1,51 @@
+import { useMemo } from "preact/hooks";
+import type { HistoryEntryDto } from "../../../shared/dto";
+import { MessagePane } from "../../components/MessagePane";
+import { buildMessageView } from "../../format/message-view";
+
+export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefined }) {
+  const request = useMemo(
+    () =>
+      entry
+        ? buildMessageView({
+            kind: "request",
+            message: entry.request,
+            bodyIncomplete: entry.flags.requestBodyIncomplete,
+          })
+        : null,
+    [entry],
+  );
+  const response = useMemo(
+    () =>
+      entry?.response ? buildMessageView({ kind: "response", message: entry.response }) : null,
+    [entry],
+  );
+  if (entry === undefined) return <div class="detail-empty">Select a request</div>;
+  if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
+  return (
+    <div class="detail">
+      {request && (
+        <MessagePane
+          key={`${entry.id}-request`}
+          title="Request"
+          testId="detail-request"
+          view={request}
+        />
+      )}
+      {response ? (
+        <MessagePane
+          key={`${entry.id}-response`}
+          title="Response"
+          testId="detail-response"
+          view={response}
+        />
+      ) : (
+        <div class="detail-empty" data-testid="detail-response">
+          {entry.state === "failed"
+            ? `Failed: ${entry.error ?? "unknown error"}`
+            : "No response yet"}
+        </div>
+      )}
+    </div>
+  );
+}
