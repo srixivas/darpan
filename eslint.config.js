@@ -16,8 +16,30 @@ export default tseslint.config(
   {
     files: ["src/shared/**/*.ts"],
     rules: {
-      "no-restricted-globals": ["error", "chrome", "document", "window"],
-      "no-restricted-imports": ["error", { patterns: ["preact", "preact/*", "@preact/*"] }],
+      "no-restricted-globals": [
+        "error",
+        "chrome",
+        "document",
+        "window",
+        "self",
+        "navigator",
+        "globalThis",
+        "fetch",
+        "localStorage",
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            "preact",
+            "preact/*",
+            "@preact/*",
+            "**/ui/**",
+            "**/background/**",
+            "**/store/**",
+          ],
+        },
+      ],
     },
   },
 );

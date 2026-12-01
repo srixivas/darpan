@@ -1,3 +1,4 @@
+import { isTrustedUiSender } from "../shared/trusted-sender";
 import { isUiToBg, PORT_NAME, type BgToUi } from "../shared/messages";
 
 const UI_PATH = "src/ui/index.html";
@@ -7,7 +8,14 @@ chrome.action.onClicked.addListener(() => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== PORT_NAME || port.sender?.id !== chrome.runtime.id) return port.disconnect();
+  const trusted =
+    port.name === PORT_NAME &&
+    port.sender !== undefined &&
+    isTrustedUiSender(port.sender, chrome.runtime.id, chrome.runtime.getURL("src/ui/"));
+  if (!trusted) {
+    port.disconnect();
+    return;
+  }
   port.onMessage.addListener((msg: unknown) => {
     if (!isUiToBg(msg)) return;
     if (msg.type === "ping") {

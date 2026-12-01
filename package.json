@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Chrome MV3 extension: HTTP history, intercept and repeater over CDP.",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "license": "UNLICENSED",
   "scripts": {
@@ -28,7 +28,7 @@
     "@playwright/test": "^1.65.1",
     "@preact/preset-vite": "^2.10.6",
     "@types/chrome": "^0.3.9",
-    "@types/node": "^26.6.11",
+    "@types/node": "^22",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "prettier": "^3.10.1",
