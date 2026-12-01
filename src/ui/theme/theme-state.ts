@@ -10,12 +10,13 @@ export const themeSetting = signal<ThemeSetting>(DEFAULT_THEME);
 /** The profile actually applied to the page. */
 export const activeTheme = signal<ThemeId>(DEFAULT_THEME);
 
-function apply(setting: ThemeSetting): void {
+/** `persist: false` is for the storage-failure fallback, which must not overwrite the mirror. */
+function apply(setting: ThemeSetting, persist = true): void {
   themeSetting.value = setting;
   const id = resolveTheme(setting, window.matchMedia(DARK_QUERY).matches);
   activeTheme.value = id;
   document.documentElement.dataset["theme"] = id;
-  mirror(setting);
+  if (persist) mirror(setting);
 }
 
 /** Lets /theme-boot.js paint the right colours synchronously on the next page load. */
@@ -56,7 +57,7 @@ export async function initTheme(): Promise<() => void> {
     const stored = await chrome.storage.local.get(THEME_KEY);
     if (!changedDuringLoad) apply(parseThemeSetting(stored[THEME_KEY]));
   } catch {
-    if (!changedDuringLoad) apply(DEFAULT_THEME);
+    if (!changedDuringLoad) apply(DEFAULT_THEME, false);
   }
   return () => {
     chrome.storage.onChanged.removeListener(onStorage);

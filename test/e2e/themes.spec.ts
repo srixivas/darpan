@@ -3,6 +3,8 @@ import { test, expect, attachTo, historyRow } from "./fixtures";
 import { openSurface } from "./surfaces-helpers";
 
 const theme = (page: Page) => page.locator("html").getAttribute("data-theme");
+const colorScheme = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
 const editorBackground = (page: Page) =>
   page
     .locator(".cm-editor")
@@ -36,6 +38,7 @@ test("theme choice recolours the dashboard, an open side panel and the editors, 
   await pick(ui, "light");
   await expect.poll(() => theme(ui)).toBe("light");
   await expect.poll(() => theme(side)).toBe("light");
+  await expect.poll(() => colorScheme(ui)).toBe("light");
   await ui.getByTestId("tab-history").click();
   await expect.poll(() => editorBackground(ui)).not.toBe(before);
 
@@ -43,6 +46,8 @@ test("theme choice recolours the dashboard, an open side panel and the editors, 
   await expect.poll(() => theme(ui)).toBe("light");
   await pick(ui, "dracula");
   await expect.poll(() => theme(side)).toBe("dracula");
+  await expect.poll(() => colorScheme(ui)).toBe("dark");
+  await expect.poll(() => colorScheme(side)).toBe("dark");
   const reopened = await openUi();
   await expect.poll(() => theme(reopened)).toBe("dracula");
 });

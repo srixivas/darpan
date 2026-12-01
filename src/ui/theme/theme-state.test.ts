@@ -74,9 +74,11 @@ describe("theme state", () => {
         },
       },
     });
+    local[THEME_KEY] = "light";
     await initTheme();
     expect(listeners).toHaveLength(1);
     expect(dataset["theme"]).toBe("darpan-dark");
+    expect(local[THEME_KEY]).toBe("light");
   });
 
   it("keeps a change that arrives while the initial read is pending", async () => {

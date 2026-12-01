@@ -88,19 +88,16 @@ describe("theme-boot.js", () => {
       localStorage: { getItem: () => stored },
       matchMedia: () => ({ matches: systemDark }),
     });
-    return { theme: attrs["data-theme"], scheme: style["colorScheme"] };
+    return { theme: attrs["data-theme"] };
   }
 
-  it.each(PROFILES.map((p) => [p.id, p.isDark] as const))(
-    "applies %s with the right color-scheme",
-    (id, isDark) => {
-      expect(boot(id, !isDark)).toEqual({ theme: id, scheme: isDark ? "dark" : "light" });
-    },
-  );
+  it.each(PROFILES.map((p) => [p.id, p.isDark] as const))("applies %s", (id, isDark) => {
+    expect(boot(id, !isDark)).toEqual({ theme: id });
+  });
 
   it("resolves system and falls back to the default", () => {
-    expect(boot("system", false)).toEqual({ theme: "light", scheme: "light" });
-    expect(boot("system", true)).toEqual({ theme: "darpan-dark", scheme: "dark" });
+    expect(boot("system", false)).toEqual({ theme: "light" });
+    expect(boot("system", true)).toEqual({ theme: "darpan-dark" });
     expect(boot(null, false).theme).toBe("darpan-dark");
     expect(boot("bogus", false).theme).toBe("darpan-dark");
   });

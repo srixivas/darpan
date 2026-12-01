@@ -1,6 +1,7 @@
 // Classic script run from <head> before the stylesheets (MV3 forbids inline scripts), so the
 // first paint already has the right colours. chrome.storage.local stays the source of truth;
 // theme-state.ts mirrors the setting into localStorage and corrects it after load.
+// color-scheme comes from tokens.css via data-theme, so it follows later theme switches.
 // The id list must match src/ui/theme/profiles (a unit test runs this file against it).
 (function () {
   var root = document.documentElement;
@@ -24,5 +25,4 @@
     // Storage unavailable: keep the default.
   }
   root.setAttribute("data-theme", id);
-  root.style.colorScheme = light[id] ? "light" : "dark";
 })();
