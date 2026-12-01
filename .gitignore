@@ -1,0 +1,32 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Test artifacts
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# Local planning, scratch and personal context (never commit)
+.plans/
+.claude/settings.local.json
+.claude/worktrees/
+.worktrees/
+
+# Secrets & env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.log
