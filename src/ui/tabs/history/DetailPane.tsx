@@ -4,7 +4,14 @@ import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
 import { buildMessageView } from "../../format/message-view";
 
-export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefined }) {
+export function DetailPane({
+  entry,
+  hiddenByFilter = false,
+}: {
+  entry: HistoryEntryDto | null | undefined;
+  /** The selected request exists but the History filter hides it. */
+  hiddenByFilter?: boolean;
+}) {
   const request = useMemo(
     () =>
       entry
@@ -21,6 +28,13 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
       entry?.response ? buildMessageView({ kind: "response", message: entry.response }) : null,
     [entry],
   );
+  if (hiddenByFilter) {
+    return (
+      <div class="detail-empty" data-testid="detail-hidden">
+        The selected request is hidden by the filter.
+      </div>
+    );
+  }
   if (entry === undefined) return <div class="detail-empty">Select a request</div>;
   if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
   return (

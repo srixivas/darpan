@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
-import { visibleIds } from "../../state/history-filter";
+import { filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
@@ -39,14 +39,21 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
+  const hiddenRef = useRef(false);
   const wantsDrawer = drawerRequested.value;
   // Consumed once, so a later layout change cannot re-open it. Runs after the layout effect.
   useEffect(() => {
     if (!wantsDrawer) return;
     drawerRequested.value = false;
+    // Another surface asked for an entry the filter hides: show it rather than a blank panel.
+    if (hiddenRef.current) filterInput.value = "";
     dispatch({ type: "focus", narrow });
   }, [wantsDrawer, narrow]);
-  const showDrawer = narrow && open && selectedHistoryId.value !== null;
+  const selected = selectedHistoryId.value;
+  // The selection survives a filter that hides it (the filter may be mid-edit), but the detail
+  // must not claim a row the list does not show.
+  const hidden = selected !== null && byId.has(selected) && !ids.includes(selected);
+  const showDrawer = narrow && open && selected !== null && !hidden;
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back.
   useEffect(() => {
@@ -73,6 +80,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     // Only a synced store can say an id is gone; after a reconnect it is empty until the snapshot.
     else if (synced.value) selectedHistoryId.value = null;
   }, [id, summary, synced.value]);
+  hiddenRef.current = hidden;
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
   return (
@@ -156,7 +164,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
           </div>
         )
       ) : (
-        <DetailPane entry={id === null ? undefined : detail} />
+        <DetailPane entry={id === null || hidden ? undefined : detail} hiddenByFilter={hidden} />
       )}
     </div>
   );
