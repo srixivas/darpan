@@ -83,11 +83,30 @@ test/e2e/         Playwright specs
 
 ## Workflow
 
-- Check `ROADMAP.md` first and claim an item (status + `in-progress` issue label) before starting it; never start an item another agent has claimed.
+- Check `ROADMAP.md` first and claim an item (status + `in-progress` issue label) before starting it;
+  never start an item another agent has claimed. Remove the item when its PR merges.
 - One branch and one pull request per phase/feature: `phase/<n>-<slug>` or `feat/<slug>`.
 - Conventional commit messages (`feat:`, `fix:`, `test:`, `chore:`, `refactor:`), small and focused.
 - Before a PR: `npm run check` green, e2e green, review done (see the agent team below).
 - Pull requests are merged by the maintainer.
+
+### Orchestration and delegation
+
+- The lead agent owns the plan, task boundaries, integration, final checks, and PR handoff. Delegate
+  bounded implementation, testing, and review tasks to subagents instead of doing every step alone.
+- Give each subagent a self-contained assignment: goal, files it owns, constraints, acceptance tests,
+  and expected report. Use separate worktrees for concurrent edits; never assign overlapping files.
+- Choose the least costly capable model for each task: a fast model such as Luna for mechanical work
+  and focused checks, a coding model such as Sol for ordinary implementation, and a stronger model
+  only for difficult CDP design, debugging, or whole-branch review. Keep the lead's own work focused
+  on decisions and integration.
+- When Superpowers skills are available, inspect and use the relevant skills for brainstorming,
+  planning, test-driven implementation, debugging, and review. Follow their instructions without
+  replacing the repository's architecture, testing, or security rules. If unavailable, use the same
+  plan → implement → verify → review loop directly.
+- Integrate each subagent's result, resolve conflicting assumptions, and run the required checks on
+  the combined branch. Review the staged diff for secrets, PII, and machine-specific paths before
+  committing. Fix review findings and repeat the affected checks before opening the PR.
 
 ## Agent team (`.claude/agents/`)
 
