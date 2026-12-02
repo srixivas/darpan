@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MAX_QUERY_CHARS, compile, globMatch, type FilterEntry } from "./query";
 
-function entry(over: Partial<FilterEntry> & { flags?: Partial<FilterEntry["flags"]> } = {}) {
+type Over = { [K in keyof Omit<FilterEntry, "flags">]?: FilterEntry[K] | undefined } & {
+  flags?: Partial<FilterEntry["flags"]>;
+};
+
+function entry(over: Over = {}): FilterEntry {
   const { flags, ...rest } = over;
   return {
     method: "GET",
+    resourceType: "XHR",
     url: "https://api.example.com/v1/users?id=1",
     status: 200,
     mimeType: "application/json",
@@ -244,9 +249,9 @@ describe("hostile input", () => {
       .fill("a")
       .join(" ")
       .slice(0, MAX_QUERY_CHARS);
-    const t = performance.now();
+    const t = Date.now();
     expect(compile(q).ok).toBe(true);
-    expect(performance.now() - t).toBeLessThan(200);
+    expect(Date.now() - t).toBeLessThan(200);
   });
 
   it("handles pathological quoting and dashes", () => {
@@ -256,9 +261,9 @@ describe("hostile input", () => {
   });
 
   it("glob matching is not exponential", () => {
-    const t = performance.now();
+    const t = Date.now();
     expect(globMatch("*a*a*a*a*a*a*a*a*a*b", "a".repeat(2000))).toBe(false);
-    expect(performance.now() - t).toBeLessThan(200);
+    expect(Date.now() - t).toBeLessThan(200);
   });
 
   it("rejects oversized wildcard patterns", () => {
@@ -281,10 +286,10 @@ describe("hostile input", () => {
     );
     const r = compile("host:h7.* status:2xx -path:/p/1 /q=\\d+/");
     if (!r.ok) throw new Error("compile");
-    const t = performance.now();
+    const t = Date.now();
     const n = rows.filter(r.matches).length;
     expect(n).toBeGreaterThan(0);
-    expect(performance.now() - t).toBeLessThan(1000);
+    expect(Date.now() - t).toBeLessThan(1000);
   });
 });
 

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
+import { visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
+import { FilterBar } from "./FilterBar";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
 function select(id: number): void {
@@ -12,7 +14,7 @@ function select(id: number): void {
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const { ids } = history.value;
+  const ids = visibleIds.value;
   if (ids.length === 0) return;
   e.preventDefault();
   const at = selectedHistoryId.value === null ? -1 : ids.indexOf(selectedHistoryId.value);
@@ -28,7 +30,9 @@ function onKeyDown(e: KeyboardEvent): void {
 const OUTSIDE = ".app-header, .current-tab, .attach-bar";
 
 export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
-  const { ids, byId } = history.value;
+  const { byId } = history.value;
+  const ids = visibleIds.value;
+  const total = history.value.ids.length;
   // Local on purpose: remounting or changing layout must not re-open a stale drawer.
   const [open, dispatch] = useReducer(drawerReducer, false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -73,9 +77,21 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
 
   return (
     <div class="history">
-      <div class="history-list" ref={listRef}>
+      <div
+        class="history-list"
+        ref={listRef}
+        onKeyDown={(e) => {
+          // "/" jumps to the filter, like most log viewers.
+          if (e.key !== "/" || e.target instanceof HTMLInputElement) return;
+          e.preventDefault();
+          listRef.current?.querySelector<HTMLInputElement>('[data-testid="filter-input"]')?.focus();
+        }}
+      >
+        <FilterBar />
         <div class="history-toolbar">
-          <span>{ids.length} requests</span>
+          <span data-testid="filter-count">
+            showing {ids.length} of {total}
+          </span>
           <button type="button" onClick={clearHistory}>
             Clear
           </button>
@@ -88,7 +104,11 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
         >
           <HistoryHeader />
           {ids.length === 0 ? (
-            <div class="detail-empty">History is empty. Attach to a tab to capture requests.</div>
+            <div class="detail-empty">
+              {total === 0
+                ? "History is empty. Attach to a tab to capture requests."
+                : "No requests match the filter."}
+            </div>
           ) : (
             <VirtualTable
               total={ids.length}

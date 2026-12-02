@@ -206,3 +206,40 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 16px 0;
+}
+
+.filter-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.filter-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+}
+
+.filter-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.filter-save {
+  display: flex;
+  gap: 4px;
+}
+
+.filter-save input {
+  width: 110px;
+}
+
+.filter-error {
+  color: var(--danger);
+  font-size: 12px;
+}
