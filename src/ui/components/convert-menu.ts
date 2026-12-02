@@ -1,44 +1,13 @@
-import {
-  base64Decode,
-  base64Encode,
-  hexDecode,
-  hexEncode,
-  htmlDecode,
-  htmlEncode,
-  jwtDecode,
-  type Result,
-  urlDecode,
-  urlEncode,
-} from "../../shared/convert";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { copyText } from "./clipboard";
-
-type Action = {
-  label: string;
-  run: (text: string) => Result;
-  inspectOnly?: boolean;
-};
+import type { ConvertAction } from "./convert-actions";
+import { buildMenu, buildResult, clampToViewport } from "./convert-dom";
 
 type CapturedSelection = {
   from: number;
   to: number;
   text: string;
 };
-
-const actions: Action[] = [
-  { label: "Base64 encode", run: base64Encode },
-  { label: "Base64 decode", run: base64Decode },
-  { label: "Base64 URL-safe encode", run: (s) => base64Encode(s, true) },
-  { label: "URL encode (component)", run: urlEncode },
-  { label: "URL decode (component)", run: urlDecode },
-  { label: "URL encode (form)", run: (s) => urlEncode(s, "form") },
-  { label: "URL decode (form)", run: (s) => urlDecode(s, "form") },
-  { label: "JWT decode", run: jwtDecode, inspectOnly: true },
-  { label: "Hex encode", run: hexEncode },
-  { label: "Hex decode", run: hexDecode },
-  { label: "HTML entity encode", run: htmlEncode },
-  { label: "HTML entity decode", run: htmlDecode },
-];
 
 // Ensures at most one result dialog is open across multiple MessageViewer instances.
 let activeCloseResult: (() => void) | null = null;
@@ -78,8 +47,9 @@ export const convertMenu = ViewPlugin.fromClass(
         const captured = this.captureSelection();
         if (!captured) return;
         event.preventDefault();
+        const caret = this.view.coordsAtPos(this.view.state.selection.main.head);
         const rect = this.view.dom.getBoundingClientRect();
-        this.open(rect.left + 20, rect.top + 20, captured);
+        this.open(caret?.left ?? rect.left + 20, caret?.bottom ?? rect.top + 20, captured);
       }
     };
 
@@ -107,6 +77,11 @@ export const convertMenu = ViewPlugin.fromClass(
 
     private onMenuKeyDown = (event: KeyboardEvent) => {
       if (!this.menu) return;
+      if (event.key === "Tab") {
+        this.close();
+        this.view.focus();
+        return;
+      }
       const items = Array.from(this.menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
       if (items.length === 0) return;
       const current = document.activeElement;
@@ -136,86 +111,51 @@ export const convertMenu = ViewPlugin.fromClass(
 
     private open(x: number, y: number, captured: CapturedSelection) {
       this.close();
-      const menu = document.createElement("div");
-      menu.className = "convert-menu";
-      menu.setAttribute("role", "menu");
-      menu.setAttribute("aria-label", "Convert selection");
-      Object.assign(menu.style, {
-        position: "fixed",
-        left: `${x}px`,
-        top: `${y}px`,
-        zIndex: "1000",
-      });
-      menu.addEventListener("keydown", this.onMenuKeyDown);
-      const editable = !this.view.state.readOnly && this.view.contentDOM.isContentEditable;
-      for (const action of actions) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.setAttribute("role", "menuitem");
-        button.textContent = action.label;
-        button.addEventListener("click", () => {
-          const result = action.run(captured.text);
+      const menu = buildMenu(x, y, {
+        onKeyDown: this.onMenuKeyDown,
+        onCopy: () => {
           this.close();
-          if (!result.ok) {
-            this.showResult(`Conversion failed: ${result.error}`, false);
-            return;
-          }
-          if (editable && !action.inspectOnly) {
-            if (captured.to <= this.view.state.doc.length) {
-              this.view.dispatch({
-                changes: { from: captured.from, to: captured.to, insert: result.value },
-                selection: { anchor: captured.from + result.value.length },
-                userEvent: "input.convert",
-              });
-            }
-            this.view.focus();
-          } else {
-            this.showResult(result.value, true);
-          }
-        });
-        menu.append(button);
-      }
+          void copyText(captured.text);
+          this.view.focus();
+        },
+        onAction: (action) => this.runAction(action, captured),
+      });
       this.menu = menu;
       document.body.append(menu);
-      const rect = menu.getBoundingClientRect();
-      const margin = 8;
-      const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin);
-      const maxTop = Math.max(margin, window.innerHeight - rect.height - margin);
-      menu.style.left = `${Math.min(Math.max(margin, x), maxLeft)}px`;
-      menu.style.top = `${Math.min(Math.max(margin, y), maxTop)}px`;
+      clampToViewport(menu, x, y);
       this.syncDocumentListeners();
       menu.querySelector("button")?.focus();
+    }
+
+    private runAction(action: ConvertAction, captured: CapturedSelection) {
+      const result = action.run(captured.text);
+      this.close();
+      if (!result.ok) {
+        this.showResult(`Conversion failed: ${result.error}`, false);
+        return;
+      }
+      const editable = !this.view.state.readOnly && this.view.contentDOM.isContentEditable;
+      if (editable && !action.inspectOnly && !result.binary) {
+        if (captured.to <= this.view.state.doc.length) {
+          this.view.dispatch({
+            changes: { from: captured.from, to: captured.to, insert: result.value },
+            selection: { anchor: captured.from + result.value.length },
+            userEvent: "input.convert",
+          });
+        }
+        this.view.focus();
+      } else {
+        this.showResult(result.value, true);
+      }
     }
 
     private showResult(value: string, canCopy: boolean) {
       activeCloseResult?.();
       activeCloseResult = this.closeResultBound;
-      const panel = document.createElement("div");
-      panel.className = "convert-result";
-      panel.setAttribute("role", "dialog");
-      panel.setAttribute("aria-label", canCopy ? "Converted value" : "Conversion error");
-      const output = document.createElement("pre");
-      output.textContent = value;
-      panel.append(output);
-      if (canCopy) {
-        const copy = document.createElement("button");
-        copy.type = "button";
-        copy.textContent = "Copy";
-        copy.addEventListener("click", () => {
-          void copyText(value).then((ok) => {
-            copy.textContent = ok ? "Copied" : "Copy failed";
-          });
-        });
-        panel.append(copy);
-      }
-      const close = document.createElement("button");
-      close.type = "button";
-      close.textContent = "Close";
-      close.addEventListener("click", () => {
+      const panel = buildResult(value, canCopy, () => {
         this.closeResult();
         this.view.focus();
       });
-      panel.append(close);
       this.resultPanel = panel;
       document.body.append(panel);
       this.syncDocumentListeners();

@@ -31,7 +31,7 @@ export function MessageViewer({ text, language, testId }: Props) {
         extensions: [
           lineNumbers(),
           EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
+          EditorView.contentAttributes.of({ tabindex: "0", "aria-readonly": "true" }),
           EditorView.lineWrapping,
           convertMenu,
           editorTheme(),
