@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "./fixtures";
+
+// Read the version so a release bump never breaks this check.
+const { version } = JSON.parse(readFileSync("public/manifest.json", "utf8")) as { version: string };
 
 test("UI connects to the background worker", async ({ openUi }) => {
   const page = await openUi();
-  await expect(page.getByTestId("bg-status")).toHaveText("connected v0.0.1");
+  await expect(page.getByTestId("bg-status")).toHaveText(`connected v${version}`);
 });
 
 test("tabs are visible and History opens its panel", async ({ openUi }) => {
