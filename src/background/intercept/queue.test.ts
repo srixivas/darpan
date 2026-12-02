@@ -89,6 +89,24 @@ describe("paused queue persistence", () => {
     expect(s.saved.at(-1)?.map((r) => r.fetchRequestId)).toEqual(["a", "b"]);
   });
 
+  it("reports whether the current snapshot reached the store", async () => {
+    const s = setup({ slow: true });
+    s.queue.add(item("a"));
+    const saved = s.queue.saved();
+    await flush();
+    let settled = false;
+    void saved.then(() => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+    s.open();
+    await expect(saved).resolves.toBe(true);
+
+    s.store.save.mockRejectedValueOnce(new Error("quota"));
+    s.queue.add(item("b"));
+    s.open();
+    await expect(s.queue.saved()).resolves.toBe(false);
+  });
+
   it("writes nothing before the previous lifetime's records are loaded", async () => {
     let loaded!: () => void;
     const ready = new Promise<void>((r) => (loaded = r));
@@ -156,8 +174,11 @@ describe("draft marks", () => {
     s.queue.add(item("x"));
     s.changes.mockClear();
     s.queue.setDraft("x", A, true);
+    expect(s.queue.hasDraft("x", A)).toBe(false);
     s.queue.setDraft("x", B, true);
     expect(s.queue.hasDraft("x")).toBe(true);
+    expect(s.queue.hasDraft("x", A)).toBe(true);
+    expect(s.queue.hasDraft("x", B)).toBe(true);
     s.queue.setDraft("x", A, false);
     expect(s.queue.hasDraft("x")).toBe(true);
     s.queue.setDraft("x", B, false);

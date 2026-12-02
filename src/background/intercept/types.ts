@@ -95,7 +95,8 @@ export interface InterceptEngine {
    * others can warn before forwarding the original. Cleared when the item leaves the queue.
    */
   setDraft(id: string, owner: object, edited: boolean): void;
-  hasDraft(id: string): boolean;
+  /** Whether an item has a draft in any surface other than `excluding`, when supplied. */
+  hasDraft(id: string, excluding?: object): boolean;
   /** Forgets every draft mark of a surface that went away. */
   forgetDrafts(owner: object): void;
   childExtras(child: { sessionId: string; type: string }): Array<{

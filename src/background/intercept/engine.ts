@@ -194,7 +194,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     recover: (tabId) => serial(() => recoverNow(tabId)),
     onChange: (l) => queue.onChange(l),
     setDraft: (id, owner, edited) => queue.setDraft(id, owner, edited),
-    hasDraft: (id) => queue.hasDraft(id),
+    hasDraft: (id, excluding) => queue.hasDraft(id, excluding),
     forgetDrafts: (owner) => queue.forgetDrafts(owner),
     childExtras(child) {
       const list = patterns();

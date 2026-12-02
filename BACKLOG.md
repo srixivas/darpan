@@ -30,8 +30,8 @@ picked up; delete it when done.
 - Remember the curl "include cookies" choice.
 - Rework the queue listbox so checkboxes are not children of the listbox (currently `role=none`
   wrapper rows).
-- Response-stage edits of compressed bodies without a `Content-Length` (most chunked gzip/br) are
-  headers/status only, since the decoded size can't be bounded before `getResponseBody`. Spike
+- Response-stage edits of compressed bodies are headers/status only, since `Content-Length` is the
+  encoded size and the decoded size can't be bounded before `getResponseBody`. Spike
   `Fetch.takeResponseBodyAsStream` + `IO.read` for a byte-bounded read (the response must then be
   fulfilled, never continued).
 - The queue-full overflow count resets only when the queue empties; consider a dismiss button.
@@ -73,7 +73,6 @@ picked up; delete it when done.
 - Split `intercept/engine.test.ts` into request, response and recovery files.
 - `intercept/paused.ts` is a grab-bag (ids, conversion, records, scope checks); split it by concept.
 - Clear `mustTerminate` when a timed-out body read later resolves.
-- Start a response body read only after the `readPending` save has landed (`queue.saved()`).
 - Stop logging auto-continue errors for pauses Chrome no longer knows ("Invalid InterceptionId").
 - Surface a failed root `Fetch.enable` as intercept state, not a silent no-op.
 - Summarize the key CDP facts (P1 and P3b findings) in `DECISIONS.md`; `.plans/` is private.

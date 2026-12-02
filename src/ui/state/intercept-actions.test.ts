@@ -258,12 +258,21 @@ describe("items edited in another window", () => {
   });
 
   it("a surface holding its own draft forwards it without asking", () => {
-    const a = item("a", { hasDraft: true });
+    const a = item("a");
     setQueue([a]);
     edit(a);
     actions.forward(a);
     expect(elsewhereConfirm.value).toBeNull();
     expect(sent[0]).toMatchObject({ id: "a", raw: `${a.raw}X` });
+  });
+
+  it("asks when this surface and another surface both hold a draft", () => {
+    const a = item("a", { hasDraft: true });
+    setQueue([a]);
+    edit(a);
+    actions.forward(a);
+    expect(sent).toEqual([]);
+    expect(elsewhereConfirm.value).toMatchObject({ action: "forward" });
   });
 
   it("does nothing on confirm when the item has left the queue meanwhile", () => {
@@ -284,5 +293,16 @@ describe("items edited in another window", () => {
     expect(bulkConfirm.value).toMatchObject({ editedCount: 0, elsewhereCount: 1 });
     actions.resolveBulk("originals");
     expect(sent).toEqual([{ type: "intercept.forwardMany", ids: ["a", "b"] }]);
+  });
+
+  it("bulk drop asks before discarding edits held elsewhere", () => {
+    const a = item("a", { hasDraft: true });
+    const b = item("b");
+    setQueue([a, b]);
+    actions.dropMany(["a", "b"]);
+    expect(sent).toEqual([]);
+    expect(bulkConfirm.value).toMatchObject({ action: "drop", elsewhereCount: 1 });
+    actions.resolveBulk("drop");
+    expect(sent).toEqual([{ type: "intercept.dropMany", ids: ["a", "b"] }]);
   });
 });

@@ -101,10 +101,21 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
 
   /** Starts the body read of a queued item marked readPending (see onPaused). */
   function startRead(item: PausedItem): void {
-    const read = loadResponseBody(cdp, item).then(({ body, stuck }) => {
-      reads.delete(item.id);
-      setBody(item.id, body, stuck);
-    });
+    const read = queue
+      .saved()
+      .then(async (saved) => {
+        if (!saved) {
+          setBody(
+            item.id,
+            { base64: "", unavailable: "body not loaded: paused state could not be saved" },
+            false,
+          );
+          return;
+        }
+        const { body, stuck } = await loadResponseBody(cdp, item);
+        setBody(item.id, body, stuck);
+      })
+      .finally(() => reads.delete(item.id));
     reads.set(item.id, read);
   }
 

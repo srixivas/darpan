@@ -15,7 +15,7 @@ export function isEdited(drafts: Drafts, item: PausedItemDto): boolean {
 
 /** Another Darpan window holds an unsent edit this one can't send: forwarding here loses it. */
 export function editedElsewhere(drafts: Drafts, item: PausedItemDto): boolean {
-  return item.hasDraft && !drafts.has(item.id);
+  return item.hasDraft;
 }
 
 /** What to tell the background: ids that gained a draft, then ids that lost one. */

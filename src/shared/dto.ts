@@ -83,7 +83,7 @@ export type PausedItemDto = {
   setCookies: string[];
   /** An endless body: an unedited forward fails the request instead of continuing it. */
   streaming: boolean;
-  /** Some UI surface holds an unsent edit of this item. */
+  /** Another UI surface holds an unsent edit of this item. */
   hasDraft: boolean;
 };
 

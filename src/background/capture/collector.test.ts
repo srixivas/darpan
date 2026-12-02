@@ -265,6 +265,42 @@ describe("collector", () => {
     expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(true);
   });
 
+  it("skips a compressed body when no decoded byte count was observed", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "gzip" } }),
+    );
+    // Cached and service-worker responses may finish without dataReceived. The encoded size is
+    // not a safe proxy because getResponseBody would materialize the decoded body.
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 1 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    expect(s.collector.entries()[0]?.response?.body).toEqual({
+      base64: "",
+      unavailable: "compressed body size unknown",
+    });
+  });
+
+  it("detects compression in a later combined response header", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "identity" } }),
+    );
+    s.emit(
+      "responseReceivedExtraInfo",
+      fx.responseExtra("r1", { "Content-Encoding": "identity, gzip" }),
+    );
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 1 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+  });
+
   it("counts decoded bytes per hop: a redirect's bytes don't count for the next", async () => {
     const s = setup({ maxBodyBytes: 10 });
     s.collector.start(TAB);

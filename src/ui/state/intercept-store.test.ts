@@ -124,12 +124,12 @@ describe("summarizeResults", () => {
 });
 
 describe("editedElsewhere", () => {
-  it("is true only when another surface holds the draft", () => {
+  it("uses the per-surface foreign-draft flag even when a local draft also exists", () => {
     const a = item("a", { hasDraft: true });
     expect(editedElsewhere(new Map(), a)).toBe(true);
-    // The local draft is what this surface would send, so nothing is lost here.
-    expect(editedElsewhere(new Map([["a", "x"]]), a)).toBe(false);
+    expect(editedElsewhere(new Map([["a", "x"]]), a)).toBe(true);
     expect(editedElsewhere(new Map(), item("b"))).toBe(false);
+    expect(editedElsewhere(new Map([["b", "x"]]), item("b"))).toBe(false);
   });
 });
 

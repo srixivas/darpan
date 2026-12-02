@@ -76,14 +76,14 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     for (const p of [...ports.keys()]) post(p, msg);
   };
 
-  const interceptDto = () =>
-    toInterceptDto(intercept.getState(), intercept.queue(), (id) => intercept.hasDraft(id));
+  const interceptDto = (port: PortLike) =>
+    toInterceptDto(intercept.getState(), intercept.queue(), (id) => intercept.hasDraft(id, port));
 
-  const snapshot = (): BgToUi => ({
+  const snapshot = (port: PortLike): BgToUi => ({
     type: "snapshot",
     state: toStateDto(manager.getState()),
     entries: collector.entries().map((e) => toSummaryDto(toSummary(e))),
-    intercept: interceptDto(),
+    intercept: interceptDto(port),
     ui: deps.ui.get(),
   });
 
@@ -107,7 +107,9 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   function broadcastIntercept(): void {
     if (ports.size === 0) return;
     try {
-      broadcast({ type: "intercept.state", ...interceptDto() });
+      for (const port of [...ports]) {
+        post(port, { type: "intercept.state", ...interceptDto(port) });
+      }
     } catch (err) {
       log("intercept state broadcast failed", err);
       broadcast({ type: "error", message: err instanceof Error ? err.message : String(err) });
@@ -168,7 +170,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
           .finally(() => broadcast({ type: "ui.state", ui: deps.ui.get() }));
         return;
       case "getSnapshot":
-        post(port, snapshot());
+        post(port, snapshot(port));
         return;
       case "getEntry": {
         const e = collector.get(msg.id);
@@ -178,7 +180,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "clearHistory":
         collector.clear();
         pending.clear();
-        broadcast(snapshot());
+        for (const p of [...ports]) post(p, snapshot(p));
         return;
       case "intercept.set":
       case "intercept.responses":

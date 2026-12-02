@@ -133,20 +133,25 @@ describe("skipReadReason", () => {
     expect(skipReadReason(withHeaders({ "Content-Type": "application/json" }))).toBeNull();
   });
 
-  it("never reads a compressed body whose decoded size can't be bounded", () => {
-    // Without Content-Length nothing bounds what getResponseBody decodes into memory.
+  it("never reads a compressed body because its decoded size can't be bounded", () => {
     expect(skipReadReason(withHeaders({ "Content-Encoding": "gzip" }))).toBe(COMPRESSED_UNKNOWN);
-    // Compression ratios run far above 20x, so only a small compressed body is safe to decode.
     const big = { "Content-Encoding": "br", "Content-Length": "51" };
     expect(skipReadReason(withHeaders(big), 1000)).toBe(COMPRESSED_UNKNOWN);
-  });
-
-  it("reads a small compressed body with a declared length", () => {
+    // Content-Length is encoded bytes; even a tiny transfer can decode past the cap.
     const small = { "content-encoding": "gzip", "content-length": "50" };
-    expect(skipReadReason(withHeaders(small), 1000)).toBeNull();
+    expect(skipReadReason(withHeaders(small), 1000)).toBe(COMPRESSED_UNKNOWN);
   });
 
   it("treats an identity encoding as uncompressed", () => {
     expect(skipReadReason(withHeaders({ "Content-Encoding": "identity" }))).toBeNull();
+  });
+
+  it("checks every repeated and comma-separated content encoding", () => {
+    const repeated = withHeaders({ "Content-Encoding": "identity" });
+    repeated.response?.headers.push({ name: "content-encoding", value: "gzip" });
+    expect(skipReadReason(repeated)).toBe(COMPRESSED_UNKNOWN);
+    expect(skipReadReason(withHeaders({ "Content-Encoding": "identity, br" }))).toBe(
+      COMPRESSED_UNKNOWN,
+    );
   });
 });

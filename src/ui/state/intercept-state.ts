@@ -24,8 +24,9 @@ export const results = signal<ForwardResultDto[]>([]);
 export const resultLabels = signal<ReadonlyMap<string, string>>(new Map());
 /** Request items the user wants the response of intercepted when they are forwarded. */
 export const wantResponse = signal<ReadonlySet<string>>(new Set());
-/** Unsent edits found by a bulk forward, waiting for the user's choice. */
+/** Unsent edits affected by a bulk forward or drop, waiting for the user's choice. */
 export type BulkConfirm = {
+  action: "forward" | "drop";
   ids: string[];
   all: boolean;
   /** Also turn request interception off once these are sent. */

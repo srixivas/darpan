@@ -23,10 +23,13 @@ export interface PausedQueue {
   overflow(): number;
   /** Marks or unmarks an unsent edit of a queued item on one UI surface. */
   setDraft(id: string, owner: object, edited: boolean): void;
-  hasDraft(id: string): boolean;
+  /** Whether an item has a draft, optionally excluding one surface's own mark. */
+  hasDraft(id: string, excluding?: object): boolean;
   forgetDrafts(owner: object): void;
   /** Persists, badges and notifies the current queue. */
   changed(): void;
+  /** Whether all queue changes made before this call reached the pause store. */
+  saved(): Promise<boolean>;
   /** Notifies listeners without touching the store (state changes). */
   notify(): void;
   onChange(l: () => void): () => void;
@@ -54,6 +57,9 @@ export function createPausedQueue(deps: {
   let writing = false;
   let badgeQueued = false;
   let overflow = 0;
+  let version = 0;
+  let persistedVersion = 0;
+  const saveWaiters: Array<{ version: number; resolve: (saved: boolean) => void }> = [];
 
   function showCount(): void {
     try {
@@ -91,12 +97,21 @@ export function createPausedQueue(deps: {
     await ready;
     while (dirty) {
       dirty = false;
-      await deps.store.save(records()).catch(noop);
+      const savingVersion = version;
+      const saved = await deps.store.save(records()).then(
+        () => true,
+        () => false,
+      );
+      if (saved) persistedVersion = savingVersion;
     }
     writing = false;
+    for (const waiter of saveWaiters.splice(0)) {
+      waiter.resolve(persistedVersion >= waiter.version);
+    }
   }
 
   function persist(): void {
+    version++;
     dirty = true;
     if (writing) return;
     writing = true;
@@ -146,11 +161,16 @@ export function createPausedQueue(deps: {
     setDraft(id, owner, edited) {
       if (queue.has(id) && drafts.set(id, owner, edited)) notify();
     },
-    hasDraft: (id) => drafts.has(id),
+    hasDraft: (id, excluding) => drafts.has(id, excluding),
     forgetDrafts(owner) {
       if (drafts.forget(owner)) notify();
     },
     changed,
+    saved() {
+      const target = version;
+      if (!writing && !dirty) return Promise.resolve(persistedVersion >= target);
+      return new Promise((resolve) => saveWaiters.push({ version: target, resolve }));
+    },
     notify,
     onChange(l) {
       listeners.add(l);

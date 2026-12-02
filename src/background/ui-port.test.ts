@@ -428,6 +428,24 @@ describe("intercept", () => {
     expect(b.sent).toEqual(a.sent);
   });
 
+  it("marks only drafts owned by another surface", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    h.intercept.hasDraft.mockImplementation(
+      (id: string, excluding?: object) => id === "root:1" && excluding !== a.port,
+    );
+    h.setIntercept(OFF, [paused("root:1")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const fromA = a.sent[0];
+    const fromB = b.sent[0];
+    if (fromA?.type !== "intercept.state" || fromB?.type !== "intercept.state") {
+      throw new Error("expected intercept.state");
+    }
+    expect(fromA.queue[0]?.hasDraft).toBe(false);
+    expect(fromB.queue[0]?.hasDraft).toBe(true);
+  });
+
   it("changes after a broadcast wait for the 100 ms window and go out as one", async () => {
     const h = setup();
     const a = h.connect();

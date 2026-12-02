@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { bytesToBase64, getHeader, utf8Encode, type Body } from "../../shared/http";
+import { bytesToBase64, getHeader, getHeaders, utf8Encode, type Body } from "../../shared/http";
 import type { HttpResponse } from "../../shared/http";
 import { pausedId, toPausedItem } from "./paused";
 import type { PausedItem } from "./types";
@@ -13,12 +13,7 @@ const STREAM_RESOURCES: ReadonlySet<string> = new Set(["EventSource", "Media", "
 
 export const LOADING = "loading";
 export const STREAMING = "streaming response — body not loaded";
-export const COMPRESSED_UNKNOWN = "compressed body not loaded (size unknown)";
-/**
- * A compressed body is read only when its declared length is at most this share of the cap:
- * getResponseBody returns it decoded, and nothing bounds the decoded size before it is in memory.
- */
-const COMPRESSED_SHARE = 20;
+export const COMPRESSED_UNKNOWN = "compressed body not loaded (decoded size unknown)";
 export const SET_COOKIE_NOTE =
   "Cookies from this response were already stored by Chrome before it paused; Set-Cookie isn't shown in the editable headers.";
 export const REDIRECT_NOTE =
@@ -71,11 +66,14 @@ export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): str
   const declared = getHeader(headers, "Content-Length");
   const length = Number(declared ?? NaN);
   if (length > maxBytes) return `too large to edit (${length} bytes)`;
-  const encoding = getHeader(headers, "Content-Encoding")?.trim().toLowerCase() ?? "identity";
-  if (encoding !== "" && encoding !== "identity") {
-    if (declared === undefined || !(length <= maxBytes / COMPRESSED_SHARE))
-      return COMPRESSED_UNKNOWN;
-  }
+  const encoded = getHeaders(headers, "Content-Encoding")
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim().toLowerCase())
+    .some((value) => value !== "" && value !== "identity");
+  // Content-Length is the encoded size and compression ratios are unbounded. getResponseBody
+  // materializes the decoded body before we can measure it, so no compressed body is safe to read
+  // until takeResponseBodyAsStream/IO.read provides a byte-bounded path.
+  if (encoded) return COMPRESSED_UNKNOWN;
   return null;
 }
 

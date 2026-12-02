@@ -52,12 +52,14 @@ const isFlags = (v: unknown): boolean =>
 const isEntryBase = (v: Obj): boolean =>
   isInt(v["id"]) &&
   isStr(v["requestId"]) &&
+  opt(v["sessionId"], isStr) &&
   oneOf("page", "iframe", "worker", "service_worker", "other")(v["contextType"]) &&
   isStr(v["resourceType"]) &&
   isNum(v["startedAt"]) &&
   oneOf("pending", "complete", "failed")(v["state"]) &&
   isFlags(v["flags"]) &&
   opt(v["durationMs"], isNum) &&
+  opt(v["mimeType"], isStr) &&
   opt(v["encodedBytes"], isNum) &&
   opt(v["error"], isStr);
 

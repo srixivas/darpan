@@ -81,6 +81,19 @@ function chunked(kind: "forwardMany" | "dropMany", ids: readonly string[]): void
 }
 
 export function dropMany(ids: readonly string[]): void {
+  const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
+  const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
+  if (elsewhere > 0) {
+    bulkConfirm.value = {
+      action: "drop",
+      ids: [...ids],
+      all: false,
+      disable: false,
+      editedCount: 0,
+      elsewhereCount: elsewhere,
+    };
+    return;
+  }
   beginAction();
   chunked("dropMany", ids);
 }
@@ -117,6 +130,7 @@ export function forwardMany(ids: readonly string[], all = false, disable = false
   const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
   if (edited.length > 0 || elsewhere > 0) {
     bulkConfirm.value = {
+      action: "forward",
       ids: [...ids],
       all,
       disable,
@@ -137,10 +151,17 @@ export function disableRequests(): void {
   );
 }
 
-export function resolveBulk(choice: "edited" | "originals" | "cancel"): void {
+export function resolveBulk(choice: "edited" | "originals" | "drop" | "cancel"): void {
   const pending = bulkConfirm.value;
   bulkConfirm.value = null;
   if (!pending || choice === "cancel") return;
+  if (pending.action === "drop") {
+    if (choice !== "drop") return;
+    beginAction();
+    chunked("dropMany", pending.ids);
+    return;
+  }
+  if (choice === "drop") return;
   execute(pending.ids, {
     all: pending.all,
     disable: pending.disable,

@@ -5,7 +5,8 @@
 export interface DraftMarks {
   /** Whether anything changed. */
   set(id: string, owner: object, edited: boolean): boolean;
-  has(id: string): boolean;
+  /** Whether an item has a draft, optionally excluding one surface's own mark. */
+  has(id: string, excluding?: object): boolean;
   /** Drops the marks of an item that left the queue. */
   clear(id: string): void;
   /** Drops every mark of a surface that went away; whether anything changed. */
@@ -26,7 +27,13 @@ export function createDraftMarks(): DraftMarks {
       if (owners.size === 0) marks.delete(id);
       return true;
     },
-    has: (id) => marks.has(id),
+    has(id, excluding) {
+      const owners = marks.get(id);
+      if (!owners) return false;
+      return excluding === undefined
+        ? owners.size > 0
+        : owners.size > Number(owners.has(excluding));
+    },
     clear: (id) => void marks.delete(id),
     forget(owner) {
       let any = false;

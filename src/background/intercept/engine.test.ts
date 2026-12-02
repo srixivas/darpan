@@ -622,8 +622,6 @@ const responsePause = (o: Partial<Protocol.Fetch.RequestPausedEvent> = {}) => ({
   responseStatusText: "OK",
   responseHeaders: [
     { name: "Content-Type", value: "application/json" },
-    { name: "Content-Encoding", value: "gzip" },
-    // A small declared length: the decoded body is bounded, so it is read.
     { name: "Content-Length", value: "27" },
   ],
   ...o,
@@ -762,7 +760,7 @@ describe("response interception", () => {
     if (!item?.response) throw new Error("no response");
     expect(item.response.body).toEqual({
       base64: "",
-      unavailable: "compressed body not loaded (size unknown)",
+      unavailable: "compressed body not loaded (decoded size unknown)",
     });
     expect(item.readPending).toBeUndefined();
     h.clearSent();
@@ -810,6 +808,7 @@ describe("response interception", () => {
   it("drops a response with failRequest", async () => {
     const h = await withResponses();
     h.pause(responsePause());
+    await flush();
     h.clearSent();
     await h.engine.drop("root:f1:response");
     expect(methods(h.sent)).toEqual(["Fetch.failRequest"]);
@@ -838,6 +837,7 @@ describe("response interception", () => {
     await h.engine.setEnabled(true);
     h.pause({ requestId: "q" });
     h.pause(responsePause({ requestId: "r" }));
+    await flush();
     h.clearSent();
     await h.engine.forwardAll();
     expect(methods(h.sent).slice(0, 2).sort()).toEqual([
@@ -853,6 +853,7 @@ describe("response interception", () => {
     await h.engine.setEnabled(true);
     h.pause({ requestId: "q" });
     h.pause(responsePause({ requestId: "r" }));
+    await flush();
     h.clearSent();
     await h.engine.setResponses(false);
     expect(methods(h.sent)[0]).toBe("Fetch.continueResponse");
@@ -891,6 +892,31 @@ describe("response interception", () => {
     expect((await pending).ok).toBe(true);
     expect(methods(h.sent)).toEqual(["Fetch.getResponseBody", "Fetch.continueResponse"]);
     expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("persists the recovery record before starting a response body read", async () => {
+    const h = await withResponses();
+    await flush();
+    let saved!: () => void;
+    h.store.save.mockImplementationOnce(() => new Promise<void>((resolve) => (saved = resolve)));
+    h.pause(responsePause());
+    await flush();
+    expect(methods(h.sent)).not.toContain("Fetch.getResponseBody");
+    expect(h.engine.queue()[0]?.readPending).toBe(true);
+    saved();
+    await flush();
+    expect(methods(h.sent)).toContain("Fetch.getResponseBody");
+  });
+
+  it("does not read a body when its recovery record cannot be saved", async () => {
+    const h = await withResponses();
+    await flush();
+    h.store.save.mockRejectedValueOnce(new Error("quota"));
+    h.pause(responsePause());
+    await flush();
+    expect(methods(h.sent)).not.toContain("Fetch.getResponseBody");
+    expect(h.engine.queue()[0]?.response?.body?.unavailable).toMatch(/could not be saved/);
+    expect(h.engine.queue()[0]?.readPending).toBeUndefined();
   });
 
   it("recovers a persisted response-stage pause with continueResponse", async () => {

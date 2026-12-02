@@ -206,6 +206,8 @@ describe("isBgToUi", () => {
       "summary with a malformed optional flag",
       { type: "history", upserts: [{ ...summary, flags: { ...summary.flags, edited: "yes" } }] },
     ],
+    ["summary with a bad session id", { type: "history", upserts: [{ ...summary, sessionId: 1 }] }],
+    ["summary with a bad MIME type", { type: "history", upserts: [{ ...summary, mimeType: 1 }] }],
     ["summary with a string status", { type: "history", upserts: [{ ...summary, status: "200" }] }],
     ["entry without a request", { type: "entry", id: 1, entry: entryBase }],
     [
