@@ -33,5 +33,15 @@ for (const width of WIDTHS) {
     if (!statusBox) throw new Error("bg-status has no box");
     expect(statusBox.x).toBeGreaterThanOrEqual(0);
     expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(width);
+
+    // A box inside the viewport can still be squeezed to nothing; require the
+    // status to be wide enough to show its text without ellipsis truncation.
+    expect(await status.textContent()).toMatch(/connected|disconnected/);
+    const statusSize = await status.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(statusSize.scrollWidth).toBeLessThanOrEqual(statusSize.clientWidth + 1);
+    expect(statusSize.clientWidth).toBeGreaterThan(40);
   });
 }
