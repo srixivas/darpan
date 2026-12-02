@@ -61,3 +61,8 @@ it("toSummary reports body and cookie presence without carrying them", () => {
   const empty = { ...base, request: { ...base.request, body: { base64: "" } } };
   expect(toSummary(empty).hasBody).toBe(false);
 });
+
+it("toSummary counts a request body whose fetch failed", () => {
+  const failed = { ...base, flags: { ...base.flags, requestBodyIncomplete: true } };
+  expect(toSummary(failed).hasBody).toBe(true);
+});

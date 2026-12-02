@@ -59,7 +59,9 @@ export function toSummary(e: HistoryEntry): HistorySummary {
     ...rest,
     method: request.method,
     url: request.url,
-    hasBody: hasBodyBytes(request.body) || hasBodyBytes(response?.body),
+    // A request body Chrome reported but capture failed to fetch still counts.
+    hasBody:
+      hasBodyBytes(request.body) || hasBodyBytes(response?.body) || e.flags.requestBodyIncomplete,
     hasCookie:
       hasHeader(request.headers, "cookie") ||
       (response !== undefined && hasHeader(response.headers, "set-cookie")),

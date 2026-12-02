@@ -6,10 +6,14 @@ const KEY = "filterPresets";
 /** The user's saved presets; built-ins live in shared. */
 export const userPresets = signal<FilterPreset[]>([]);
 
-// Operations run one at a time and each starts from what storage holds now, so a slow load cannot
-// overwrite a newer save, and another panel's save is not lost to a stale list.
+const LOCK = "darpan-filter-presets";
+
+// Every window of the extension shares one origin, so a Web Lock serializes the
+// read-modify-write across windows; each operation starts from what storage holds now.
+// Without Web Locks, operations at least queue within this window.
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(op: () => Promise<T>): Promise<T> => {
+  if (typeof navigator !== "undefined" && navigator.locks) return navigator.locks.request(LOCK, op);
   const run = queue.then(op, op);
   queue = run.catch(() => undefined);
   return run;
