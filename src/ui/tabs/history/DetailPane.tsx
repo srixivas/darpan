@@ -38,6 +38,7 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
         <MessagePane
           key={`${entry.id}-request`}
           title="Request"
+          kind="request"
           testId="detail-request"
           view={request}
           actions={
@@ -57,6 +58,7 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
         <MessagePane
           key={`${entry.id}-response`}
           title="Response"
+          kind="response"
           testId="detail-response"
           view={response}
         />

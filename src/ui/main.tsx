@@ -10,6 +10,8 @@ import "./app/intercept.css";
 import "./app/repeater.css";
 import "./app/shell.css";
 import "./app/pill.css";
+import "./app/params.css";
+import "./app/params-narrow.css";
 import "./app/narrow.css";
 import "./app/popup.css";
 import "./app/settings.css";
