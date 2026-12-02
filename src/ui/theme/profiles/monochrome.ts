@@ -12,7 +12,7 @@ export const monochrome: Profile = {
     border: "#2e2e2e",
     "border-strong": "#4a4a4a",
     text: "#e6e6e6",
-    muted: "#9a9a9a",
+    muted: "#a0a0a0",
     accent: "#ffffff",
     "on-accent": "#121212",
     focus: "#ffffff",
