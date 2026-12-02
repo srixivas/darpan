@@ -29,7 +29,7 @@ const tab = (id: string, raw: string, history: RepeaterTab["history"] = []): Rep
   cursor: history.length - 1,
 });
 
-const size = (p: PersistedRepeater): number => JSON.stringify(p).length;
+const size = (p: PersistedRepeater): number => new TextEncoder().encode(JSON.stringify(p)).length;
 
 describe("response header cap", () => {
   it("limits header count and value length", () => {
@@ -73,6 +73,27 @@ describe("aggregate storage budget", () => {
     const out = sanitizePersisted({ tabs, activeTabId: "t0" }, "w");
     expect(size(out)).toBeLessThanOrEqual(MAX_PERSIST_BYTES);
     expect(out.tabs).toHaveLength(5);
+  });
+
+  it.each([
+    ["CRLF", "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n".repeat(150_000)],
+    ["quotes and backslashes", '{"a":"\\"}'.repeat(500_000)],
+    ["non-ASCII", "\u00e9\u4e2d\ud83d\ude00".repeat(700_000)],
+  ])("fits %s content in UTF-8 bytes and warns that the draft was cut", (_n, raw) => {
+    const tabs = Array.from({ length: 3 }, (_, i) => tab(`t${i}`, raw));
+    const out = sanitizePersisted({ tabs, activeTabId: "t0" }, "w");
+    expect(size(out)).toBeLessThanOrEqual(MAX_PERSIST_BYTES);
+    for (const t of out.tabs) {
+      expect(t.warning).toMatch(/shortened/);
+      expect(t.raw.length).toBeGreaterThan(0);
+      // No dangling half of a surrogate pair at the cut.
+      expect(t.raw.charCodeAt(t.raw.length - 1) & 0xfc00).not.toBe(0xd800);
+    }
+  });
+
+  it("does not warn when nothing was cut", () => {
+    const out = sanitizePersisted({ tabs: [tab("a", "GET /")], activeTabId: "a" }, "w");
+    expect(out.tabs[0]?.warning).toBeUndefined();
   });
 
   it("leaves small state untouched", () => {

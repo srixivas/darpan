@@ -529,7 +529,7 @@ test("per-request response intercept controls are disabled when response mode is
   await expect(ui.getByTestId("forward-intercept-response-button")).toBeDisabled();
   await expect(ui.getByTestId("forward-intercept-response-button")).toHaveAttribute(
     "title",
-    "Response interception is Off",
+    "Response interception is Off; choose Marked only or All",
   );
 
   await setToggle(ui, "intercept-responses-marked", true);

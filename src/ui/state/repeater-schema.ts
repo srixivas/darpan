@@ -98,11 +98,35 @@ export function sanitizeResultForStorage(input: RepeaterResultDto): RepeaterResu
   return result;
 }
 
-const sizeOf = (v: unknown): number => JSON.stringify(v).length;
+const encoder = new TextEncoder();
+/** Size as chrome.storage sees it: UTF-8 bytes of the serialized value. */
+const sizeOf = (v: unknown): number => encoder.encode(JSON.stringify(v)).length;
+
+/** Cuts at a code-point boundary so a surrogate pair is never split. */
+function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
+const SHORTENED = "Request was shortened to fit browser storage.";
+
+function shortenRaws(tabs: RepeaterTab[], max: number): RepeaterTab[] {
+  return tabs.map((t) =>
+    t.raw.length <= max
+      ? t
+      : {
+          ...t,
+          raw: cutText(t.raw, max),
+          warning: [t.warning, SHORTENED].filter(Boolean).join(" ").slice(0, MAX_WARNING_CHARS),
+        },
+  );
+}
 
 /**
  * Keeps the persisted state under MAX_PERSIST_BYTES: oldest history entries (by send time) go
- * first; if the current requests alone are still too big they are shortened evenly.
+ * first; if the current requests alone are still too big they are shortened, re-measuring until
+ * the serialized state fits, and the user is told via the tab warning.
  */
 function fitBudget(input: RepeaterTab[]): RepeaterTab[] {
   let tabs = input;
@@ -124,11 +148,14 @@ function fitBudget(input: RepeaterTab[]): RepeaterTab[] {
     );
     total -= sizeOf(dropped) + 1;
   }
-  if (total > MAX_PERSIST_BYTES) {
-    const share = Math.floor(MAX_PERSIST_BYTES / Math.max(1, tabs.length)) - 1024;
-    tabs = tabs.map((t) => ({ ...t, raw: t.raw.slice(0, Math.max(0, share)) }));
+  let share = Math.floor(MAX_PERSIST_BYTES / Math.max(1, tabs.length));
+  let fitted = tabs;
+  while (total > MAX_PERSIST_BYTES && share > 0) {
+    fitted = shortenRaws(tabs, share);
+    total = sizeOf(fitted);
+    share = Math.floor(share / 2);
   }
-  return tabs.map((t) => ({
+  return fitted.map((t) => ({
     ...t,
     cursor: t.history.length === 0 ? -1 : Math.max(0, Math.min(t.history.length - 1, t.cursor)),
   }));

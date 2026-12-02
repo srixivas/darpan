@@ -100,7 +100,11 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           Forward <Kbd action="forward" />
         </button>
         {isRequest && (
-          <label title={responsesOff ? "Response interception is Off" : undefined}>
+          <label
+            title={
+              responsesOff ? "Response interception is Off; choose Marked only or All" : undefined
+            }
+          >
             <input
               type="checkbox"
               data-testid="intercept-response-checkbox"
@@ -118,7 +122,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
             disabled={responsesOff}
             title={
               responsesOff
-                ? "Response interception is Off"
+                ? "Response interception is Off; choose Marked only or All"
                 : `Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`
             }
             aria-keyshortcuts={responsesOff ? undefined : ariaShortcut("forwardIntercept", mac)}
