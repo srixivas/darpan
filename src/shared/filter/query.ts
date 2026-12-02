@@ -3,7 +3,7 @@ import { toPredicate } from "./query-match";
 import type { CompileOptions, CompileResult } from "./query-types";
 
 export { MAX_QUERY_CHARS } from "./query-lex";
-export { globMatch } from "./query-match";
+export { MAX_REGEX_INPUT, globMatch } from "./query-match";
 export type {
   CompileOptions,
   CompileResult,

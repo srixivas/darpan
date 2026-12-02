@@ -243,3 +243,37 @@
   color: var(--danger);
   font-size: 12px;
 }
+
+.filter-combo {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+
+.filter-suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  list-style: none;
+  max-height: 200px;
+  overflow: auto;
+  font-family: var(--mono);
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+}
+
+.filter-suggestions li {
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.filter-suggestions li.active,
+.filter-suggestions li:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}

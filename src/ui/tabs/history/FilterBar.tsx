@@ -1,11 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { BUILT_IN_PRESETS } from "../../../shared/filter/presets";
-import { FIELD_KEYS } from "../../../shared/filter/query-lex";
 import { addPreset, loadPresets, removePreset, userPresets } from "../../state/filter-presets";
-import { filterErrors, filterInput, knownHosts } from "../../state/history-filter";
-
-const HINT = 'host:*.example.com method:POST -status:304 mime:json re:regex "quoted text"';
-const REGEX_NOTE = "re:pattern tests the first 256 characters of the URL; other terms see all of it.";
+import { FilterInput } from "./FilterInput";
+import { filterErrors, filterInput } from "../../state/history-filter";
 
 export function FilterBar() {
   const [name, setName] = useState("");
@@ -19,35 +16,7 @@ export function FilterBar() {
   return (
     <div class="filter-bar" role="search">
       <div class="filter-row">
-        <input
-          type="text"
-          class="filter-input"
-          data-testid="filter-input"
-          aria-label="Filter history"
-          aria-invalid={first ? "true" : "false"}
-          aria-describedby={first ? "filter-error" : undefined}
-          placeholder={HINT}
-          title={REGEX_NOTE}
-          spellcheck={false}
-          autocomplete="off"
-          list="filter-suggestions"
-          value={query}
-          onInput={(e) => (filterInput.value = e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && query !== "") {
-              e.preventDefault();
-              filterInput.value = "";
-            }
-          }}
-        />
-        <datalist id="filter-suggestions">
-          {FIELD_KEYS.map((k) => (
-            <option key={k} value={`${k}:`} />
-          ))}
-          {knownHosts.value.map((h) => (
-            <option key={h} value={`host:${h}`} />
-          ))}
-        </datalist>
+        <FilterInput invalidId={first ? "filter-error" : undefined} />
         <select
           data-testid="filter-presets"
           aria-label="Filter presets"
