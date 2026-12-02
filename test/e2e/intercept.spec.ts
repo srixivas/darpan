@@ -87,7 +87,7 @@ test("Base64 decode replaces the selected Intercept editor text", async ({
   const got = server.received.filter((r) => r.path === "/echo?convert=1");
   expect(got).toHaveLength(1);
   expect(got[0]?.body.toString()).toBe("changed");
-  await drainQueue(ui);
+  await expect(ui.getByTestId("queue-item")).toHaveCount(0);
 });
 
 test("selecting an item does not mark it as edited", async ({ context, server, openUi }) => {
