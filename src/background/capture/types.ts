@@ -1,6 +1,6 @@
 import type { Cdp } from "../session/cdp";
 import type { ContextType } from "../session/state";
-import type { HttpRequest, HttpResponse } from "../../shared/http";
+import type { Body, Header, HttpRequest, HttpResponse } from "../../shared/http";
 
 export type InterceptMark = { edited?: boolean; responseEdited?: boolean };
 
@@ -43,11 +43,27 @@ export type HistorySummary = Omit<HistoryEntry, "request" | "response"> & {
   url: string;
   status?: number;
   responseBytes?: number;
+  hasBody: boolean;
+  hasCookie: boolean;
 };
+
+const hasBodyBytes = (b: Body | undefined): boolean =>
+  b !== undefined && (b.base64 !== "" || b.truncated === true || b.unavailable !== undefined);
+
+const hasHeader = (headers: Header[], name: string): boolean =>
+  headers.some((h) => h.name.toLowerCase() === name);
 
 export function toSummary(e: HistoryEntry): HistorySummary {
   const { request, response, ...rest } = e;
-  const summary: HistorySummary = { ...rest, method: request.method, url: request.url };
+  const summary: HistorySummary = {
+    ...rest,
+    method: request.method,
+    url: request.url,
+    hasBody: hasBodyBytes(request.body) || hasBodyBytes(response?.body),
+    hasCookie:
+      hasHeader(request.headers, "cookie") ||
+      (response !== undefined && hasHeader(response.headers, "set-cookie")),
+  };
   if (response) summary.status = response.status;
   if (e.encodedBytes !== undefined) summary.responseBytes = e.encodedBytes;
   return summary;

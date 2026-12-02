@@ -81,7 +81,11 @@ function term(t: Term, inScope?: Predicate): RowTest {
         return s !== undefined && t.ranges.some(([lo, hi]) => s >= lo && s <= hi);
       };
     case "has":
-      return (r) => r.u.query;
+      return t.kind === "params"
+        ? (r) => r.u.query
+        : t.kind === "body"
+          ? (r) => r.e.hasBody === true
+          : (r) => r.e.hasCookie === true;
     case "is":
       return isTest(t.kind);
     case "scope":

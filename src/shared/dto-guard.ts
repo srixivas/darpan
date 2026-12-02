@@ -69,7 +69,9 @@ export const isSummary = (v: unknown): boolean =>
   isStr(v["method"]) &&
   isStr(v["url"]) &&
   opt(v["status"], isInt) &&
-  opt(v["responseBytes"], isNum);
+  opt(v["responseBytes"], isNum) &&
+  opt(v["hasBody"], isBool) &&
+  opt(v["hasCookie"], isBool);
 
 const isHeaders = (v: unknown): boolean =>
   Array.isArray(v) && v.every((h) => isObject(h) && isStr(h["name"]) && isStr(h["value"]));

@@ -100,6 +100,14 @@ describe("terms", () => {
     expect(run("path:id=1", entry())).toBe(false);
   });
 
+  it("has:body and has:cookie read the summary booleans", () => {
+    expect(run("has:body", entry({ hasBody: true }))).toBe(true);
+    expect(run("has:body", entry())).toBe(false);
+    expect(run("-has:body", entry({ hasBody: false }))).toBe(true);
+    expect(run("has:cookie", entry({ hasCookie: true }))).toBe(true);
+    expect(run("has:cookie", entry())).toBe(false);
+  });
+
   it("has:params looks for a non-empty query string", () => {
     expect(run("has:params", entry())).toBe(true);
     expect(run("has:params", entry({ url: "https://a.test/x" }))).toBe(false);
@@ -217,7 +225,6 @@ describe("errors", () => {
     expect(errors("status:300-200")[0]?.message).toMatch(/backwards/);
     expect(errors("is:slow")[0]?.message).toMatch(/Unknown "is:"/);
     expect(errors("in:world")[0]?.message).toMatch(/Unknown "in:"/);
-    expect(errors("has:cookie")[0]?.message).toMatch(/not available/);
     expect(errors("has:nope")[0]?.message).toMatch(/Unknown "has:"/);
   });
 

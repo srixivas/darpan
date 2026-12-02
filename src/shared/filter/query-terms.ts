@@ -7,7 +7,7 @@ const MAX_REGEX_REPEATS = 3;
 /** Bounds the worst case of wildcard matching. */
 const MAX_GLOB_CHARS = 128;
 const IS_KINDS: readonly IsKind[] = ["edited", "intercepted", "failed", "preflight"];
-const HAS_KINDS: readonly string[] = ["params", "body", "cookie"];
+export const HAS_KINDS: readonly string[] = ["params", "body", "cookie"];
 
 type Built = { term: Term } | { error: string };
 
@@ -63,12 +63,9 @@ function buildRegex(source: string): Built {
 }
 
 function buildHas(kind: string): Built {
-  if (kind === "params") return { term: { t: "has", kind: kind as HasKind } };
-  return fail(
-    HAS_KINDS.includes(kind)
-      ? `has:${kind} is not available on history rows`
-      : `Unknown "has:" value "${clip(kind)}". Use params`,
-  );
+  return HAS_KINDS.includes(kind)
+    ? { term: { t: "has", kind: kind as HasKind } }
+    : fail(`Unknown "has:" value "${clip(kind)}". Use ${HAS_KINDS.join(", ")}`);
 }
 
 function buildStatus(v: string): Built {

@@ -3,10 +3,18 @@ import type { HistorySummaryDto } from "../dto";
 /** The slice of a history row a query can see. A `HistorySummaryDto` satisfies it. */
 export type FilterEntry = Pick<
   HistorySummaryDto,
-  "method" | "url" | "status" | "mimeType" | "state" | "flags" | "resourceType"
+  | "method"
+  | "url"
+  | "status"
+  | "mimeType"
+  | "state"
+  | "flags"
+  | "resourceType"
+  | "hasBody"
+  | "hasCookie"
 >;
 
-export type HasKind = "params";
+export type HasKind = "params" | "body" | "cookie";
 export type IsKind = "edited" | "intercepted" | "failed" | "preflight";
 
 /** Inclusive status range. */
