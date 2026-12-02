@@ -9,6 +9,12 @@ export const MAX_TAB_NAME_CHARS = 100;
 export const MAX_WARNING_CHARS = 500;
 export const MAX_PERSIST_BODY_BYTES = 256 * 1024;
 export const PERSIST_DEBOUNCE_MS = 400;
+/** Total size of the single storage key, in serialized characters (about bytes). */
+export const MAX_PERSIST_BYTES = 5 * 1024 * 1024;
+export const MAX_PERSIST_HEADERS = 100;
+export const MAX_PERSIST_HEADER_VALUE_CHARS = 4096;
+/** A history entry's request is a record of what was sent; the editable current one may be larger. */
+export const MAX_HISTORY_RAW_CHARS = 256 * 1024;
 
 export type RepeaterHistoryEntry = {
   raw: string;
@@ -58,7 +64,24 @@ export function base64ByteLength(b64: string): number {
   return Math.floor((len * 3) / 4) - pad;
 }
 
-export function sanitizeResultForStorage(result: RepeaterResultDto): RepeaterResultDto {
+function capHeaders(headers: RepeaterResultDto["headers"]): RepeaterResultDto["headers"] {
+  if (
+    headers.length <= MAX_PERSIST_HEADERS &&
+    headers.every((h) => h.value.length <= MAX_PERSIST_HEADER_VALUE_CHARS)
+  ) {
+    return headers;
+  }
+  return headers.slice(0, MAX_PERSIST_HEADERS).map((h) => ({
+    ...h,
+    value: h.value.slice(0, MAX_PERSIST_HEADER_VALUE_CHARS),
+  }));
+}
+
+export function sanitizeResultForStorage(input: RepeaterResultDto): RepeaterResultDto {
+  const result =
+    capHeaders(input.headers) === input.headers
+      ? input
+      : { ...input, headers: capHeaders(input.headers) };
   const body = result.body;
   if (!body) return result;
   if (body.unavailable !== undefined) {
@@ -75,6 +98,42 @@ export function sanitizeResultForStorage(result: RepeaterResultDto): RepeaterRes
   return result;
 }
 
+const sizeOf = (v: unknown): number => JSON.stringify(v).length;
+
+/**
+ * Keeps the persisted state under MAX_PERSIST_BYTES: oldest history entries (by send time) go
+ * first; if the current requests alone are still too big they are shortened evenly.
+ */
+function fitBudget(input: RepeaterTab[]): RepeaterTab[] {
+  let tabs = input;
+  let total = sizeOf(tabs);
+  while (total > MAX_PERSIST_BYTES) {
+    let victim = -1;
+    let oldest = Infinity;
+    tabs.forEach((t, i) => {
+      const first = t.history[0]?.result.timings.sentAt;
+      if (first !== undefined && first < oldest) {
+        oldest = first;
+        victim = i;
+      }
+    });
+    if (victim < 0) break;
+    const dropped = tabs[victim]?.history[0];
+    tabs = tabs.map((t, i) =>
+      i === victim ? { ...t, history: t.history.slice(1), cursor: t.cursor - 1 } : t,
+    );
+    total -= sizeOf(dropped) + 1;
+  }
+  if (total > MAX_PERSIST_BYTES) {
+    const share = Math.floor(MAX_PERSIST_BYTES / Math.max(1, tabs.length)) - 1024;
+    tabs = tabs.map((t) => ({ ...t, raw: t.raw.slice(0, Math.max(0, share)) }));
+  }
+  return tabs.map((t) => ({
+    ...t,
+    cursor: t.history.length === 0 ? -1 : Math.max(0, Math.min(t.history.length - 1, t.cursor)),
+  }));
+}
+
 export function sanitizePersisted(
   snapshot: PersistedRepeater,
   writerId: string,
@@ -85,15 +144,11 @@ export function sanitizePersisted(
     raw: capRaw(tab.raw),
     ...(tab.warning !== undefined && { warning: tab.warning.slice(0, MAX_WARNING_CHARS) }),
     history: capHistory(tab.history).map((entry) => ({
-      raw: capRaw(entry.raw),
+      raw: entry.raw.slice(0, MAX_HISTORY_RAW_CHARS),
       result: sanitizeResultForStorage(entry.result),
     })),
   }));
-  const fixedTabs = tabs.map((tab) => ({
-    ...tab,
-    cursor:
-      tab.history.length === 0 ? -1 : Math.max(0, Math.min(tab.history.length - 1, tab.cursor)),
-  }));
+  const fixedTabs = fitBudget(tabs);
   const activeValid =
     snapshot.activeTabId !== null && fixedTabs.some((t) => t.id === snapshot.activeTabId);
   const activeTabId = activeValid ? snapshot.activeTabId : (fixedTabs[0]?.id ?? null);
