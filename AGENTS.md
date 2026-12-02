@@ -78,11 +78,12 @@ test/e2e/         Playwright specs
   machine/OS details, personal emails or real names in code, tests, fixtures, logs or commit messages.
   Use `example.com`/`localhost` and generic names in tests.
 - Planning notes and scratch files live in the gitignored `.plans/` directory.
-- No extra docs for now; `README.md` and `DECISIONS.md` will be added deliberately later.
+- No extra docs beyond `README.md`, `ROADMAP.md` and `BACKLOG.md`; `DECISIONS.md` will be added deliberately later.
 - Deferred work and ideas go in `BACKLOG.md` (short entries; remove them when done).
 
 ## Workflow
 
+- Check `ROADMAP.md` first and claim an item (status + `in-progress` issue label) before starting it; never start an item another agent has claimed.
 - One branch and one pull request per phase/feature: `phase/<n>-<slug>` or `feat/<slug>`.
 - Conventional commit messages (`feat:`, `fix:`, `test:`, `chore:`, `refactor:`), small and focused.
 - Before a PR: `npm run check` green, e2e green, review done (see the agent team below).
