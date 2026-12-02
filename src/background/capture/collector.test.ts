@@ -10,7 +10,9 @@ const TAB = 7;
 const root: CdpTarget = { tabId: TAB };
 const child: CdpTarget = { tabId: TAB, sessionId: "w1" };
 
-function setup(opts: { capacity?: number; maxBodyBytes?: number } = {}) {
+function setup(
+  opts: { capacity?: number; maxBodyBytes?: number; cleanUrl?: (url: string) => string } = {},
+) {
   const handlers = new Map<string, Set<Handler>>();
   const sent: { target: CdpTarget; method: string; params: unknown }[] = [];
   let respond: (method: string) => unknown = () => ({ body: "hello", base64Encoded: false });
@@ -52,6 +54,16 @@ function setup(opts: { capacity?: number; maxBodyBytes?: number } = {}) {
 }
 
 describe("collector", () => {
+  it("records the URL without Repeater's marker", async () => {
+    const s = setup({ cleanUrl: (u) => u.replace("&__darpan=sec.tok", "") });
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({ url: "https://example.com/a?x=1&__darpan=sec.tok" }),
+    );
+    expect(s.collector.entries()[0]?.request.url).toBe("https://example.com/a?x=1");
+  });
+
   it("captures a simple GET", async () => {
     const s = setup();
     s.collector.start(TAB);

@@ -15,7 +15,8 @@ export type RepeaterDeps = {
   sessions?: () => Array<{ target: CdpTarget; type: string }>;
   fetch?: RepeaterFetchBridge;
   now?: () => number;
-  makeToken?: () => string;
+  /** The marker value: must start with the marker secret and a dot so orphans are recognisable. */
+  makeToken: () => string | Promise<string>;
   maxBodyBytes?: number;
   readTimeoutMs?: number;
   defaultTimeoutMs?: number;

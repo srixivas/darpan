@@ -41,7 +41,11 @@ function setup() {
     { target: { tabId: 1, sessionId: "W1" }, type: "worker" },
   ];
 
-  const dispatcher = createFetchDispatcher({ cdp, sessions: () => sessions });
+  const dispatcher = createFetchDispatcher({
+    cdp,
+    sessions: () => sessions,
+    markerSecret: { peek: () => "s3cret" },
+  });
   const intercept = createInterceptEngine({
     cdp,
     tabId: () => 1,
@@ -318,7 +322,7 @@ describe("fetch dispatcher coordination", () => {
     await h.intercept.setEnabled(true);
     h.sent.length = 0;
 
-    h.emitPause({ requestId: "orphan", url: "https://example.com/api?x=1&__darpan=stale" });
+    h.emitPause({ requestId: "orphan", url: "https://example.com/api?x=1&__darpan=s3cret.stale" });
 
     expect(h.sent).toEqual([
       {
@@ -328,6 +332,19 @@ describe("fetch dispatcher coordination", () => {
       },
     ]);
     expect(h.intercept.queue()).toHaveLength(0);
+  });
+
+  it("leaves a page URL with its own __darpan= param alone (queued, not failed)", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "page-1", url: "https://example.com/x?__darpan=1" });
+    h.emitPause({ requestId: "page-2", url: "https://example.com/x?__darpan=stale" });
+
+    expect(h.sent.filter((s) => s.method === "Fetch.failRequest")).toEqual([]);
+    expect(h.intercept.queue()).toHaveLength(2);
   });
 
   it("restore backstop: first recovery sends Fetch.disable even with no persisted records", async () => {

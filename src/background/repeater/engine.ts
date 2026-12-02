@@ -32,7 +32,7 @@ const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] $
 export function createRepeaterEngine(deps: RepeaterDeps): RepeaterEngine {
   const { cdp } = deps;
   const now = deps.now ?? (() => Date.now());
-  const makeToken = deps.makeToken ?? (() => crypto.randomUUID().replace(/-/g, ""));
+  const { makeToken } = deps;
   const defaultTimeoutMs = deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
   const log = deps.log ?? defaultLog;
   const world = createIsolatedWorldRunner(cdp);
@@ -259,7 +259,13 @@ export function createRepeaterEngine(deps: RepeaterDeps): RepeaterEngine {
     const prepared = buildRepeaterRequest(raw, opts.scheme ?? schemeFromUrl(tabUrl));
     if (!prepared.ok) return errResult(sentAt, prepared.error);
 
-    const token = makeToken();
+    let token: string;
+    try {
+      token = await makeToken();
+    } catch (err) {
+      return errResult(sentAt, errorMessage(err), prepared.warnings);
+    }
+    if (deps.tabId() !== tabId) return errResult(sentAt, "debugger detached");
     const { cleanUrl, markedUrl } = appendMarker(prepared.url, token);
     const timeoutMs = opts.timeoutMs ?? defaultTimeoutMs;
 

@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../shared/http";
-import { appendMarker, buildRepeaterRequest, diffWireHeaders, extractMarker } from "./request";
+import {
+  appendMarker,
+  buildRepeaterRequest,
+  diffWireHeaders,
+  extractMarker,
+  stripMarker,
+} from "./request";
+
+describe("stripMarker", () => {
+  const S = "ab12";
+  it.each([
+    ["https://e.com/x?__darpan=ab12.t", "https://e.com/x"],
+    ["https://e.com/x?a=1&__darpan=ab12.t", "https://e.com/x?a=1"],
+    ["https://e.com/x?__darpan=ab12.t&b=2", "https://e.com/x?b=2"],
+    ["https://e.com/x?a&__darpan=ab12.t&b", "https://e.com/x?a&b"],
+  ])("removes the marker from %s", (input, out) => {
+    expect(stripMarker(input, S)).toBe(out);
+  });
+  it("leaves a page's own __darpan param and a missing secret alone", () => {
+    expect(stripMarker("https://e.com/x?__darpan=1", S)).toBe("https://e.com/x?__darpan=1");
+    expect(stripMarker("https://e.com/x?__darpan=ab12.t", null)).toBe(
+      "https://e.com/x?__darpan=ab12.t",
+    );
+  });
+});
 
 describe("appendMarker / extractMarker", () => {
   it("appends __darpan to a URL without query params", () => {

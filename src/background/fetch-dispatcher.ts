@@ -3,6 +3,7 @@ import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
 import { CHILD_FETCH_TYPES, fetchTargets } from "./intercept/targets";
 import type { FetchPauseHandler, InterceptFetchBridge } from "./intercept/types";
+import type { MarkerSecret } from "./repeater/marker-secret";
 import { MARKER_PARAM } from "./repeater/request";
 import type { Cdp, CdpTarget } from "./session/cdp";
 
@@ -27,10 +28,11 @@ export interface FetchDispatcher {
   }>;
 }
 
-/** True for a URL carrying Repeater's marker param, whatever its value. */
-function carriesMarker(url: string): boolean {
+/** True for a URL whose marker param carries Repeater's secret; a page's own `__darpan=` does not. */
+function carriesMarker(url: string, secret: string | null): boolean {
+  if (secret === null) return false;
   try {
-    return new URL(url).searchParams.has(MARKER_PARAM);
+    return new URL(url).searchParams.getAll(MARKER_PARAM).some((v) => v.startsWith(`${secret}.`));
   } catch {
     return false;
   }
@@ -58,6 +60,7 @@ function mergePatterns(
 export function createFetchDispatcher(deps: {
   cdp: Pick<Cdp, "send" | "on">;
   sessions: () => Array<{ target: CdpTarget; type: string }>;
+  markerSecret: Pick<MarkerSecret, "peek">;
   log?: (msg: string, err: unknown) => void;
 }): FetchDispatcher {
   const { cdp } = deps;
@@ -88,7 +91,10 @@ export function createFetchDispatcher(deps: {
     if (repeaterHandler?.(target, p)) return;
     // No live job owns this marker (e.g. the worker restarted mid-send): it must neither reach
     // the server with the marker nor enter the Intercept queue, so fail it at the request stage.
-    if (p.responseStatusCode === undefined && carriesMarker(p.request.url)) {
+    if (
+      p.responseStatusCode === undefined &&
+      carriesMarker(p.request.url, deps.markerSecret.peek())
+    ) {
       void terminate(cdp, target, p.requestId).catch((err: unknown) =>
         log("orphan marker request fail failed", err),
       );

@@ -76,6 +76,8 @@ export type CollectorDeps = {
   contextTypeOf(sessionId?: string): HistoryEntry["contextType"];
   capacity?: number;
   maxBodyBytes?: number;
+  /** Hides Repeater's own marker from recorded URLs. */
+  cleanUrl?: (url: string) => string;
 };
 
 export interface Collector {

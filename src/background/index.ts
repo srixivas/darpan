@@ -6,6 +6,7 @@ import { chromeBadge } from "./intercept/badge";
 import { createInterceptEngine } from "./intercept/engine";
 import { chromePausedStore } from "./intercept/store";
 import { createRepeaterEngine } from "./repeater/engine";
+import { chromeMarkerSecretStore, createMarkerSecret } from "./repeater/marker-secret";
 import { createCdp } from "./session/cdp";
 import {
   chromeAttachApi,
@@ -15,6 +16,7 @@ import {
 } from "./session/adapters";
 import { chromeDebuggerApi } from "./session/chrome-debugger";
 import { createSessionManager } from "./session/manager";
+import { stripMarker } from "./repeater/request";
 import { createUiPortHub } from "./ui-port";
 import { chromeIconApi, chromeIconStore } from "./ui/chrome-icon";
 import { createIconAction } from "./ui/icon-action";
@@ -24,9 +26,12 @@ const UI_PATH = "src/ui/index.html";
 // Everything below runs synchronously at top level so every chrome.* listener (including the
 // dispatcher's Fetch.requestPaused) exists before the service worker's first event is dispatched.
 const cdp = createCdp(chromeDebuggerApi());
+const markerSecret = createMarkerSecret(chromeMarkerSecretStore());
+void markerSecret.get().catch(() => undefined);
 const dispatcher = createFetchDispatcher({
   cdp,
   sessions: () => manager.sessions(),
+  markerSecret,
 });
 const manager = createSessionManager({
   cdp,
@@ -36,7 +41,11 @@ const manager = createSessionManager({
   // Only called for child targets, which arrive after the engines below exist.
   childSetupExtras: (child) => dispatcher.childExtras(child),
 });
-const collector = createCollector({ cdp, contextTypeOf: (id) => manager.contextOf(id) });
+const collector = createCollector({
+  cdp,
+  contextTypeOf: (id) => manager.contextOf(id),
+  cleanUrl: (url) => stripMarker(url, markerSecret.peek()),
+});
 bindCapture(manager, collector);
 
 const engine = createInterceptEngine({
@@ -70,6 +79,7 @@ const repeater = createRepeaterEngine({
   },
   sessions: () => manager.sessions(),
   fetch: dispatcher.repeaterPort,
+  makeToken: async () => `${await markerSecret.get()}.${crypto.randomUUID().replace(/-/g, "")}`,
   now: () => Date.now(),
 });
 manager.onState((s) => {

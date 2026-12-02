@@ -40,6 +40,15 @@ export function appendMarker(url: string, token: string): { cleanUrl: string; ma
   return { cleanUrl, markedUrl: `${cleanUrl}${sep}${MARKER_PARAM}=${encodeURIComponent(token)}` };
 }
 
+/** Removes Repeater's own marker (identified by the secret) from a URL, leaving everything else. */
+export function stripMarker(url: string, secret: string | null): string {
+  if (secret === null) return url;
+  const re = new RegExp(`([?&])${MARKER_PARAM}=${secret}\\.[^&#]*(&?)`, "g");
+  return url.replace(re, (_m, sep: string, amp: string) =>
+    sep === "?" ? (amp ? "?" : "") : amp ? "&" : "",
+  );
+}
+
 export function extractMarker(
   url: string,
   activeTokens: { readonly size: number; has(value: string): boolean },
