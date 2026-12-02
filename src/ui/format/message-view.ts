@@ -10,7 +10,7 @@ import {
 } from "../../shared/http";
 import { prettyPrint } from "./pretty";
 
-export type Language = "json" | "html" | "xml" | "none";
+export type Language = "json" | "html" | "xml" | "form" | "none";
 
 export type BodyMode = "raw" | "pretty" | "hex";
 
@@ -24,6 +24,8 @@ export type MessageView = {
   marker?: string | undefined;
   /** Computed on demand: only the active mode is ever built. */
   body: (mode: BodyMode) => string;
+  /** The whole message as one document: head, a blank line, then the body for the mode. */
+  doc: (mode: BodyMode) => string;
 };
 
 type Input =
@@ -41,13 +43,31 @@ function languageFor(mime: string): Language {
   if (/json/.test(mime)) return "json";
   if (/html/.test(mime)) return "html";
   if (/xml/.test(mime)) return "xml";
+  if (/x-www-form-urlencoded/.test(mime)) return "form";
   return "none";
 }
 
 export function buildMessageView(input: Input): MessageView {
+  const view = buildParts(input);
+  return { ...view, doc: (mode) => `${view.head}\r\n\r\n${view.body(mode)}` };
+}
+
+type Parts = Omit<MessageView, "doc">;
+
+function serializeHead(input: Input): string {
+  if (input.kind === "request") {
+    const rest = { ...input.message };
+    delete rest.body;
+    return serializeRequest(rest);
+  }
+  const rest = { ...input.message };
+  delete rest.body;
+  return serializeResponse(rest);
+}
+
+function buildParts(input: Input): Parts {
   const { message } = input;
-  const full =
-    input.kind === "request" ? serializeRequest(input.message) : serializeResponse(input.message);
+  const full = serializeHead(input);
   const head = full.slice(0, full.indexOf("\r\n\r\n"));
   const mime =
     (getHeader(message.headers, "Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";

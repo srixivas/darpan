@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import type { MessageView } from "../format/message-view";
+import { bodyKindOf } from "../format/raw-lang";
 import { MessageViewer } from "./MessageViewer";
 
 type Mode = "raw" | "pretty" | "hex";
@@ -9,7 +10,7 @@ type Props = { title: string; testId: string; view: MessageView };
 
 export function MessagePane({ title, testId, view }: Props) {
   const [mode, setMode] = useState<Mode>(view.binary ? "hex" : "pretty");
-  const body = view.body(mode);
+  const doc = view.doc(mode);
   return (
     <section class="pane" data-testid={testId}>
       <div class="pane-bar">
@@ -32,8 +33,7 @@ export function MessagePane({ title, testId, view }: Props) {
           </span>
         )}
       </div>
-      <pre class="pane-head">{view.head}</pre>
-      <MessageViewer text={body} language={mode === "hex" ? "none" : view.language} />
+      <MessageViewer text={doc} kind={mode === "hex" ? "plain" : bodyKindOf(view.language)} />
     </section>
   );
 }

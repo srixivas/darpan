@@ -1,5 +1,3 @@
-import type { HistorySummaryDto } from "../../../shared/dto";
-
 const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
 
 export function formatTime(ms: number): string {
@@ -26,13 +24,4 @@ export function splitUrl(url: string): { host: string; path: string } {
   } catch {
     return { host: "", path: url };
   }
-}
-
-export type StatusClass = "pending" | "failed" | "s1xx" | "s2xx" | "s3xx" | "s4xx" | "s5xx";
-
-export function statusClass(e: Pick<HistorySummaryDto, "state" | "status">): StatusClass {
-  if (e.state === "failed") return "failed";
-  if (e.status === undefined) return "pending";
-  const c = Math.floor(e.status / 100);
-  return c >= 2 && c <= 5 ? (`s${c}xx` as StatusClass) : "s1xx";
 }

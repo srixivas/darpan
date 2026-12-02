@@ -236,6 +236,87 @@ describe("collector", () => {
     });
   });
 
+  it("skips the body when the decoded bytes received exceed the cap (compressed body)", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    // A small compressed transfer that decodes to more than the cap.
+    s.emit("dataReceived", fx.dataReceived("r1", 6, 2));
+    s.emit("dataReceived", fx.dataReceived("r1", 6, 2));
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 4 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    expect(s.collector.entries()[0]?.response?.body).toEqual({
+      base64: "",
+      unavailable: "too large",
+    });
+  });
+
+  it("fetches the body when the decoded bytes are within the cap", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("dataReceived", fx.dataReceived("r1", 10, 30));
+    // encodedDataLength includes headers, so it can exceed the cap on its own.
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 30 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(true);
+  });
+
+  it("skips a compressed body when no decoded byte count was observed", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "gzip" } }),
+    );
+    // Cached and service-worker responses may finish without dataReceived. The encoded size is
+    // not a safe proxy because getResponseBody would materialize the decoded body.
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 1 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    expect(s.collector.entries()[0]?.response?.body).toEqual({
+      base64: "",
+      unavailable: "compressed body size unknown",
+    });
+  });
+
+  it("detects compression in a later combined response header", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "identity" } }),
+    );
+    s.emit(
+      "responseReceivedExtraInfo",
+      fx.responseExtra("r1", { "Content-Encoding": "identity, gzip" }),
+    );
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 1 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+  });
+
+  it("counts decoded bytes per hop: a redirect's bytes don't count for the next", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit("dataReceived", fx.dataReceived("r1", 8, 8));
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({ redirectResponse: fx.response({ status: 302 }) }),
+    );
+    s.emit("responseReceived", fx.responseReceived("r1"));
+    s.emit("dataReceived", fx.dataReceived("r1", 8, 8));
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 8 }));
+    await s.flush();
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(true);
+  });
+
   it("records getResponseBody failure as unavailable and emits twice", async () => {
     const s = setup();
     s.setRespond(() => {

@@ -5,8 +5,8 @@ import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { editorTheme, followTheme } from "../../components/cm-theme";
 import { editorKeymap } from "../../format/raw-keys";
-import { rawLanguage } from "../../format/raw-lang";
 import { convertMenu } from "../../components/convert-menu";
+import { bodyKindOfRaw, rawLanguage } from "../../format/raw-lang";
 
 type Props = {
   /** Text the editor opens with (the draft, or the original). */
@@ -31,7 +31,7 @@ export function RawEditor({ initial, original, edited, onChange }: Props) {
         doc: initial,
         extensions: [
           lineNumbers(),
-          rawLanguage,
+          rawLanguage(bodyKindOfRaw(original)),
           EditorView.lineWrapping,
           convertMenu,
           history(),

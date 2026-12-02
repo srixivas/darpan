@@ -7,6 +7,11 @@ export function getHeader(headers: Header[], name: string): string | undefined {
   return headers.find((h) => same(h.name, name))?.value;
 }
 
+/** Every value of a repeatable header, preserving wire order. */
+export function getHeaders(headers: readonly Header[], name: string): string[] {
+  return headers.filter((h) => same(h.name, name)).map((h) => h.value);
+}
+
 export function setHeader(headers: Header[], name: string, value: string): Header[] {
   const out: Header[] = [];
   let replaced = false;

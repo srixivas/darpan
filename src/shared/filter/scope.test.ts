@@ -109,6 +109,37 @@ describe("nested quantifiers", () => {
     const s = scope({ include: [{ pattern: "(a+)+$", regex: true }] });
     expect(matches(s, req(`https://example.com/${"a".repeat(40)}!`))).toBe(false);
   });
+  it.each(["^(a|aa)+$", "(a|a?)+", "((a+))+", "(.*a){10}"])(
+    "rejects %s and never runs it",
+    (pattern) => {
+      const r = compileScope(scope({ include: [{ pattern, regex: true }] }));
+      expect(r).toEqual({ ok: false, error: expect.stringContaining("may be too slow") });
+      const s = scope({ exclude: [{ pattern, regex: true }] });
+      const started = Date.now();
+      // An exclude that never runs excludes nothing.
+      expect(matches(s, req(`https://example.com/${"a".repeat(2000)}!`))).toBe(true);
+      expect(Date.now() - started).toBeLessThan(1000);
+    },
+  );
+  it("rejects a regex over the length cap with a short message", () => {
+    const pattern = `^${"a".repeat(600)}`;
+    const r = compileScope(scope({ include: [{ pattern, regex: true }] }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("longer than 512 characters");
+      expect(r.error.length).toBeLessThan(200);
+    }
+  });
+  it("still accepts a long substring rule (not a regex)", () => {
+    const pattern = "a".repeat(600);
+    expect(compileScope(scope({ include: [{ pattern, regex: false }] }))).toEqual({ ok: true });
+  });
+  it("still accepts ordinary regexes", () => {
+    const rules = ["\\.(js|css)$", "^https://[^/]*example\\.com/", "/v[0-9]+/"];
+    const s = scope({ include: rules.map((pattern) => ({ pattern, regex: true })) });
+    expect(compileScope(s)).toEqual({ ok: true });
+    expect(matches(s, req("https://example.com/v2/x"))).toBe(true);
+  });
 });
 
 describe("patternsFor", () => {

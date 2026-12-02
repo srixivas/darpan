@@ -11,6 +11,7 @@ declare function atob(data: string): string;
 declare function btoa(data: string): string;
 declare class URL {
   constructor(url: string);
+  readonly protocol: string;
   readonly host: string;
   readonly pathname: string;
   readonly search: string;

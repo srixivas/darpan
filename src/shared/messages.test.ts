@@ -3,10 +3,56 @@ import { DEFAULT_SCOPE } from "./filter/scope";
 import { isBgToUi, isUiToBg, MAX_IDS, MAX_RAW_CHARS, PORT_NAME } from "./messages";
 
 const state = { kind: "detached" };
-const summary = { id: 1, requestId: "r" };
+const summary = {
+  id: 1,
+  requestId: "r",
+  contextType: "page",
+  resourceType: "Fetch",
+  startedAt: 1,
+  state: "complete",
+  flags: { preflight: false, fromCache: false, redirected: false, requestBodyIncomplete: false },
+  method: "GET",
+  url: "https://example.com/",
+  status: 200,
+};
+/** A copy without the given keys (a DTO missing required fields). */
+const omit = (o: object, ...keys: string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+const entryBase = omit(summary, "method", "url", "status");
+const entry = {
+  ...entryBase,
+  request: { method: "GET", url: "https://example.com/", httpVersion: "HTTP/1.1", headers: [] },
+  response: {
+    status: 200,
+    statusText: "OK",
+    httpVersion: "HTTP/1.1",
+    headers: [{ name: "a", value: "b" }],
+  },
+};
+const paused = {
+  id: "root:1",
+  stage: "request",
+  method: "GET",
+  url: "https://example.com/",
+  resourceType: "Fetch",
+  pausedAt: 1,
+  raw: "GET / HTTP/1.1\r\n\r\n",
+  redirect: false,
+  notes: [],
+  setCookies: [],
+  streaming: false,
+  hasDraft: false,
+};
 const intercept = {
-  state: { requests: false, responses: false, scope: DEFAULT_SCOPE },
-  queue: [{ id: "root:1", stage: "request" }],
+  state: { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
+  queue: [paused],
+};
+const attached = {
+  kind: "attached",
+  tabId: 1,
+  title: "t",
+  url: "https://example.com/",
+  children: [{ sessionId: "s", type: "iframe", url: "https://example.com/f" }],
 };
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `root:${i}`);
 
@@ -33,6 +79,8 @@ describe("isUiToBg", () => {
     { type: "intercept.forwardMany", ids: ids(MAX_IDS) },
     { type: "intercept.dropMany", ids: [] },
     { type: "intercept.forwardAll" },
+    { type: "intercept.draft", id: "root:1", edited: true },
+    { type: "intercept.draft", id: "root:1", edited: false },
     { type: "hello", surface: "dashboard" },
     { type: "hello", surface: "sidepanel" },
     { type: "hello", surface: "popup" },
@@ -80,6 +128,9 @@ describe("isUiToBg", () => {
     { type: "intercept.forwardMany", ids: "root:1" },
     { type: "intercept.forwardMany", ids: [""] },
     { type: "intercept.dropMany", ids: ids(MAX_IDS + 1) },
+    { type: "intercept.draft", id: "root:1" },
+    { type: "intercept.draft", id: "", edited: true },
+    { type: "intercept.draft", id: "root:1", edited: "yes" },
   ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));
 });
 
@@ -87,6 +138,10 @@ describe("isBgToUi", () => {
   it.each([
     { type: "pong", version: "1" },
     { type: "state", state },
+    { type: "state", state: attached },
+    { type: "state", state: { kind: "attaching", tabId: 2 } },
+    { type: "state", state: { kind: "error", message: "x" } },
+    { type: "state", state: { kind: "detached", reason: "user" } },
     { type: "snapshot", state, entries: [summary] },
     { type: "snapshot", state, entries: [] },
     { type: "snapshot", state, entries: [], intercept },
@@ -94,8 +149,13 @@ describe("isBgToUi", () => {
     { type: "intercept.result", result: { id: "root:1", ok: true, warnings: [] } },
     { type: "history", upserts: [summary] },
     { type: "entry", entry: null, id: 2 },
-    { type: "entry", entry: summary, id: 1 },
+    { type: "entry", entry, id: 1 },
     { type: "error", message: "boom" },
+    {
+      type: "intercept.state",
+      ...intercept,
+      queue: [{ ...paused, stage: "response", status: 200, bodyUnavailable: "loading" }],
+    },
   ])("accepts %j", (v) => expect(isBgToUi(v)).toBe(true));
 
   it.each([
@@ -120,6 +180,58 @@ describe("isBgToUi", () => {
     { type: "intercept.result" },
     { type: "intercept.result", result: { ok: true } },
   ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
+
+  const noFlags = omit(summary, "flags");
+  const noUrl = omit(summary, "url");
+  const noDraft = omit(paused, "hasDraft");
+  const noOverflow = omit(intercept.state, "overflow");
+  it.each([
+    ["state of unknown kind", { type: "state", state: { kind: "gone" } }],
+    [
+      "detached with an unknown reason",
+      { type: "state", state: { kind: "detached", reason: "x" } },
+    ],
+    ["attaching without a tab", { type: "state", state: { kind: "attaching" } }],
+    ["attached without children", { type: "state", state: { ...attached, children: undefined } }],
+    ["attached with a bad child", { type: "state", state: { ...attached, children: [{}] } }],
+    ["error without a message", { type: "state", state: { kind: "error" } }],
+    ["summary without flags", { type: "history", upserts: [noFlags] }],
+    ["summary without url", { type: "history", upserts: [noUrl] }],
+    ["summary with a bad state", { type: "history", upserts: [{ ...summary, state: "odd" }] }],
+    [
+      "summary with a bad context type",
+      { type: "history", upserts: [{ ...summary, contextType: "window" }] },
+    ],
+    [
+      "summary with a malformed optional flag",
+      { type: "history", upserts: [{ ...summary, flags: { ...summary.flags, edited: "yes" } }] },
+    ],
+    ["summary with a bad session id", { type: "history", upserts: [{ ...summary, sessionId: 1 }] }],
+    ["summary with a bad MIME type", { type: "history", upserts: [{ ...summary, mimeType: 1 }] }],
+    ["summary with a string status", { type: "history", upserts: [{ ...summary, status: "200" }] }],
+    ["entry without a request", { type: "entry", id: 1, entry: entryBase }],
+    [
+      "entry with bad headers",
+      { type: "entry", id: 1, entry: { ...entry, request: { ...entry.request, headers: [1] } } },
+    ],
+    ["entry with a bad response", { type: "entry", id: 1, entry: { ...entry, response: {} } }],
+    ["paused item without raw", { type: "intercept.state", ...intercept, queue: [{ id: "x" }] }],
+    ["paused item without hasDraft", { type: "intercept.state", ...intercept, queue: [noDraft] }],
+    [
+      "paused item with a bad stage",
+      { type: "intercept.state", ...intercept, queue: [{ ...paused, stage: "both" }] },
+    ],
+    [
+      "paused item with non-string notes",
+      { type: "intercept.state", ...intercept, queue: [{ ...paused, notes: [1] }] },
+    ],
+    ["intercept state without overflow", { type: "intercept.state", queue: [], state: noOverflow }],
+    [
+      "intercept state with a bad scope",
+      { type: "intercept.state", queue: [], state: { ...intercept.state, scope: {} } },
+    ],
+    ["result without warnings", { type: "intercept.result", result: { id: "root:1", ok: true } }],
+  ])("rejects a malformed DTO: %s", (_why, v) => expect(isBgToUi(v)).toBe(false));
 });
 
 describe("surface and icon action messages", () => {

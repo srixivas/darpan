@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDuration, formatTime, splitUrl, statusClass } from "./columns";
+import { formatBytes, formatDuration, formatTime, splitUrl } from "./columns";
 
 describe("columns formatting", () => {
   it("formats time as HH:MM:SS.mmm in local time", () => {
@@ -24,13 +24,5 @@ describe("columns formatting", () => {
       path: "/a/b?x=1",
     });
     expect(splitUrl("not a url")).toEqual({ host: "", path: "not a url" });
-  });
-  it("classifies status", () => {
-    expect(statusClass({ state: "failed" })).toBe("failed");
-    expect(statusClass({ state: "pending" })).toBe("pending");
-    expect(statusClass({ state: "complete", status: 204 })).toBe("s2xx");
-    expect(statusClass({ state: "complete", status: 302 })).toBe("s3xx");
-    expect(statusClass({ state: "complete", status: 404 })).toBe("s4xx");
-    expect(statusClass({ state: "complete", status: 503 })).toBe("s5xx");
   });
 });

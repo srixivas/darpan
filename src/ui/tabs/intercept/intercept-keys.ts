@@ -1,5 +1,11 @@
 import { drop, forward } from "../../state/intercept-actions";
-import { autoSelectedAt, bulkConfirm, selectedItem, sheetOpen } from "../../state/intercept-state";
+import {
+  autoSelectedAt,
+  bulkConfirm,
+  elsewhereConfirm,
+  selectedItem,
+  sheetOpen,
+} from "../../state/intercept-state";
 import { decide, isMacPlatform, isQuiet, type KeyContext } from "./shortcut";
 
 export const mac = isMacPlatform(navigator.platform);
@@ -18,6 +24,7 @@ function contextOf(e: KeyboardEvent): KeyContext {
     blocked:
       sheetOpen.value ||
       bulkConfirm.value !== null ||
+      elsewhereConfirm.value !== null ||
       document.querySelector(".modal-backdrop") !== null,
   };
 }

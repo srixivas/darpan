@@ -58,6 +58,24 @@ test("binary response shows in hex view", async ({ context, server, openUi }) =>
   await expect(response).toContainText("00 01 02");
 });
 
+test("a small compressed response that decodes past the cap is not loaded", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  const length = await target.evaluate(() =>
+    fetch("/gzip-large")
+      .then((r) => r.text())
+      .then((t) => t.length),
+  );
+  expect(length).toBe(11 * 1024 * 1024);
+  await historyRow(ui, "/gzip-large").click();
+  await expect(ui.getByTestId("detail-response")).toContainText(/body unavailable: too large/i);
+});
+
 test("POST request body is visible in the raw request view", async ({
   context,
   server,
@@ -157,4 +175,110 @@ test("UI reconnects after the extension service worker stops", async ({
   await target.evaluate(() => fetch("/json?after=restart").then((r) => r.text()));
   await expect(historyRow(ui, "/json?after=restart")).toHaveCount(1);
   await expect(ui.getByTestId("history-row")).toHaveCount(1);
+});
+
+test("narrow drawer shows each message as one view with all headers", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await ui.setViewportSize({ width: 420, height: 720 });
+  await expect(ui.getByTestId("layout-narrow")).toBeVisible();
+  await attachTo(ui, target);
+  await target.evaluate(() =>
+    fetch("/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ hello: "world" }),
+    }),
+  );
+  await historyRow(ui, "/echo").click();
+  const request = ui.getByTestId("detail-request");
+  await request.getByTestId("view-raw").click();
+  await expect(ui.locator(".pane-head")).toHaveCount(0);
+  const editor = request.locator(".cm-editor");
+  await expect(editor).toHaveCount(1);
+  await expect(editor).toContainText(/content-type/i);
+  await expect(editor).toContainText('"hello":"world"');
+  await expect(request.locator(".cm-gutters")).toBeHidden();
+  // Every line is in the DOM and the scroller can reach the end of the document.
+  const reach = await editor.locator(".cm-scroller").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  expect(reach).toBe(true);
+  const lines = await editor.locator(".cm-line").allInnerTexts();
+  expect(lines.some((l) => /^content-type:/i.test(l))).toBe(true);
+});
+
+for (const width of [1280, 800, 640, 420]) {
+  test(`history columns stay inside the pane at ${width}px`, async ({
+    context,
+    server,
+    openUi,
+  }) => {
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    await ui.setViewportSize({ width, height: 720 });
+    await attachTo(ui, target);
+    const long = "x".repeat(500);
+    await target.evaluate((q) => fetch(`/echo?${q}`).then((r) => r.text()), long);
+    const row = ui
+      .getByTestId("history-row")
+      .filter({ has: ui.locator(".c-path[title*='/echo?']") });
+    await expect(row).toHaveCount(1);
+    const m = await ui.evaluate(() => {
+      const list = document.querySelector(".history-list") as HTMLElement;
+      const scroller = document.querySelector(".vtable-scroll") as HTMLElement;
+      const head = document.querySelector(".hhead") as HTMLElement;
+      const first = document.querySelector('[data-testid="history-row"]') as HTMLElement;
+      const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+      const cols = [...head.children]
+        .filter((c) => getComputedStyle(c).display !== "none")
+        .map((c) => ({
+          cls: c.className.split(" ")[0],
+          head: left(c),
+          row: left(first.querySelector(`.${c.className.split(" ")[0]}`) as Element),
+        }));
+      const path = first.querySelector(".c-path") as HTMLElement;
+      return {
+        list: { sw: list.scrollWidth, cw: list.clientWidth },
+        scroller: { sw: scroller.scrollWidth, cw: scroller.clientWidth },
+        path: { sw: path.scrollWidth, cw: path.clientWidth },
+        cols,
+      };
+    });
+    expect(m.list.sw).toBeLessThanOrEqual(m.list.cw + 1);
+    expect(m.scroller.sw).toBeLessThanOrEqual(m.scroller.cw + 1);
+    expect(m.path.sw).toBeGreaterThan(m.path.cw);
+    expect(m.cols.length).toBeGreaterThanOrEqual(3);
+    for (const c of m.cols) expect(c.row, c.cls).toBe(c.head);
+  });
+}
+
+test("clipped history cell can be focused and scrolled with the keyboard", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate((q) => fetch(`/echo?${q}`).then((r) => r.text()), "x".repeat(500));
+  const row = ui.getByTestId("history-row").filter({ has: ui.locator(".c-path[title*='/echo?']") });
+  await expect(row).toHaveCount(1);
+  const table = ui.getByTestId("history-table");
+  await table.focus();
+  await ui.keyboard.press("ArrowDown");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  // The full URL is exposed without scrolling: row description and the detail header.
+  await expect(row).toHaveAttribute("aria-description", /\/echo\?x{500}$/);
+  await expect(ui.getByTestId("detail-url")).toContainText("x".repeat(500));
+  const path = row.locator(".c-path");
+  await path.focus();
+  await expect(path).toBeFocused();
+  await ui.keyboard.press("ArrowRight");
+  await expect.poll(() => path.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });

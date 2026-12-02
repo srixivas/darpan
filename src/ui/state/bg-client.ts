@@ -101,7 +101,9 @@ function open(): void {
   p.onMessage.addListener(onMessage);
   p.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
-    if (port === p) port = null;
+    // A port replaced by a restart may report its disconnect late; the newer one is still live.
+    if (port !== p) return;
+    port = null;
     online.value = false;
     connection.value = "disconnected";
     scheduleReconnect();

@@ -1,4 +1,5 @@
 .history {
+  container-type: inline-size;
   display: grid;
   grid-template-rows: minmax(120px, 40%) 1fr;
   flex: 1;
@@ -36,6 +37,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   outline: none;
 }
 
@@ -48,25 +50,95 @@
 }
 
 .hrow {
+  /* Fixed widths except Path, which absorbs the remaining space; the row never exceeds its container. */
+  --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 64px 100px 80px;
   display: grid;
-  grid-template-columns: 56px 64px 180px minmax(120px, 1fr) 90px 80px 140px 100px 80px;
-  align-items: center;
+  box-sizing: border-box;
+  grid-template-columns: var(--cols);
+  align-items: stretch;
   gap: 8px;
+  width: 100%;
   padding: 0 16px;
   font-family: var(--mono);
   font-size: 12px;
+  line-height: 24px;
   white-space: nowrap;
 }
 
+/* Cells clip with an ellipsis; hover or focus makes the text scrollable sideways (vertical wheel still scrolls the list). */
 .hrow > span {
+  min-width: 0;
   overflow: hidden;
+  overflow-y: hidden;
   text-overflow: ellipsis;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+
+.hrow > span:hover,
+.hrow > span:focus-within {
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-overflow: clip;
+}
+
+.hrow > span:hover .pill,
+.hrow > span:focus-within .pill {
+  max-width: none;
+}
+
+.hrow > span:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, then host. */
+@container (max-width: 1045px) {
+  .hrow {
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 64px 100px;
+  }
+  .hrow .c-dur {
+    display: none;
+  }
+}
+@container (max-width: 957px) {
+  .hrow {
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 100px;
+  }
+  .hrow .c-mime {
+    display: none;
+  }
+}
+@container (max-width: 809px) {
+  .hrow {
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px;
+  }
+  .hrow .c-time {
+    display: none;
+  }
+}
+@container (max-width: 701px) {
+  .hrow {
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px;
+  }
+  .hrow .c-len {
+    display: none;
+  }
+}
+@container (max-width: 613px) {
+  .hrow {
+    --cols: 56px 64px minmax(0, 1fr) 90px;
+  }
+  .hrow .c-host {
+    display: none;
+  }
 }
 
 .vtable-spacer .hrow {
   position: absolute;
   left: 0;
   right: 0;
+  width: auto;
   cursor: default;
 }
 
@@ -80,26 +152,10 @@
 
 .hhead {
   height: 24px;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
   background: var(--panel);
   color: var(--muted);
-}
-
-.s2xx {
-  color: var(--s2xx);
-}
-.s3xx {
-  color: var(--s3xx);
-}
-.s4xx {
-  color: var(--s4xx);
-}
-.s5xx {
-  color: var(--s5xx);
-}
-.failed,
-.pending,
-.s1xx {
-  color: var(--s1xx);
 }
 
 .badge {
@@ -135,4 +191,18 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
+}
+
+.detail-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-url {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }

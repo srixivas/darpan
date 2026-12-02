@@ -6,6 +6,8 @@ import {
   openTarget,
   pageResult,
   queueItem,
+  rewriteEditor,
+  selectItem,
   setToggle,
   startFetch,
 } from "./intercept-helpers";
@@ -199,6 +201,53 @@ test("releasing waits for the last surface: others keep pauses, the grace period
   expect(await isPending(target, "q")).toBe(true);
   await handoff.getByTestId("forward-button").click();
   expect(await pageResult(target, "q")).toMatchObject({ ok: true, status: 200 });
+});
+
+test("an edit held in the dashboard is flagged in the popup, which asks before sending the original", async ({
+  context,
+  server,
+  extensionId,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const dashboard = await openUi();
+  await attachAndOpenIntercept(dashboard, target);
+  await setToggle(dashboard, "intercept-toggle", true);
+  const popup = await openSurface(context, extensionId, "popup");
+  server.reset();
+
+  await startFetch(target, "e", "/echo?draft=original");
+  await selectItem(dashboard, "draft=original");
+  await rewriteEditor(dashboard, (lines) => [
+    (lines[0] ?? "").replace("draft=original", "draft=edited"),
+    ...lines.slice(1),
+  ]);
+  // The window holding the edit shows its own marker, not the "elsewhere" one.
+  await expect(queueItem(dashboard, "draft=original").getByLabel("edited")).toBeVisible();
+  await expect(dashboard.getByTestId("edited-elsewhere")).toHaveCount(0);
+
+  const row = popup.getByTestId("popup-queue-item").filter({ hasText: "draft=original" });
+  await expect(row.getByTestId("edited-elsewhere")).toBeVisible();
+  await expect(row.getByTestId("edited-elsewhere")).toHaveAttribute(
+    "title",
+    "edited in another Darpan window",
+  );
+
+  // Forward from the popup asks first; cancelling keeps the request paused.
+  await row.getByTestId("popup-forward").click();
+  const confirm = popup.getByTestId("elsewhere-confirm");
+  await expect(confirm).toContainText("Forward the original (unsent edit elsewhere will be lost)?");
+  await confirm.getByTestId("elsewhere-confirm-cancel").click();
+  await expect(confirm).toHaveCount(0);
+  expect(await isPending(target, "e")).toBe(true);
+
+  // Confirming sends the original, as the popup has no edit of its own.
+  await row.getByTestId("popup-forward").click();
+  await popup.getByTestId("elsewhere-confirm-go").click();
+  expect(await pageResult(target, "e")).toMatchObject({ ok: true, status: 200 });
+  expect(server.received.map((r) => r.path)).toContain("/echo?draft=original");
+  expect(server.received.map((r) => r.path)).not.toContain("/echo?draft=edited");
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("0");
 });
 
 test("settings: icon click behaviour is applied to the toolbar", async ({ context, openUi }) => {

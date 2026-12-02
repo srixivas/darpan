@@ -20,15 +20,20 @@ export type InterceptControls = Pick<
   | "forwardAll"
   | "uiConnected"
   | "uiDisconnected"
+  | "setDraft"
+  | "hasDraft"
+  | "forgetDrafts"
 >;
 
 /**
- * Runs one intercept command from a UI port. Forward/drop results go back to the asking port
- * (one message per id for bulk calls); a rejection is handed to `fail`.
+ * Runs one intercept command from a UI port (`owner`, which also owns its draft marks).
+ * Forward/drop results go back to the asking port (one message per id for bulk calls); a
+ * rejection is handed to `fail`.
  */
 export function handleInterceptMessage(
   intercept: InterceptControls,
   msg: InterceptMsg,
+  owner: object,
   reply: (msg: BgToUi) => void,
   fail: (err: unknown) => void,
 ): void {
@@ -61,6 +66,9 @@ export function handleInterceptMessage(
       return;
     case "intercept.forwardAll":
       intercept.forwardAll().catch(fail);
+      return;
+    case "intercept.draft":
+      intercept.setDraft(msg.id, owner, msg.edited);
       return;
   }
 }

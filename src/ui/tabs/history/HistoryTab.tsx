@@ -18,6 +18,10 @@ function onKeyDown(e: KeyboardEvent): void {
   const at = selectedHistoryId.value === null ? -1 : ids.indexOf(selectedHistoryId.value);
   const next = e.key === "ArrowDown" ? Math.min(ids.length - 1, at + 1) : Math.max(0, at - 1);
   select(ids[next] as number);
+  // Keep focus on the table container so it is not stranded on an unselected or unmounted row.
+  if (e.target !== e.currentTarget && e.currentTarget instanceof HTMLElement) {
+    e.currentTarget.focus();
+  }
 }
 
 /** Chrome around the history list that sits behind the drawer. */

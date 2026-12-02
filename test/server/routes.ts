@@ -51,6 +51,15 @@ export const routes = new Map<string, Handler>([
     },
   ],
   [
+    // 11 MiB of text that crosses the wire as about 11 KiB: over the 10 MiB body cap only once
+    // decoded, so it catches size checks that trust the compressed length.
+    "GET /gzip-large",
+    (_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" });
+      res.end(gzipSync(Buffer.alloc(11 * 1024 * 1024, "a")));
+    },
+  ],
+  [
     "GET /binary",
     (_req, res) =>
       send(

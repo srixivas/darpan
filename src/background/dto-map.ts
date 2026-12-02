@@ -49,7 +49,7 @@ function editorText(item: PausedItem): { raw: string; tooLarge?: string } {
   return { raw: show(shown), tooLarge };
 }
 
-export function toPausedItemDto(item: PausedItem): PausedItemDto {
+export function toPausedItemDto(item: PausedItem, hasDraft = false): PausedItemDto {
   const { raw, tooLarge } = editorText(item);
   const dto: PausedItemDto = {
     id: item.id,
@@ -63,6 +63,7 @@ export function toPausedItemDto(item: PausedItem): PausedItemDto {
     notes: [...(item.notes ?? [])],
     setCookies: [...(item.setCookies ?? [])],
     streaming: item.mustTerminate === true,
+    hasDraft,
   };
   if (item.response) dto.status = item.response.status;
   const unavailable = tooLarge ?? (item.response ?? item.request).body?.unavailable;
@@ -73,6 +74,10 @@ export function toPausedItemDto(item: PausedItem): PausedItemDto {
 export function toInterceptDto(
   state: InterceptState,
   queue: readonly PausedItem[],
+  hasDraft: (id: string) => boolean = () => false,
 ): InterceptSnapshotDto {
-  return { state: structuredClone(state), queue: queue.map(toPausedItemDto) };
+  return {
+    state: structuredClone(state),
+    queue: queue.map((i) => toPausedItemDto(i, hasDraft(i.id))),
+  };
 }

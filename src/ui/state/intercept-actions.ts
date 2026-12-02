@@ -4,12 +4,13 @@ import { send } from "./bg-client";
 import {
   bulkConfirm,
   drafts,
+  elsewhereConfirm,
   intercept,
   resultLabels,
   results,
   wantResponse,
 } from "./intercept-state";
-import { draftText, splitByDraft } from "./intercept-store";
+import { draftText, editedElsewhere, splitByDraft } from "./intercept-store";
 
 /** Results stay on screen until the next action starts; labels outlive the queue entries. */
 function beginAction(): void {
@@ -41,14 +42,36 @@ function sendForward(item: PausedItemDto, interceptResponse = false, withDraft =
   return true;
 }
 
+/** Whether to hold the action: another window's unsent edit would be lost, so ask first. */
+function askFirst(item: PausedItemDto, action: "forward" | "drop", interceptResponse = false) {
+  if (!editedElsewhere(drafts.value, item)) return false;
+  elsewhereConfirm.value = { item, action, interceptResponse };
+  return true;
+}
+
 export function forward(item: PausedItemDto, interceptResponse = false): void {
+  if (askFirst(item, "forward", interceptResponse)) return;
   beginAction();
   sendForward(item, interceptResponse);
 }
 
 export function drop(item: PausedItemDto): void {
+  if (askFirst(item, "drop")) return;
   beginAction();
   send({ type: "intercept.drop", id: item.id });
+}
+
+/** The user's answer to "the edit in another window will be lost". */
+export function resolveElsewhere(go: boolean): void {
+  const pending = elsewhereConfirm.value;
+  elsewhereConfirm.value = null;
+  if (!pending || !go) return;
+  // It may have been released from another window while the question was open.
+  const item = intercept.value.queue.find((i) => i.id === pending.item.id);
+  if (!item) return;
+  beginAction();
+  if (pending.action === "drop") send({ type: "intercept.drop", id: item.id });
+  else sendForward(item, pending.interceptResponse);
 }
 
 function chunked(kind: "forwardMany" | "dropMany", ids: readonly string[]): void {
@@ -58,6 +81,19 @@ function chunked(kind: "forwardMany" | "dropMany", ids: readonly string[]): void
 }
 
 export function dropMany(ids: readonly string[]): void {
+  const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
+  const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
+  if (elsewhere > 0) {
+    bulkConfirm.value = {
+      action: "drop",
+      ids: [...ids],
+      all: false,
+      disable: false,
+      editedCount: 0,
+      elsewhereCount: elsewhere,
+    };
+    return;
+  }
   beginAction();
   chunked("dropMany", ids);
 }
@@ -91,8 +127,16 @@ function execute(ids: readonly string[], plan: Plan): void {
 export function forwardMany(ids: readonly string[], all = false, disable = false): void {
   const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
   const { edited } = splitByDraft(targets, drafts.value);
-  if (edited.length > 0) {
-    bulkConfirm.value = { ids: [...ids], all, disable, editedCount: edited.length };
+  const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
+  if (edited.length > 0 || elsewhere > 0) {
+    bulkConfirm.value = {
+      action: "forward",
+      ids: [...ids],
+      all,
+      disable,
+      editedCount: edited.length,
+      elsewhereCount: elsewhere,
+    };
     return;
   }
   execute(ids, { all, disable, withDrafts: true });
@@ -107,10 +151,17 @@ export function disableRequests(): void {
   );
 }
 
-export function resolveBulk(choice: "edited" | "originals" | "cancel"): void {
+export function resolveBulk(choice: "edited" | "originals" | "drop" | "cancel"): void {
   const pending = bulkConfirm.value;
   bulkConfirm.value = null;
   if (!pending || choice === "cancel") return;
+  if (pending.action === "drop") {
+    if (choice !== "drop") return;
+    beginAction();
+    chunked("dropMany", pending.ids);
+    return;
+  }
+  if (choice === "drop") return;
   execute(pending.ids, {
     all: pending.all,
     disable: pending.disable,

@@ -10,7 +10,7 @@ import {
 } from "./intercept-store";
 
 export const intercept = signal<InterceptSnapshotDto>({
-  state: { requests: false, responses: false, scope: DEFAULT_SCOPE },
+  state: { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
   queue: [],
 });
 export const selectedId = signal<string | null>(null);
@@ -24,15 +24,25 @@ export const results = signal<ForwardResultDto[]>([]);
 export const resultLabels = signal<ReadonlyMap<string, string>>(new Map());
 /** Request items the user wants the response of intercepted when they are forwarded. */
 export const wantResponse = signal<ReadonlySet<string>>(new Set());
-/** Unsent edits found by a bulk forward, waiting for the user's choice. */
+/** Unsent edits affected by a bulk forward or drop, waiting for the user's choice. */
 export type BulkConfirm = {
+  action: "forward" | "drop";
   ids: string[];
   all: boolean;
   /** Also turn request interception off once these are sent. */
   disable: boolean;
   editedCount: number;
+  /** Items whose unsent edit is held by another Darpan window; they go out as originals. */
+  elsewhereCount: number;
 };
 export const bulkConfirm = signal<BulkConfirm | null>(null);
+/** A forward or drop of an item edited in another window, waiting for the user's go-ahead. */
+export type ElsewhereConfirm = {
+  item: PausedItemDto;
+  action: "forward" | "drop";
+  interceptResponse: boolean;
+};
+export const elsewhereConfirm = signal<ElsewhereConfirm | null>(null);
 /** When the selection last changed because the queue did, not the user. */
 export const autoSelectedAt = signal(0);
 

@@ -197,3 +197,15 @@ kbd {
 .shortcut-row dd {
   margin: 0;
 }
+
+.queue-full {
+  margin: 0;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.edited-elsewhere {
+  color: var(--warn);
+}

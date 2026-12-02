@@ -1,8 +1,15 @@
+import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { drop, forward } from "../../state/intercept-actions";
 import { drafts, wantResponse } from "../../state/intercept-state";
-import { draftText, isEdited, setDraft, toggleId } from "../../state/intercept-store";
+import {
+  draftText,
+  editedElsewhere,
+  isEdited,
+  setDraft,
+  toggleId,
+} from "../../state/intercept-store";
 import { curlRequestFromRaw } from "./curl-source";
 import { mac } from "./intercept-keys";
 import { RawEditor } from "./RawEditor";
@@ -26,14 +33,24 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
     <section class="item-panel" data-testid="intercept-detail">
       <div class="pane-bar">
         <span class={`stage ${item.stage}`}>{isRequest ? "REQ" : "RESP"}</span>
-        <strong>
-          {item.method} {item.status ?? ""}
-        </strong>
+        <Pill kind="method" value={item.method} />
+        {item.status !== undefined && (
+          <Pill
+            kind="status"
+            value={{ state: "complete", status: item.status }}
+            text={item.status}
+          />
+        )}
         <span class="q-url" title={item.url}>
           {item.url}
         </span>
         {edited && <span class="marker">edited</span>}
       </div>
+      {editedElsewhere(drafts.value, item) && (
+        <p class="note warn" data-testid="edited-elsewhere-note">
+          ✎ Edited in another Darpan window. Forwarding here sends this version, not that edit.
+        </p>
+      )}
       {item.streaming && (
         <p class="note warn">Streaming response — forwarding will drop it unless edited.</p>
       )}

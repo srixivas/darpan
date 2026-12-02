@@ -50,6 +50,12 @@ describe("test server", () => {
     expect(await rawContentEncoding(`${srv.url}/gzip`)).toBe("gzip");
   });
 
+  it("serves a small gzip body that decodes to 11 MiB", async () => {
+    const res = await fetch(`${srv.url}/gzip-large`);
+    expect((await res.text()).length).toBe(11 * 1024 * 1024);
+    expect(await rawContentEncoding(`${srv.url}/gzip-large`)).toBe("gzip");
+  });
+
   it("serves bytes 0..255", async () => {
     const res = await fetch(`${srv.url}/binary`);
     expect(res.headers.get("content-type")).toBe("application/octet-stream");

@@ -22,6 +22,31 @@ describe("buildMessageView", () => {
     expect(v.binary).toBe(false);
     expect(v.language).toBe("json");
   });
+  it("composes head, a blank line and the body as one document", () => {
+    const v = buildMessageView({
+      kind: "response",
+      message: res({ base64: bytesToBase64(utf8Encode('{"a":1}')) }),
+    });
+    expect(v.doc("raw")).toBe('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"a":1}');
+    expect(v.doc("pretty")).toBe(
+      'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\n  "a": 1\n}',
+    );
+    const bin = buildMessageView({
+      kind: "response",
+      message: res({ base64: bytesToBase64(new Uint8Array([0, 1, 2, 255])) }, "image/png"),
+    });
+    expect(bin.doc("hex")).toContain("\r\n\r\n");
+    expect(bin.doc("hex")).toContain("00 01 02 ff");
+  });
+  it("keeps the head and a blank line when there is no body", () => {
+    const v = buildMessageView({ kind: "response", message: res(undefined) });
+    expect(v.doc("raw")).toBe("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n");
+  });
+  it("keeps the cap in the composed document", () => {
+    const big = new Uint8Array(TEXT_LIMIT * 2).fill(97);
+    const v = buildMessageView({ kind: "response", message: res({ base64: bytesToBase64(big) }) });
+    expect(v.doc("raw")).toHaveLength(v.head.length + 4 + TEXT_LIMIT);
+  });
   it("flags binary bodies and renders hex", () => {
     const v = buildMessageView({
       kind: "response",

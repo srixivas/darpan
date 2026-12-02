@@ -26,6 +26,9 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
   return (
     <div class="detail">
       <div class="detail-bar">
+        <span class="detail-url" data-testid="detail-url">
+          {entry.request.url}
+        </span>
         <CopyCurlButton source={() => ({ ok: true, request: entry.request })} />
       </div>
       {request && (
