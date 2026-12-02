@@ -76,7 +76,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
           ))}
         </nav>
         <HeaderActions surface={surface} />
-        <span class="status" data-testid="bg-status">
+        <span class="status" data-testid="bg-status" title={connection.value}>
           {connection.value}
         </span>
       </header>
