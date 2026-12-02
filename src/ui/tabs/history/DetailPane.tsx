@@ -2,6 +2,7 @@ import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
+import { filterInput } from "../../state/history-filter";
 import { buildMessageView } from "../../format/message-view";
 
 export function DetailPane({
@@ -30,8 +31,11 @@ export function DetailPane({
   );
   if (hiddenByFilter) {
     return (
-      <div class="detail-empty" data-testid="detail-hidden">
-        The selected request is hidden by the filter.
+      <div class="detail-empty" data-testid="detail-hidden" role="status" aria-live="polite">
+        The selected request is hidden by the filter.{" "}
+        <button type="button" onClick={() => (filterInput.value = "")}>
+          Clear filter
+        </button>
       </div>
     );
   }

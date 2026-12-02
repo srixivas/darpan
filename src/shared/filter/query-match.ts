@@ -11,6 +11,8 @@ export const regexInput = (url: string): string => url.slice(0, MAX_REGEX_INPUT)
 
 /** Lazily derived views of one row, shared by every term. */
 class Row {
+  /** A `re:` answer was missing, so the row cannot be judged yet. */
+  unknown = false;
   private lowerUrl: string | undefined;
   private parts: { host: string; hostname: string; path: string; query: boolean } | undefined;
   constructor(readonly e: FilterEntry) {}
@@ -37,7 +39,12 @@ class Row {
 export function toPredicate(ast: Node | null, env: MatchEnv = {}): Predicate {
   if (ast === null) return () => true;
   const test = build(ast, env);
-  return (e) => test(new Row(e));
+  return (e) => {
+    const row = new Row(e);
+    const hit = test(row);
+    // Negation must not turn "no answer yet" into a match.
+    return !row.unknown && hit;
+  };
 }
 
 type RowTest = (r: Row) => boolean;
@@ -67,9 +74,13 @@ function term(t: Term, env: MatchEnv): RowTest {
       return (r) => r.url.includes(t.value);
     case "regex":
       // With `regexTest` the caller runs the pattern elsewhere (off the main thread, under a time
-      // budget); an answer it does not have yet reads as no match.
+      // budget). A missing answer marks the row unknown, and unknown rows do not match.
       return env.regexTest
-        ? (r) => env.regexTest?.(t.source, regexInput(r.e.url)) ?? false
+        ? (r) => {
+            const v = env.regexTest?.(t.source, regexInput(r.e.url));
+            if (v === undefined) r.unknown = true;
+            return v === true;
+          }
         : (r) => t.re.test(regexInput(r.e.url));
     case "host":
       return (r) => globMatch(t.glob, r.u.hostname) || globMatch(t.glob, r.u.host);

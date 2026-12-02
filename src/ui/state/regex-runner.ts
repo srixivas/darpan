@@ -14,7 +14,12 @@ export type RegexRunner = {
   test(source: string, inputs: string[]): Promise<boolean[] | "timeout">;
 };
 
+/** Budget for each chunk of rows. */
 export const REGEX_BUDGET_MS = 200;
+/** Rows per message, so one budget never has to cover a whole large history. */
+export const REGEX_CHUNK = 500;
+/** Budget for a fresh worker to load before any pattern is run. */
+export const REGEX_WARMUP_MS = 3000;
 
 /**
  * Runs patterns in one lazily created worker. A pass that exceeds the budget terminates the worker
@@ -28,7 +33,7 @@ export function createRegexRunner(
   let nextId = 1;
   let chain: Promise<unknown> = Promise.resolve();
 
-  const run = (source: string, inputs: string[]): Promise<boolean[] | "timeout"> =>
+  const run = (source: string, inputs: string[], budget: number): Promise<boolean[] | "timeout"> =>
     new Promise((resolve) => {
       const w = (worker ??= make());
       const id = nextId++;
@@ -42,7 +47,7 @@ export function createRegexRunner(
         w.terminate();
         if (worker === w) worker = null;
         finish("timeout");
-      }, budgetMs);
+      }, budget);
       w.onmessage = (e) => {
         if (e.data.id === id) finish(e.data.results);
       };
@@ -56,7 +61,19 @@ export function createRegexRunner(
 
   return {
     test(source, inputs) {
-      const result = chain.then(() => run(source, inputs));
+      const result = chain.then(async () => {
+        // A cold worker spends time loading; that must not count against the pattern.
+        if (worker === null && (await run(source, [], REGEX_WARMUP_MS)) === "timeout") {
+          return "timeout" as const;
+        }
+        const out: boolean[] = [];
+        for (let i = 0; i < inputs.length; i += REGEX_CHUNK) {
+          const part = await run(source, inputs.slice(i, i + REGEX_CHUNK), budgetMs);
+          if (part === "timeout") return part;
+          out.push(...part);
+        }
+        return out;
+      });
       chain = result;
       return result;
     },

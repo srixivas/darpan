@@ -83,13 +83,52 @@ describe("history filter state", () => {
     expect(visibleIds.value).toEqual([2]);
   });
 
+  it("hides rows without an answer under a negated re:, so none flash", async () => {
+    filterInput.value = "-re:^https://a\\.";
+    await settle();
+    expect(visibleIds.value).toEqual([2]);
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    setRegexRunner({
+      test: async (src, inputs) => {
+        await gate;
+        return inputs.map((i) => new RegExp(src, "i").test(i));
+      },
+    });
+    filterInput.value = "-re:^https://a\\.x";
+    history.value = applySnapshot([
+      ...[...history.value.byId.values()],
+      row(4, "GET", "https://c.example.com/n"),
+    ]);
+    expect(visibleIds.value).not.toContain(4);
+    release();
+    await settle();
+    expect(visibleIds.value).toContain(4);
+  });
+
+  it("a timeout is retried when the history changes and is dropped once the pattern is gone", async () => {
+    let fail = true;
+    setRegexRunner({
+      test: async (src, inputs) =>
+        fail ? "timeout" : inputs.map((i) => new RegExp(src, "i").test(i)),
+    });
+    filterInput.value = "re:b\\.";
+    await settle();
+    expect(filterErrors.value).toHaveLength(1);
+    fail = false;
+    history.value = applySnapshot([...history.value.byId.values()]);
+    await settle();
+    expect(filterErrors.value).toEqual([]);
+    expect(visibleIds.value).toEqual([2]);
+  });
+
   it("shows an error and keeps the previous result when a pattern is too slow", async () => {
     filterInput.value = "method:GET";
     expect(visibleIds.value).toEqual([1]);
     setRegexRunner({ test: async () => "timeout" });
-    filterInput.value = "re:(a?){30}a{30}";
+    filterInput.value = "re:a?a?a?b";
     await settle();
-    expect(filterErrors.value[0]?.message).toMatch(/too slow/);
+    expect(filterErrors.value[0]?.message).toMatch(/took over 200 ms on 3 rows/);
     expect(visibleIds.value).toEqual([1]);
     filterInput.value = "method:POST";
     expect(filterErrors.value).toEqual([]);

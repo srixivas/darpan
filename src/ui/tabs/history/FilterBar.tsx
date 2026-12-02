@@ -1,6 +1,12 @@
 import { useEffect, useState } from "preact/hooks";
 import { BUILT_IN_PRESETS } from "../../../shared/filter/presets";
-import { addPreset, loadPresets, removePreset, userPresets } from "../../state/filter-presets";
+import {
+  addPreset,
+  loadPresets,
+  presetError,
+  removePreset,
+  userPresets,
+} from "../../state/filter-presets";
 import { FilterInput } from "./FilterInput";
 import { filterErrors, filterInput } from "../../state/history-filter";
 
@@ -46,7 +52,7 @@ export function FilterBar() {
           onSubmit={(e) => {
             e.preventDefault();
             if (query.trim() === "" || first) return;
-            void addPreset(name, query).then(() => setName(""));
+            void addPreset(name, query).then((ok) => ok && setName(""));
           }}
         >
           <input
@@ -72,6 +78,11 @@ export function FilterBar() {
           </button>
         )}
       </div>
+      {presetError.value && (
+        <div class="filter-error" role="alert" data-testid="preset-error">
+          {presetError.value}
+        </div>
+      )}
       {first && (
         <div id="filter-error" class="filter-error" role="alert" data-testid="filter-error">
           {`Position ${first.start + 1}: ${first.message}`}

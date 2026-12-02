@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPreset, loadPresets, removePreset, userPresets } from "./filter-presets";
+import { addPreset, loadPresets, presetError, removePreset, userPresets } from "./filter-presets";
 
 let store: Record<string, unknown>;
 let getDelay: Promise<void> | null;
@@ -69,6 +69,16 @@ describe("filter presets", () => {
       "A",
       "B",
     ]);
+  });
+
+  it("a failed write is reported and the list keeps what was saved", async () => {
+    await addPreset("A", "a");
+    chrome.storage.local.set = async () => {
+      throw new Error("quota");
+    };
+    expect(await addPreset("B", "b")).toBe(false);
+    expect(presetError.value).toMatch(/Could not save/);
+    expect(userPresets.value.map((p) => p.name)).toEqual(["A"]);
   });
 
   it("treats unreadable storage as empty", async () => {

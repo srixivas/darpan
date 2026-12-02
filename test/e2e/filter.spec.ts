@@ -173,7 +173,7 @@ test("a catastrophic re: query shows an error and History stays interactive", as
 
   // Passes the check, but the worker runs out of its time budget and is terminated.
   await input.fill(`re:${"a?".repeat(28)}b`);
-  await expect(ui.getByTestId("filter-error")).toContainText("simplify it", { timeout: 5000 });
+  await expect(ui.getByTestId("filter-error")).toContainText("took over 200 ms", { timeout: 8000 });
   await expect(rows).toHaveCount(total);
 
   // The page still responds, and a sane regex works afterwards (fresh worker).

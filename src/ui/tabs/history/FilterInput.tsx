@@ -63,7 +63,10 @@ export function FilterInput({ invalidId }: { invalidId: string | undefined }) {
         }}
         onClick={(e) => track(e.currentTarget)}
         onKeyDown={(e) => {
-          if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          if (!open && e.key === "ArrowDown") {
+            // Escape closed the list; ArrowDown brings it back.
+            setClosed(false);
+          } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
             const step = e.key === "ArrowDown" ? 1 : -1;
             setActive((active + step + options.length) % options.length);
@@ -82,6 +85,7 @@ export function FilterInput({ invalidId }: { invalidId: string | undefined }) {
           id="filter-suggestions"
           class="filter-suggestions"
           role="listbox"
+          aria-label="Filter suggestions"
           data-testid="filter-suggestions"
         >
           {options.map((o, i) => (

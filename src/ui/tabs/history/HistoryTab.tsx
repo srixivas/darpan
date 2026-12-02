@@ -97,7 +97,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       >
         <FilterBar />
         <div class="history-toolbar">
-          <span data-testid="filter-count">
+          <span data-testid="filter-count" role="status" aria-live="polite">
             showing {ids.length} of {total}
           </span>
           <button type="button" onClick={clearHistory}>

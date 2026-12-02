@@ -28,10 +28,21 @@ async function stored(): Promise<FilterPreset[]> {
   }
 }
 
-async function update(change: (list: FilterPreset[]) => FilterPreset[]): Promise<void> {
-  const next = change(await stored());
-  userPresets.value = next;
-  await chrome.storage.local.set({ [KEY]: next });
+/** Why the last save or delete failed, or null. */
+export const presetError = signal<string | null>(null);
+
+/** Writes first and shows the result after, so the list never shows a preset that was not kept. */
+async function update(change: (list: FilterPreset[]) => FilterPreset[]): Promise<boolean> {
+  try {
+    const next = change(await stored());
+    await chrome.storage.local.set({ [KEY]: next });
+    userPresets.value = next;
+    presetError.value = null;
+    return true;
+  } catch {
+    presetError.value = "Could not save presets";
+    return false;
+  }
 }
 
 export const loadPresets = (): Promise<void> =>
@@ -39,8 +50,8 @@ export const loadPresets = (): Promise<void> =>
     userPresets.value = await stored();
   });
 
-export const addPreset = (name: string, query: string): Promise<void> =>
+export const addPreset = (name: string, query: string): Promise<boolean> =>
   serial(() => update((list) => savePreset(list, name, query)));
 
-export const removePreset = (name: string): Promise<void> =>
+export const removePreset = (name: string): Promise<boolean> =>
   serial(() => update((list) => list.filter((p) => p.name !== name)));

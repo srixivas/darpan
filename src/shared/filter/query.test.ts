@@ -367,4 +367,16 @@ describe("external regex answers", () => {
     expect(r.matches(entry({ url: "https://a.test/" + "x".repeat(1000) }))).toBe(false);
     expect(seen[1]).toBe("users|256");
   });
+
+  it("a row without an answer is hidden even under negation", () => {
+    const pending = { regexTest: () => undefined };
+    for (const q of ["re:foo", "-re:foo", "method:GET -re:foo", "-re:foo OR -re:bar"]) {
+      const r = compile(q, pending);
+      if (!r.ok) throw new Error(q);
+      expect(r.matches(entry())).toBe(false);
+    }
+    const answered = compile("-re:foo", { regexTest: () => false });
+    if (!answered.ok) throw new Error("compile");
+    expect(answered.matches(entry())).toBe(true);
+  });
 });

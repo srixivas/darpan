@@ -3,7 +3,7 @@ import { createRegexRunner, type RegexRequest, type WorkerLike } from "./regex-r
 
 type Fake = WorkerLike & { terminated: boolean; sent: RegexRequest[] };
 
-function fake(reply: boolean): Fake {
+function fake(reply: boolean, pingToo = true): Fake {
   const w: Fake = {
     terminated: false,
     sent: [],
@@ -14,7 +14,7 @@ function fake(reply: boolean): Fake {
     },
     postMessage(m) {
       w.sent.push(m);
-      if (reply)
+      if (reply || (pingToo && m.inputs.length === 0))
         queueMicrotask(() =>
           w.onmessage?.({ data: { id: m.id, results: m.inputs.map(() => true) } }),
         );
@@ -33,6 +33,24 @@ describe("regex runner", () => {
     expect(await runner.test("a", ["x", "y"])).toEqual([true, true]);
     expect(await runner.test("b", ["z"])).toEqual([true]);
     expect(made).toHaveLength(1);
+  });
+
+  it("gives each chunk its own budget and does not count worker start-up", async () => {
+    const w = fake(false, false);
+    const runner = createRegexRunner(() => w, 200);
+    const answer = runner.test("a", Array(1200).fill("x"));
+    const reply = async (): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(0);
+      const m = w.sent[w.sent.length - 1] as RegexRequest;
+      // The cold worker takes longer than one chunk budget to answer the warm-up.
+      await vi.advanceTimersByTimeAsync(m.inputs.length === 0 ? 1500 : 150);
+      w.onmessage?.({ data: { id: m.id, results: m.inputs.map(() => true) } });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    for (let i = 0; i < 4; i++) await reply();
+    expect((await answer) as boolean[]).toHaveLength(1200);
+    expect(w.sent.map((m) => m.inputs.length)).toEqual([0, 500, 500, 200]);
+    expect(w.terminated).toBe(false);
   });
 
   it("terminates a worker that misses the budget and starts a fresh one next time", async () => {

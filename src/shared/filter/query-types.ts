@@ -45,7 +45,7 @@ export type MatchEnv = {
   inScope?: Predicate;
   /**
    * Answers `re:` terms from outside (for a time-budgeted worker): `source` is the pattern and
-   * `input` the capped URL text. `undefined` means not computed yet and counts as no match.
+   * `input` the capped URL text. `undefined` means not computed yet: the row matches nothing, negated or not, until answered.
    * Without it, patterns run inline.
    */
   regexTest?: (source: string, input: string) => boolean | undefined;
