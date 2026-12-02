@@ -102,6 +102,8 @@ test("monochrome shows status with a symbol", async ({ context, server, openUi }
   await target.reload();
   const status = historyRow(ui, "/page").locator(".c-status");
   await expect(status).toHaveText("200");
-  const symbol = await status.evaluate((el) => getComputedStyle(el, "::before").content);
+  const symbol = await status
+    .locator(".pill")
+    .evaluate((el) => getComputedStyle(el, "::before").content);
   expect(symbol).toContain("✓");
 });

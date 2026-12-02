@@ -1,3 +1,4 @@
+import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { drop, forward } from "../../state/intercept-actions";
@@ -32,9 +33,14 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
     <section class="item-panel" data-testid="intercept-detail">
       <div class="pane-bar">
         <span class={`stage ${item.stage}`}>{isRequest ? "REQ" : "RESP"}</span>
-        <strong>
-          {item.method} {item.status ?? ""}
-        </strong>
+        <Pill kind="method" value={item.method} />
+        {item.status !== undefined && (
+          <Pill
+            kind="status"
+            value={{ state: "complete", status: item.status }}
+            text={item.status}
+          />
+        )}
         <span class="q-url" title={item.url}>
           {item.url}
         </span>

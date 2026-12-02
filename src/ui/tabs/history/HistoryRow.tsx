@@ -1,6 +1,7 @@
 import type { HistorySummaryDto } from "../../../shared/dto";
 import { ROW_HEIGHT } from "../../components/VirtualTable";
-import { formatBytes, formatDuration, formatTime, splitUrl, statusClass } from "./columns";
+import { Pill } from "../../components/Pill";
+import { formatBytes, formatDuration, formatTime, splitUrl } from "./columns";
 
 const BADGES: Record<string, string> = {
   iframe: "iframe",
@@ -18,13 +19,14 @@ type Props = {
 
 export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) {
   const { host, path } = splitUrl(e.url);
-  const cls = statusClass(e);
   const badge = BADGES[e.contextType];
+  const cellTabIndex = selected ? 0 : -1;
   return (
     <div
       class={selected ? "hrow selected" : "hrow"}
       role="row"
       aria-selected={selected}
+      aria-description={e.url}
       aria-rowindex={index + 2}
       data-testid="history-row"
       data-id={e.id}
@@ -34,13 +36,13 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       <span role="gridcell" class="c-id">
         {e.id}
       </span>
-      <span role="gridcell" class="c-method">
-        {e.method}
+      <span role="gridcell" class="c-method" title={e.method} tabIndex={cellTabIndex}>
+        <Pill kind="method" value={e.method} />
       </span>
-      <span role="gridcell" class="c-host" title={host}>
+      <span role="gridcell" class="c-host" title={host} tabIndex={cellTabIndex}>
         {host}
       </span>
-      <span role="gridcell" class="c-path" title={e.url}>
+      <span role="gridcell" class="c-path" title={e.url} tabIndex={cellTabIndex}>
         {badge && <span class="badge">{badge}</span>}
         {e.flags.intercepted && (
           <span
@@ -77,14 +79,18 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
         )}
         {path}
       </span>
-      <span role="gridcell" class={`c-status ${cls}`} title={e.error}>
-        {e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
+      <span role="gridcell" class="c-status" title={e.error} tabIndex={cellTabIndex}>
+        <Pill
+          kind="status"
+          value={e}
+          text={e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
+        />
       </span>
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
-      <span role="gridcell" class="c-mime">
-        {e.mimeType ?? ""}
+      <span role="gridcell" class="c-mime" title={e.mimeType}>
+        <Pill kind="mime" value={e.mimeType} />
       </span>
       <span role="gridcell" class="c-time">
         {formatTime(e.startedAt)}

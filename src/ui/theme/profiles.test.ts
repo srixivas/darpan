@@ -24,6 +24,8 @@ const BODY: [TokenName, TokenName][] = [
   ["ed-meta", "ed-bg"],
   ["ed-invalid", "ed-bg"],
 ];
+const PILL_KEYS = TOKEN_NAMES.filter((n) => n.startsWith("pill-") && n !== "pill-fg");
+const PILLS: [TokenName, TokenName][] = PILL_KEYS.map((n) => ["pill-fg", n]);
 const UI: [TokenName, TokenName][] = [
   ["accent", "bg"],
   ["focus", "bg"],
@@ -54,7 +56,7 @@ describe("profiles", () => {
   it.each(PROFILES.map((p) => [p.id] as const))("%s meets WCAG AA on key pairs", (id) => {
     const t = getProfile(id).tokens;
     const failures = [
-      ...BODY.filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
+      ...[...BODY, ...PILLS].filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
       ...UI.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
     ].map(([a, b]) => `${a}/${b} ${contrastRatio(t[a], t[b]).toFixed(2)}`);
     expect(failures).toEqual([]);
