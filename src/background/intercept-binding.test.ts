@@ -226,7 +226,7 @@ describe("attach lifecycle", () => {
     await h.binding.attach(4);
     await flush();
     expect(h.log).toEqual([
-      "setResponses off",
+      "setResponses marked",
       "setEnabled false",
       "releaseAll",
       "manager.attach 4",
