@@ -96,7 +96,8 @@ export function lex(q: string): { tokens: Token[]; errors: FilterError[] } {
   return { tokens, errors };
 }
 
-type Quoted = { ok: true; value: string; end: number } | { ok: false; message: string; end: number };
+type Quoted =
+  { ok: true; value: string; end: number } | { ok: false; message: string; end: number };
 
 /** Reads the quoted string opening at `at`; it must end at whitespace or the end of the query. */
 function readQuoted(q: string, at: number): Quoted {

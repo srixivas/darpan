@@ -166,7 +166,7 @@ describe("combination", () => {
 
 describe("quoting", () => {
   it("quotes keep spaces and escapes", () => {
-    const e = entry({ url: "https://a.test/a%20b?q=x y&n=\"1\"" });
+    const e = entry({ url: 'https://a.test/a%20b?q=x y&n="1"' });
     expect(run('"x y"', e)).toBe(true);
     expect(run('"n=\\"1\\""', e)).toBe(true);
     expect(run('"a\\\\b"', entry({ url: "https://a.test/a\\b" }))).toBe(true);
