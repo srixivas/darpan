@@ -42,8 +42,8 @@ export function appendMarker(url: string, token: string): { cleanUrl: string; ma
 
 /** Removes Repeater's own marker (identified by the secret) from a URL, leaving everything else. */
 export function stripMarker(url: string, secret: string | null): string {
-  if (secret === null) return url;
-  const re = new RegExp(`([?&])${MARKER_PARAM}=${secret}\\.[^&#]*(&?)`, "g");
+  // Before the secret is loaded, anything shaped like a marker is hidden rather than recorded.
+  const re = new RegExp(`([?&])${MARKER_PARAM}=${secret ?? "[0-9a-f]{32}"}\\.[^&#]*(&?)`, "g");
   return url.replace(re, (_m, sep: string, amp: string) =>
     sep === "?" ? (amp ? "?" : "") : amp ? "&" : "",
   );

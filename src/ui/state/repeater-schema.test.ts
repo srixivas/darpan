@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RepeaterResultDto } from "../../shared/dto";
 import {
+  MAX_HISTORY_RAW_CHARS,
   MAX_PERSIST_BYTES,
   MAX_PERSIST_HEADERS,
   sanitizePersisted,
@@ -94,6 +95,18 @@ describe("aggregate storage budget", () => {
   it("does not warn when nothing was cut", () => {
     const out = sanitizePersisted({ tabs: [tab("a", "GET /")], activeTabId: "a" }, "w");
     expect(out.tabs[0]?.warning).toBeUndefined();
+  });
+
+  it("counts the whole stored object, including writer and active id", () => {
+    const hist = Array.from({ length: 20 }, (_, i) => ({
+      raw: "x".repeat(MAX_HISTORY_RAW_CHARS),
+      result: result(i),
+    }));
+    const tabs = [tab("a", "GET /", hist)];
+    const writer = "w".repeat(600_000);
+    const out = sanitizePersisted({ tabs, activeTabId: "a" }, writer);
+    expect(size(out)).toBeLessThanOrEqual(MAX_PERSIST_BYTES);
+    expect(out.tabs[0]?.history.length).toBeLessThan(20);
   });
 
   it("leaves small state untouched", () => {

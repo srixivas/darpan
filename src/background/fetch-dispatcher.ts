@@ -28,6 +28,8 @@ export interface FetchDispatcher {
   }>;
 }
 
+const SECRET_WAIT_MS = 2000;
+
 /** True for a URL whose marker param carries Repeater's secret; a page's own `__darpan=` does not. */
 function carriesMarker(url: string, secret: string | null): boolean {
   if (secret === null) return false;
@@ -60,7 +62,7 @@ function mergePatterns(
 export function createFetchDispatcher(deps: {
   cdp: Pick<Cdp, "send" | "on">;
   sessions: () => Array<{ target: CdpTarget; type: string }>;
-  markerSecret: Pick<MarkerSecret, "peek">;
+  markerSecret: Pick<MarkerSecret, "peek" | "get">;
   log?: (msg: string, err: unknown) => void;
 }): FetchDispatcher {
   const { cdp } = deps;
@@ -87,15 +89,32 @@ export function createFetchDispatcher(deps: {
     await Promise.allSettled(targets.map((t) => cdp.send(t, "Fetch.disable")));
   }
 
-  cdp.on("Fetch.requestPaused", (target, p) => {
-    if (repeaterHandler?.(target, p)) return;
+  /** The secret, waiting briefly for its first load; null if it never arrives (nothing may hang). */
+  async function secretNow(): Promise<string | null> {
+    const known = deps.markerSecret.peek();
+    if (known !== null) return known;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), SECRET_WAIT_MS);
+    });
+    try {
+      return await Promise.race([deps.markerSecret.get().catch(() => null), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function dispatchUnclaimed(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent) {
+    const stage = p.responseStatusCode !== undefined ? "response" : "request";
     // No live job owns this marker (e.g. the worker restarted mid-send): it must neither reach
     // the server with the marker nor enter the Intercept queue, so fail it at the request stage.
+    // Only a URL that mentions the param can be a marker, so other pauses never wait for the secret.
     if (
-      p.responseStatusCode === undefined &&
-      carriesMarker(p.request.url, deps.markerSecret.peek())
+      stage === "request" &&
+      p.request.url.includes(MARKER_PARAM) &&
+      carriesMarker(p.request.url, deps.markerSecret.peek() ?? (await secretNow()))
     ) {
-      void terminate(cdp, target, p.requestId).catch((err: unknown) =>
+      await terminate(cdp, target, p.requestId).catch((err: unknown) =>
         log("orphan marker request fail failed", err),
       );
       return;
@@ -104,10 +123,14 @@ export function createFetchDispatcher(deps: {
       interceptHandler(target, p);
       return;
     }
-    const stage = p.responseStatusCode !== undefined ? "response" : "request";
-    void continueAt(cdp, target, p.requestId, stage).catch((err: unknown) =>
+    await continueAt(cdp, target, p.requestId, stage).catch((err: unknown) =>
       log("unclaimed pause continue failed", err),
     );
+  }
+
+  cdp.on("Fetch.requestPaused", (target, p) => {
+    if (repeaterHandler?.(target, p)) return;
+    void dispatchUnclaimed(target, p);
   });
 
   return {

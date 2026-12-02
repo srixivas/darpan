@@ -18,10 +18,14 @@ describe("stripMarker", () => {
   ])("removes the marker from %s", (input, out) => {
     expect(stripMarker(input, S)).toBe(out);
   });
-  it("leaves a page's own __darpan param and a missing secret alone", () => {
+  it("leaves a page's own __darpan param alone", () => {
     expect(stripMarker("https://e.com/x?__darpan=1", S)).toBe("https://e.com/x?__darpan=1");
-    expect(stripMarker("https://e.com/x?__darpan=ab12.t", null)).toBe(
-      "https://e.com/x?__darpan=ab12.t",
+    expect(stripMarker("https://e.com/x?__darpan=1", null)).toBe("https://e.com/x?__darpan=1");
+  });
+  it("hides anything marker-shaped while the secret is not loaded", () => {
+    const secret = "0123456789abcdef0123456789abcdef";
+    expect(stripMarker(`https://e.com/x?a=1&__darpan=${secret}.tok`, null)).toBe(
+      "https://e.com/x?a=1",
     );
   });
 });

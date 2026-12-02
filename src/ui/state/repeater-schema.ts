@@ -128,9 +128,13 @@ function shortenRaws(tabs: RepeaterTab[], max: number): RepeaterTab[] {
  * first; if the current requests alone are still too big they are shortened, re-measuring until
  * the serialized state fits, and the user is told via the tab warning.
  */
-function fitBudget(input: RepeaterTab[]): RepeaterTab[] {
+function fitBudget(
+  input: RepeaterTab[],
+  wrap: (tabs: RepeaterTab[]) => PersistedRepeater,
+): RepeaterTab[] {
   let tabs = input;
-  let total = sizeOf(tabs);
+  // The whole stored object counts, not just the tabs.
+  let total = sizeOf(wrap(tabs));
   while (total > MAX_PERSIST_BYTES) {
     let victim = -1;
     let oldest = Infinity;
@@ -152,7 +156,7 @@ function fitBudget(input: RepeaterTab[]): RepeaterTab[] {
   let fitted = tabs;
   while (total > MAX_PERSIST_BYTES && share > 0) {
     fitted = shortenRaws(tabs, share);
-    total = sizeOf(fitted);
+    total = sizeOf(wrap(fitted));
     share = Math.floor(share / 2);
   }
   return fitted.map((t) => ({
@@ -175,7 +179,11 @@ export function sanitizePersisted(
       result: sanitizeResultForStorage(entry.result),
     })),
   }));
-  const fixedTabs = fitBudget(tabs);
+  const fixedTabs = fitBudget(tabs, (ts) => ({
+    tabs: ts,
+    activeTabId: snapshot.activeTabId,
+    writer: writerId,
+  }));
   const activeValid =
     snapshot.activeTabId !== null && fixedTabs.some((t) => t.id === snapshot.activeTabId);
   const activeTabId = activeValid ? snapshot.activeTabId : (fixedTabs[0]?.id ?? null);

@@ -9,7 +9,12 @@ import type { Cdp, CdpTarget } from "./session/cdp";
 type Sent = { target: CdpTarget; method: string; params?: Record<string, unknown> };
 type Handler = (t: CdpTarget, p: unknown) => void;
 
-function setup() {
+function setup(
+  secret: { peek(): string | null; get(): Promise<string> } = {
+    peek: () => "s3cret",
+    get: async () => "s3cret",
+  },
+) {
   const handlers = new Map<string, Set<Handler>>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
   const sent: Sent[] = [];
@@ -44,7 +49,7 @@ function setup() {
   const dispatcher = createFetchDispatcher({
     cdp,
     sessions: () => sessions,
-    markerSecret: { peek: () => "s3cret" },
+    markerSecret: secret,
   });
   const intercept = createInterceptEngine({
     cdp,
@@ -345,6 +350,45 @@ describe("fetch dispatcher coordination", () => {
 
     expect(h.sent.filter((s) => s.method === "Fetch.failRequest")).toEqual([]);
     expect(h.intercept.queue()).toHaveLength(2);
+  });
+
+  it("waits for an unloaded secret before classifying a pause, then fails the orphan", async () => {
+    let loaded: string | null = null;
+    let release: (s: string) => void = () => undefined;
+    const h = setup({
+      peek: () => loaded,
+      get: () =>
+        new Promise<string>((r) => {
+          release = (s) => {
+            loaded = s;
+            r(s);
+          };
+        }),
+    });
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "orphan", url: "https://example.com/api?__darpan=s3cret.stale" });
+    expect(h.sent).toEqual([]);
+    expect(h.intercept.queue()).toHaveLength(0);
+    release("s3cret");
+    await vi.waitFor(() => expect(h.sent.map((s) => s.method)).toEqual(["Fetch.failRequest"]));
+    expect(h.intercept.queue()).toHaveLength(0);
+  });
+
+  it("falls back to the normal path when the secret never loads", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = setup({ peek: () => null, get: () => new Promise<string>(() => undefined) });
+      await h.intercept.recover(1);
+      await h.intercept.setEnabled(true);
+      h.emitPause({ requestId: "p", url: "https://example.com/api?__darpan=whatever" });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(h.intercept.queue()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("restore backstop: first recovery sends Fetch.disable even with no persisted records", async () => {
