@@ -1,6 +1,7 @@
 import { Pill } from "../components/Pill";
 import { drop, forward } from "../state/intercept-actions";
-import { drafts, intercept, selectedId } from "../state/intercept-state";
+import { openSurface } from "../state/open-surface";
+import { autoSelectedAt, drafts, intercept, selectedId } from "../state/intercept-state";
 import { editedElsewhere } from "../state/intercept-store";
 import { BulkConfirm } from "../tabs/intercept/BulkConfirm";
 import { EditedElsewhereMark, ElsewhereConfirm } from "../tabs/intercept/EditedElsewhere";
@@ -12,6 +13,27 @@ export const POPUP_QUEUE_MAX = 5;
 
 export function PopupQueue() {
   const queue = intercept.value.queue;
+  const visible = queue.slice(0, POPUP_QUEUE_MAX);
+  function selectRow(id: string): void {
+    selectedId.value = id;
+    autoSelectedAt.value = 0;
+  }
+  function onRowKeyDown(e: KeyboardEvent, index: number): void {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = Math.max(
+        0,
+        Math.min(visible.length - 1, index + (e.key === "ArrowDown" ? 1 : -1)),
+      );
+      document
+        .querySelector<HTMLElement>(`[data-testid="popup-queue-item"][data-index="${next}"]`)
+        ?.focus();
+    } else if (e.key === "Enter" && e.target === e.currentTarget) {
+      e.preventDefault();
+      const item = visible[index];
+      if (item) selectRow(item.id);
+    }
+  }
   return (
     <section class="popup-section" aria-label="Paused items" data-testid="popup-queue">
       <h2>
@@ -24,13 +46,18 @@ export function PopupQueue() {
       <BulkConfirm />
       <ElsewhereConfirm />
       {queue.length === 0 && <p class="muted">Nothing paused</p>}
-      {queue.slice(0, POPUP_QUEUE_MAX).map((item) => (
+      {visible.map((item, index) => (
         <div
           key={item.id}
           class={`popup-row${item.id === selectedId.value ? " selected" : ""}`}
+          role="group"
+          aria-label={`${item.method} ${item.url}${item.id === selectedId.value ? ", selected" : ""}`}
+          tabIndex={index === 0 ? 0 : -1}
           data-testid="popup-queue-item"
+          data-index={index}
           data-id={item.id}
-          onClick={() => (selectedId.value = item.id)}
+          onClick={() => selectRow(item.id)}
+          onKeyDown={(e) => onRowKeyDown(e, index)}
         >
           <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
           <Pill kind="method" value={item.method} />
@@ -57,7 +84,16 @@ export function PopupQueue() {
         </div>
       ))}
       {queue.length > POPUP_QUEUE_MAX && (
-        <p class="muted">+{queue.length - POPUP_QUEUE_MAX} more in the side panel</p>
+        <p class="muted">
+          +{queue.length - POPUP_QUEUE_MAX} more.{" "}
+          <button
+            type="button"
+            data-testid="popup-open-queue"
+            onClick={() => void openSurface("sidepanel")}
+          >
+            Open full queue in side panel
+          </button>
+        </p>
       )}
     </section>
   );

@@ -83,3 +83,20 @@ describe("rejected patterns would really be slow", () => {
     }
   });
 });
+
+describe("regexRisk repeat limit", () => {
+  it("rejects adjacent repeating quantifiers beyond the limit", () => {
+    expect(regexRisk("^a*a*a*a*a*b$", 3)).toContain("more than 3");
+    expect(regexRisk("a+b+c+d+", 3)).toContain("more than 3");
+    expect(regexRisk("a{2,}b{1,5}c*d+", 3)).toContain("more than 3");
+  });
+
+  it("allows up to the limit; optional and exact counts do not repeat", () => {
+    expect(regexRisk("a*b*c*", 3)).toBeNull();
+    expect(regexRisk("a?b?c?d?e?x{3}y{1}", 3)).toBeNull();
+  });
+
+  it("has no repeat limit by default", () => {
+    expect(regexRisk("a*a*a*a*a*b")).toBeNull();
+  });
+});

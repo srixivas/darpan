@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
+import { filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
+import { FilterBar } from "./FilterBar";
 import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
 function select(id: number): void {
@@ -14,7 +16,7 @@ function select(id: number): void {
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const { ids } = history.value;
+  const ids = visibleIds.value;
   if (ids.length === 0) return;
   e.preventDefault();
   const at = selectedHistoryId.value === null ? -1 : ids.indexOf(selectedHistoryId.value);
@@ -30,7 +32,9 @@ function onKeyDown(e: KeyboardEvent): void {
 const OUTSIDE = ".app-header, .current-tab, .attach-bar";
 
 export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
-  const { ids, byId } = history.value;
+  const { byId } = history.value;
+  const ids = visibleIds.value;
+  const total = history.value.ids.length;
   // Local on purpose: remounting or changing layout must not re-open a stale drawer.
   const [open, dispatch] = useReducer(drawerReducer, false);
   const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null);
@@ -40,14 +44,21 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
+  const hiddenRef = useRef(false);
   const wantsDrawer = drawerRequested.value;
   // Consumed once, so a later layout change cannot re-open it. Runs after the layout effect.
   useEffect(() => {
     if (!wantsDrawer) return;
     drawerRequested.value = false;
+    // Another surface asked for an entry the filter hides: show it rather than a blank panel.
+    if (hiddenRef.current) filterInput.value = "";
     dispatch({ type: "focus", narrow });
   }, [wantsDrawer, narrow]);
-  const showDrawer = narrow && open && selectedHistoryId.value !== null;
+  const selected = selectedHistoryId.value;
+  // The selection survives a filter that hides it (the filter may be mid-edit), but the detail
+  // must not claim a row the list does not show.
+  const hidden = selected !== null && byId.has(selected) && !ids.includes(selected);
+  const showDrawer = narrow && open && selected !== null && !hidden;
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back.
   useEffect(() => {
@@ -131,13 +142,26 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     // Only a synced store can say an id is gone; after a reconnect it is empty until the snapshot.
     else if (synced.value) selectedHistoryId.value = null;
   }, [id, summary, synced.value]);
+  hiddenRef.current = hidden;
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
   return (
     <div class="history">
-      <div class="history-list" ref={listRef}>
+      <div
+        class="history-list"
+        ref={listRef}
+        onKeyDown={(e) => {
+          // "/" jumps to the filter, like most log viewers.
+          if (e.key !== "/" || e.target instanceof HTMLInputElement) return;
+          e.preventDefault();
+          listRef.current?.querySelector<HTMLInputElement>('[data-testid="filter-input"]')?.focus();
+        }}
+      >
+        <FilterBar />
         <div class="history-toolbar">
-          <span>{ids.length} requests</span>
+          <span data-testid="filter-count" role="status" aria-live="polite">
+            showing {ids.length} of {total}
+          </span>
           <button type="button" onClick={clearHistory}>
             Clear
           </button>
@@ -150,7 +174,11 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
         >
           <HistoryHeader />
           {ids.length === 0 ? (
-            <div class="detail-empty">History is empty. Attach to a tab to capture requests.</div>
+            <div class="detail-empty">
+              {total === 0
+                ? "History is empty. Attach to a tab to capture requests."
+                : "No requests match the filter."}
+            </div>
           ) : (
             <VirtualTable
               total={ids.length}
@@ -207,7 +235,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
           </div>
         )
       ) : (
-        <DetailPane entry={id === null ? undefined : detail} />
+        <DetailPane entry={id === null || hidden ? undefined : detail} hiddenByFilter={hidden} />
       )}
       {contextMenu && (
         <div
