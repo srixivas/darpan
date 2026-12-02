@@ -59,6 +59,37 @@ test("edited request reaches the server with the new header and body", async ({
   await expect(ui.getByTestId("queue-item")).toHaveCount(0);
 });
 
+test("Base64 decode replaces the selected Intercept editor text", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+  server.reset();
+  await startFetch(target, "convert", "/echo?convert=1", { method: "POST", body: "Y2hhbmdlZA==" });
+  await selectItem(ui, "convert=1");
+
+  const encodedLine = ui
+    .getByTestId("raw-editor")
+    .locator(".cm-line")
+    .filter({ hasText: "Y2hhbmdlZA==" });
+  await encodedLine.click();
+  await ui.keyboard.press("Home");
+  await ui.keyboard.press("Shift+End");
+  await ui.keyboard.press("Shift+F10");
+  await ui.getByRole("menuitem", { name: "Base64 decode" }).click();
+  await expect(ui.getByTestId("raw-editor")).toContainText("changed");
+  await ui.getByTestId("forward-button").click();
+  await pageResult(target, "convert");
+  const got = server.received.filter((r) => r.path === "/echo?convert=1");
+  expect(got).toHaveLength(1);
+  expect(got[0]?.body.toString()).toBe("changed");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(0);
+});
+
 test("selecting an item does not mark it as edited", async ({ context, server, openUi }) => {
   // Regression: the raw message is CRLF while CodeMirror's text is LF; opening an item must not
   // be mistaken for an edit (no draft, no edited marker).

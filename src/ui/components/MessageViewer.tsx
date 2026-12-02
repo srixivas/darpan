@@ -3,6 +3,7 @@ import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { rawLanguage, type BodyKind } from "../format/raw-lang";
 import { editorTheme, followTheme } from "./cm-theme";
+import { convertMenu } from "./convert-menu";
 
 type Props = { text: string; kind: BodyKind; testId?: string };
 
@@ -26,8 +27,9 @@ export function MessageViewer({ text, kind, testId }: Props) {
         extensions: [
           lineNumbers(),
           EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
+          EditorView.contentAttributes.of({ tabindex: "0", "aria-readonly": "true" }),
           EditorView.lineWrapping,
+          convertMenu,
           editorTheme(),
           lang.current.of(rawLanguage(kind)),
         ],

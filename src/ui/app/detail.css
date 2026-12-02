@@ -56,6 +56,55 @@
   display: none;
 }
 
+.convert-menu,
+.convert-result {
+  max-width: min(480px, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--backdrop);
+}
+
+.convert-menu {
+  display: grid;
+}
+
+.convert-menu button,
+.convert-result button {
+  border: 0;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.convert-menu button:hover,
+.convert-menu button:focus-visible,
+.convert-result button:hover,
+.convert-result button:focus-visible {
+  background: var(--selected-soft);
+  outline-color: var(--focus);
+}
+
+.convert-result {
+  position: fixed;
+  z-index: 1000;
+  inset: 15% 10% auto;
+}
+
+.convert-result pre {
+  max-height: 55vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+
 .panel-body {
   flex: 1;
   min-height: 0;
