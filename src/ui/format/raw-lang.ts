@@ -46,6 +46,7 @@ export function bodyKindOfRaw(raw: string): BodyKind {
 
 /** Query string or form body: `?`/`&`/`=` punctuation, names as properties, values as strings. */
 function pairToken(stream: StringStream, state: State): string | null {
+  if (stream.eatSpace()) return null;
   if (stream.eat(/[?&]/)) {
     state.inValue = false;
     return "punctuation";
@@ -77,6 +78,7 @@ function startToken(stream: StringStream, state: State): string | null {
       state.phase = "status";
       return "meta";
     }
+    if (stream.eatSpace()) return null;
     stream.eatWhile(/[^\s]/);
     state.phase = "afterMethod";
     return "keyword";
@@ -221,6 +223,43 @@ function markupToken(stream: StringStream, state: State): string | null {
   return null;
 }
 
+function resetMarkupState(state: State): void {
+  state.inComment = false;
+  state.inTag = false;
+  state.quote = "";
+}
+
+let cachedLine: { src: string; slice: string } | null = null;
+
+function cappedStream(stream: StringStream): StringStream {
+  if (stream.string.length <= LINE_CAP) return stream;
+  if (cachedLine?.src !== stream.string) {
+    cachedLine = { src: stream.string, slice: stream.string.slice(0, LINE_CAP) };
+  }
+  const capped = new StringStream(cachedLine.slice, 2, stream.indentUnit);
+  capped.pos = stream.pos;
+  capped.start = stream.start;
+  return capped;
+}
+
+function readToken(stream: StringStream, state: State, kind: BodyKind): string | null {
+  if (state.section !== "body") return headToken(stream, state);
+  if (stream.sol()) state.inValue = false;
+  // Notes the viewer puts in the body instead of content.
+  if (
+    stream.sol() &&
+    stream.match(/^(?:\[binary body|\[body unavailable:|\[body truncated\]|… \d+ more bytes)/)
+  ) {
+    stream.skipToEnd();
+    return "comment";
+  }
+  if (kind === "json") return jsonToken(stream);
+  if (kind === "form") return pairToken(stream, state);
+  if (kind === "markup") return markupToken(stream, state);
+  stream.skipToEnd();
+  return null;
+}
+
 /** Highlights the start line and headers of a raw HTTP message, then the body by `kind`. */
 export function createRawParser(kind: BodyKind): StreamParser<State> {
   return {
@@ -247,26 +286,25 @@ export function createRawParser(kind: BodyKind): StreamParser<State> {
     token(stream, state) {
       if (stream.pos >= LINE_CAP) {
         stream.skipToEnd();
+        resetMarkupState(state);
         return null;
       }
-      if (state.section !== "body") return headToken(stream, state);
-      if (stream.sol()) state.inValue = false;
-      // Notes the viewer puts in the body instead of content.
-      if (stream.sol() && stream.match(/^(?:\[binary body|… \d+ more bytes)/)) {
-        stream.skipToEnd();
-        return "comment";
-      }
-      if (kind === "json") return jsonToken(stream);
-      if (kind === "form") return pairToken(stream, state);
-      if (kind === "markup") return markupToken(stream, state);
-      stream.skipToEnd();
-      return null;
+      const scan = cappedStream(stream);
+      const tok = readToken(scan, state, kind);
+      stream.pos = scan.pos;
+      return tok;
     },
   };
 }
 
 export const rawParser = createRawParser("plain");
 
+const languageCache = new Map<BodyKind, StreamLanguage<State>>();
+
 export function rawLanguage(kind: BodyKind = "plain"): StreamLanguage<State> {
-  return StreamLanguage.define({ ...createRawParser(kind), tokenTable: statusTags });
+  const cached = languageCache.get(kind);
+  if (cached) return cached;
+  const lang = StreamLanguage.define({ ...createRawParser(kind), tokenTable: statusTags });
+  languageCache.set(kind, lang);
+  return lang;
 }

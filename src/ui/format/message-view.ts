@@ -54,10 +54,20 @@ export function buildMessageView(input: Input): MessageView {
 
 type Parts = Omit<MessageView, "doc">;
 
+function serializeHead(input: Input): string {
+  if (input.kind === "request") {
+    const rest = { ...input.message };
+    delete rest.body;
+    return serializeRequest(rest);
+  }
+  const rest = { ...input.message };
+  delete rest.body;
+  return serializeResponse(rest);
+}
+
 function buildParts(input: Input): Parts {
   const { message } = input;
-  const full =
-    input.kind === "request" ? serializeRequest(input.message) : serializeResponse(input.message);
+  const full = serializeHead(input);
   const head = full.slice(0, full.indexOf("\r\n\r\n"));
   const mime =
     (getHeader(message.headers, "Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";

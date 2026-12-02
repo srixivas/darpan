@@ -40,6 +40,8 @@ describe("raw message highlighting", () => {
   });
   it("never stalls on odd lines", () => {
     expect(() => tokens("\u0000\n:\n::\nx")).not.toThrow();
+    expect(() => tokens(" GET / HTTP/1.1")).not.toThrow();
+    expect(() => tokens("POST / HTTP/1.1\n\na=1 b=2 ", "form")).not.toThrow();
   });
 });
 
@@ -77,8 +79,32 @@ describe("body highlighting", () => {
     const t = tokens(head + long, "json");
     const bodyTokens = t.slice(t.findIndex(([x]) => x === "["));
     const styled = bodyTokens.filter(([, k]) => k !== null).reduce((n, [x]) => n + x.length, 0);
-    expect(styled).toBeLessThanOrEqual(LINE_CAP + 1);
+    expect(styled).toBeLessThanOrEqual(LINE_CAP);
     expect(t.at(-1)?.[1]).toBeNull();
+  });
+  it("caps single huge tokens at LINE_CAP", () => {
+    const t = tokens(head + '"' + "a".repeat(LINE_CAP * 2) + '"', "json");
+    const bodyTokens = t.slice(t.findIndex(([x]) => x.startsWith('"')));
+    const styled = bodyTokens.filter(([, k]) => k !== null).reduce((n, [x]) => n + x.length, 0);
+    expect(styled).toBeLessThanOrEqual(LINE_CAP);
+    expect(t.at(-1)?.[1]).toBeNull();
+  });
+  it("resets markup state when a comment, quoted attribute, or tag crosses LINE_CAP", () => {
+    const cases = [
+      `<!-- ${"a".repeat(LINE_CAP)} -->`,
+      `<div data-x="${"a".repeat(LINE_CAP)}">`,
+      `<div ${"a=1 ".repeat(LINE_CAP)}>`,
+    ];
+    for (const longLine of cases) {
+      const t = tokens(`${head}${longLine}\n<p>ok</p>`, "markup");
+      expect(t.slice(-5)).toEqual([
+        ["<p", "tagName"],
+        [">", "angleBracket"],
+        ["ok", null],
+        ["</p", "tagName"],
+        [">", "angleBracket"],
+      ]);
+    }
   });
   it("keeps head state across lines and ignores a body's own blank lines", () => {
     const t = tokens("GET / HTTP/1.1\nA: b\n\n[1,\n\n2]", "json");
@@ -166,6 +192,8 @@ describe("IDE-style message colours", () => {
       "comment",
     );
     expect(tokens(head + "… 10 more bytes not shown", "json").at(-1)?.[1]).toBe("comment");
+    expect(tokens(head + "[body unavailable: loading]", "form").at(-1)?.[1]).toBe("comment");
+    expect(tokens(head + "[body truncated]", "form").at(-1)?.[1]).toBe("comment");
   });
   it("detects form content type from a raw message", () => {
     expect(

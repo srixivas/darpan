@@ -37,10 +37,10 @@ function createEditorTheme(dark: boolean): Extension {
     { tag: [t.keyword, t.angleBracket], color: v("keyword") },
     { tag: [t.comment], color: v("comment") },
     { tag: [t.meta, t.processingInstruction, t.documentMeta], color: v("meta") },
-    { tag: status2xx, color: "var(--s2xx)" },
-    { tag: status3xx, color: "var(--s3xx)" },
-    { tag: status4xx, color: "var(--s4xx)" },
-    { tag: status5xx, color: "var(--s5xx)" },
+    { tag: status2xx, color: v("string") },
+    { tag: status3xx, color: v("property") },
+    { tag: status4xx, color: v("number") },
+    { tag: status5xx, color: v("invalid") },
     { tag: [t.invalid], color: v("invalid") },
   ]);
 
