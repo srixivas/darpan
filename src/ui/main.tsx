@@ -7,6 +7,7 @@ import "./app/history.css";
 import "./app/detail.css";
 import "./app/modal.css";
 import "./app/intercept.css";
+import "./app/repeater.css";
 import "./app/shell.css";
 import "./app/pill.css";
 import "./app/narrow.css";

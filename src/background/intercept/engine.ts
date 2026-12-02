@@ -1,4 +1,5 @@
 import type { Protocol } from "devtools-protocol";
+import type { ResponseMode } from "../../shared/dto";
 import { DEFAULT_SCOPE, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
@@ -19,7 +20,8 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const { cdp } = deps;
   const log = deps.log ?? defaultLog;
   let requests = false;
-  let responses = false;
+  let responseMode: ResponseMode = "off";
+  const responses = (): boolean => responseMode === "all";
   let scope: Scope = DEFAULT_SCOPE;
   // Records of the previous worker lifetime, read once; no save may land before this load.
   const persisted: Promise<T.PausedRecord[]> = deps.store.load().catch(() => []);
@@ -38,7 +40,8 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   let recovered = false;
   // Toggles, scope changes and recovery run one at a time, so the wire always matches the state.
   const serial = createSerial();
-  const patterns = (): Protocol.Fetch.RequestPattern[] => fetchPatterns(scope, requests, responses);
+  const patterns = (): Protocol.Fetch.RequestPattern[] =>
+    fetchPatterns(scope, requests, responses());
 
   async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<void> {
     await Promise.allSettled(fetchTargets(deps.sessions()).map(send));
@@ -47,9 +50,13 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   /** Puts the wire in line with the state: enable with the current patterns, or disable. */
   async function apply(): Promise<void> {
     const list = patterns();
-    if (list.length > 0) return eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }));
     // Fetch.disable also releases pauses, but continuing first keeps the queue and store in step.
-    await releaseAll();
+    if (list.length === 0) await releaseAll();
+    if (deps.fetch) {
+      await deps.fetch.sync(list);
+      return;
+    }
+    if (list.length > 0) return eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }));
     await eachSession((t) => cdp.send(t, "Fetch.disable"));
   }
 
@@ -93,14 +100,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     log,
     now: deps.now,
     tabId: deps.tabId,
-    state: () => ({ requests, responses, scope }),
+    state: () => ({ requests, responses: responses(), scope }),
   });
 
   const forwarders = createForwarders({
     cdp,
     collector: deps.collector,
     flags: handler.flags,
-    responsesOn: () => responses,
+    responsesOn: responses,
     release,
   });
 
@@ -108,7 +115,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     settle(id, (item) =>
       item.stage === "response"
         ? forwarders.response(item, raw)
-        : forwarders.request(item, raw, opts?.interceptResponse),
+        : forwarders.request(item, raw, responseMode === "off" ? false : opts?.interceptResponse),
     );
 
   const drop = (id: string): Promise<T.ForwardResult> =>
@@ -140,13 +147,19 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     // The backstop's Fetch.disable releases live pauses too; release them properly first.
     if (active) await releaseAll();
     else await drain();
-    const result = await releasePersisted({ cdp, records, tabId });
+    const result = await releasePersisted({
+      cdp,
+      records,
+      tabId,
+      ...(deps.fetch && { disable: deps.fetch.disable }),
+    });
     for (const f of result.failed) log("recovery failed: Fetch.continueRequest", f.error);
     if (active) await apply();
+    else if (deps.fetch) await deps.fetch.reapply();
     queue.changed();
   }
 
-  /** Shared by both stage toggles: recover first on the first enable, then sync the wire. */
+  /** Shared by request toggles: recover first on the first enable, then sync the wire. */
   async function toggle(set: () => void, on: boolean, stage: T.Stage): Promise<void> {
     const tabId = deps.tabId();
     if (on && !recovered && tabId !== null) await recoverNow(tabId);
@@ -156,7 +169,25 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     await apply();
   }
 
-  cdp.on("Fetch.requestPaused", handler.onPaused);
+  async function applyResponseMode(next: ResponseMode): Promise<void> {
+    const tabId = deps.tabId();
+    if (next === "all") {
+      if (!recovered && tabId !== null) await recoverNow(tabId);
+      responseMode = "all";
+      notify();
+      await apply();
+      return;
+    }
+    const hadAll = responseMode === "all";
+    responseMode = next;
+    if (next === "off") handler.forget();
+    notify();
+    if (hadAll || next === "off") await releaseStage("response");
+    if (hadAll) await apply();
+  }
+
+  if (deps.fetch) deps.fetch.onPaused(handler.onPaused);
+  else cdp.on("Fetch.requestPaused", handler.onPaused);
   cdp.on("Target.detachedFromTarget", (target, p) => {
     handler.forget(p.sessionId);
     remove((i) => i.target.sessionId === p.sessionId && sameTab(i.target, target));
@@ -171,10 +202,16 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   });
 
   return {
-    getState: () => ({ requests, responses, scope, overflow: queue.overflow() }),
+    getState: () => ({
+      requests,
+      responses: responses(),
+      responseMode,
+      scope,
+      overflow: queue.overflow(),
+    }),
     queue: () => queue.items(),
     setEnabled: (on) => serial(() => toggle(() => (requests = on), on, "request")),
-    setResponses: (on) => serial(() => toggle(() => (responses = on), on, "response")),
+    setResponses: (on, mode) => serial(() => applyResponseMode(mode ?? (on ? "all" : "off"))),
     setScope: (next) =>
       serial(async () => {
         scope = next;

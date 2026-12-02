@@ -60,11 +60,23 @@ html:has(.layout-compact) body {
   background: var(--selected-soft);
 }
 
-.popup-recent-row {
+.popup-recent-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
   border: 0;
+  padding: 0;
   background: none;
   color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+
+.popup-repeater-btn {
+  flex-shrink: 0;
 }
 
 .popup-row .q-url {

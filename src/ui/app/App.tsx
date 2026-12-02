@@ -4,6 +4,7 @@ import { trackActiveTab } from "../state/active-tab";
 import { startClient } from "../state/bg-client";
 import { startDraftSync } from "../state/draft-sync";
 import { pickLayout } from "../state/layout";
+import { initRepeaterStore } from "../state/repeater-store";
 import { useWidth } from "../state/use-width";
 import { Popup } from "../popup/Popup";
 import { AppShell } from "./AppShell";
@@ -12,6 +13,19 @@ export function App({ surface = "dashboard" }: { surface?: Surface }) {
   useEffect(() => startClient(surface), [surface]);
   useEffect(() => startDraftSync(), []);
   useEffect(() => trackActiveTab(), []);
+  useEffect(() => {
+    if (surface === "popup") return;
+    let active = true;
+    let stop: () => void = () => undefined;
+    void initRepeaterStore().then((cleanup) => {
+      if (active) stop = cleanup;
+      else cleanup();
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [surface]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const layout = pickLayout(surface, width);
 

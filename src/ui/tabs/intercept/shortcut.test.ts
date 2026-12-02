@@ -55,6 +55,21 @@ describe("decide", () => {
     expect(decide(d({ ctrlKey: true }), panel, false).action).toBe("drop");
     expect(decide(d({ metaKey: true }), panel, false).action).toBeNull();
   });
+  it("uses Cmd+R / Ctrl+R to send to Repeater outside popup", () => {
+    const r = (o: Partial<KeyInfo>) => key({ key: "r", ...o });
+    expect(decide(r({ metaKey: true }), panel, true)).toEqual({
+      action: "sendToRepeater",
+      swallow: true,
+    });
+    expect(decide(r({ ctrlKey: true }), panel, false)).toEqual({
+      action: "sendToRepeater",
+      swallow: true,
+    });
+    expect(decide(r({ ctrlKey: true }), { ...panel, noHelp: true }, false)).toEqual({
+      action: null,
+      swallow: false,
+    });
+  });
   it("swallows the bookmark shortcut but does not drop from a text field", () => {
     const field = { ...panel, isField: true };
     const r = decide(key({ key: "d", ctrlKey: true }), field, false);
@@ -149,7 +164,16 @@ describe("labels", () => {
   it("lists every shortcut for the sheet", () => {
     const rows = shortcutRows(false).map((r) => r.keys);
     expect(rows).toEqual(
-      expect.arrayContaining(["Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+D", "F", "D", "R", "?"]),
+      expect.arrayContaining([
+        "Ctrl+Enter",
+        "Ctrl+Shift+Enter",
+        "Ctrl+D",
+        "Ctrl+R",
+        "F",
+        "D",
+        "R",
+        "?",
+      ]),
     );
   });
 });

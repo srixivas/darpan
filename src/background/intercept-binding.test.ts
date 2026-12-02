@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ResponseMode } from "../shared/dto";
 import { DEFAULT_SCOPE, type Scope } from "../shared/filter/scope";
 import { bindIntercept } from "./intercept-binding";
 import type { InterceptSettings } from "./intercept-settings";
@@ -51,7 +52,13 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     }),
   };
 
-  let es: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 };
+  let es: InterceptState = {
+    requests: false,
+    responses: false,
+    responseMode: "off",
+    scope: DEFAULT_SCOPE,
+    overflow: 0,
+  };
   let queue: PausedItem[] = [];
   const changeListeners = new Set<() => void>();
   const engine = {
@@ -64,9 +71,10 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
       es = { ...es, requests: on };
       changeListeners.forEach((l) => l());
     }),
-    setResponses: vi.fn(async (on: boolean) => {
-      log.push(`setResponses ${on}`);
-      es = { ...es, responses: on };
+    setResponses: vi.fn(async (on: boolean, mode?: ResponseMode) => {
+      const resolved = mode ?? (on ? "all" : "off");
+      log.push(`setResponses ${resolved}`);
+      es = { ...es, responses: resolved === "all", responseMode: resolved };
       changeListeners.forEach((l) => l());
     }),
     setScope: vi.fn(async (s: Scope) => {
@@ -149,7 +157,7 @@ describe("startup", () => {
       "Target.setAutoAttach 5 true",
       "setEnabled true",
       "setEnabled true",
-      "setResponses true",
+      "setResponses all",
     ]);
   });
 
@@ -191,7 +199,7 @@ describe("attach lifecycle", () => {
     await flush();
     expect(h.log.slice(0, 3)).toEqual(["manager.restore", "manager.attach 3", "recover 3"]);
     expect(h.log).toContain("setEnabled true");
-    expect(h.log).not.toContain("setResponses true");
+    expect(h.log).not.toContain("setResponses all");
     expect(h.cdp.send).not.toHaveBeenCalled();
   });
 
@@ -218,14 +226,14 @@ describe("attach lifecycle", () => {
     await h.binding.attach(4);
     await flush();
     expect(h.log).toEqual([
-      "setResponses false",
+      "setResponses off",
       "setEnabled false",
       "releaseAll",
       "manager.attach 4",
       "recover 4",
       "recover 4",
       "setEnabled true",
-      "setResponses true",
+      "setResponses all",
     ]);
     expect(h.binding.getState()).toMatchObject({ requests: true, responses: true });
   });
@@ -261,7 +269,7 @@ describe("attach lifecycle", () => {
     const detaching = h.binding.detach();
     const toggled = h.binding.setResponses(true);
     await Promise.all([detaching, toggled]);
-    expect(h.log.indexOf("manager.detach")).toBeLessThan(h.log.indexOf("setResponses true"));
+    expect(h.log.indexOf("manager.detach")).toBeLessThan(h.log.indexOf("setResponses all"));
   });
 
   it("clears a leftover queue when the session ends in detached or error", async () => {
@@ -303,8 +311,8 @@ describe("child relisting after restore", () => {
     expect(h.log.slice(-4)).toEqual([
       "Target.setAutoAttach 5 false",
       "Target.setAutoAttach 5 true",
-      "setResponses true",
-      "setResponses true",
+      "setResponses all",
+      "setResponses all",
     ]);
   });
 
@@ -341,11 +349,22 @@ describe("UI presence", () => {
     await h.binding.uiDisconnected();
     expect(h.log).toEqual([]);
     await h.binding.uiDisconnected();
-    expect(h.log).toEqual(["setResponses false", "setEnabled false"]);
-    expect(h.engine.getState()).toMatchObject({ requests: false, responses: false });
-    expect(h.binding.getState()).toMatchObject({ requests: true, responses: true });
+    expect(h.log).toEqual(["setResponses off", "setEnabled false"]);
+    expect(h.engine.getState()).toMatchObject({
+      requests: false,
+      responses: false,
+      responseMode: "off",
+    });
+    expect(h.binding.getState()).toMatchObject({
+      requests: true,
+      responses: true,
+      responseMode: "all",
+    });
     expect(h.saved).toHaveLength(savedBefore);
-    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: true }]);
+    expect(h.saved.at(-1)).toEqual([
+      "toggles",
+      { requests: true, responses: true, responseMode: "all" },
+    ]);
   });
 
   it("reopening a UI re-applies the wish; nothing is held while none is open", async () => {
@@ -354,17 +373,23 @@ describe("UI presence", () => {
     h.binding.uiConnected();
     await h.binding.attach(3);
     await h.binding.setEnabled(true);
+    await h.binding.setResponses(false, "marked");
     await h.binding.uiDisconnected();
     // Without a UI, a newly attached tab must not start pausing.
     await h.binding.attach(4);
     await flush();
     expect(h.engine.getState().requests).toBe(false);
+    expect(h.engine.getState().responseMode).toBe("off");
     h.log.length = 0;
     h.binding.uiConnected();
     await flush();
-    expect(h.log).toEqual(["recover 4", "setEnabled true"]);
+    expect(h.log).toEqual(["recover 4", "setEnabled true", "setResponses marked"]);
     expect(h.engine.getState().requests).toBe(true);
-    expect(h.saved.at(-1)).toEqual(["toggles", { requests: true, responses: false }]);
+    expect(h.engine.getState().responseMode).toBe("marked");
+    expect(h.saved.at(-1)).toEqual([
+      "toggles",
+      { requests: true, responses: false, responseMode: "marked" },
+    ]);
   });
 });
 
@@ -373,11 +398,13 @@ describe("UI commands", () => {
     const h = harness();
     await h.binding.start();
     await h.binding.setEnabled(true);
+    await h.binding.setResponses(false, "marked");
     await h.binding.setResponses(true);
     await h.binding.setScope(SCOPE);
     expect(h.saved).toEqual([
-      ["toggles", { requests: true, responses: false }],
-      ["toggles", { requests: true, responses: true }],
+      ["toggles", { requests: true, responses: false, responseMode: "off" }],
+      ["toggles", { requests: true, responses: false, responseMode: "marked" }],
+      ["toggles", { requests: true, responses: true, responseMode: "all" }],
       ["scope", SCOPE],
     ]);
     expect(h.engine.setScope).toHaveBeenCalledWith(SCOPE);
@@ -390,7 +417,10 @@ describe("UI commands", () => {
     await h.binding.forwardAll();
     expect(h.engine.forwardAll).toHaveBeenCalled();
     expect(h.binding.getState().requests).toBe(false);
-    expect(h.saved.at(-1)).toEqual(["toggles", { requests: false, responses: false }]);
+    expect(h.saved.at(-1)).toEqual([
+      "toggles",
+      { requests: false, responses: false, responseMode: "off" },
+    ]);
   });
 
   it("notifies listeners when the desired toggles change", async () => {
@@ -411,6 +441,7 @@ describe("UI commands", () => {
     expect(h.binding.getState()).toEqual({
       requests: true,
       responses: false,
+      responseMode: "off",
       scope: SCOPE,
       overflow: 0,
     });

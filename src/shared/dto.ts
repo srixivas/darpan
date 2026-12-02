@@ -1,5 +1,5 @@
 import type { Scope } from "./filter/scope";
-import type { HttpRequest, HttpResponse } from "./http";
+import type { Body, Header, HttpRequest, HttpResponse } from "./http";
 
 /** Plain-data mirrors of the background session/capture types, safe to structured-clone over a port. */
 
@@ -51,9 +51,14 @@ export type HistoryEntryDto = Omit<
   response?: HttpResponse;
 };
 
+/** How responses are intercepted: none, only requests marked on forward, or every in-scope response. */
+export const RESPONSE_MODES = ["off", "marked", "all"] as const;
+export type ResponseMode = (typeof RESPONSE_MODES)[number];
+
 export type InterceptStateDto = {
   requests: boolean;
   responses: boolean;
+  responseMode: ResponseMode;
   scope: Scope;
   /** Pauses that went through unpaused because the queue was full, since it was last empty. */
   overflow: number;
@@ -90,6 +95,18 @@ export type PausedItemDto = {
 export type InterceptSnapshotDto = { state: InterceptStateDto; queue: PausedItemDto[] };
 
 export type ForwardResultDto = { id: string; ok: boolean; warnings: string[]; error?: string };
+
+export type RepeaterResultDto = {
+  status: number;
+  statusText: string;
+  httpVersion: string;
+  headers: Header[];
+  body?: Body;
+  timings: { sentAt: number; ms: number };
+  size: number;
+  warnings: string[];
+  error?: string;
+};
 
 /** What the toolbar icon does when clicked. */
 export const ICON_ACTIONS = ["popup", "sidepanel", "dashboard"] as const;

@@ -1,9 +1,11 @@
 import { bindCapture } from "./capture-binding";
 import { createCollector } from "./capture/collector";
+import { createFetchDispatcher } from "./fetch-dispatcher";
 import { bindIntercept } from "./intercept-binding";
 import { chromeBadge } from "./intercept/badge";
 import { createInterceptEngine } from "./intercept/engine";
 import { chromePausedStore } from "./intercept/store";
+import { createRepeaterEngine } from "./repeater/engine";
 import { createCdp } from "./session/cdp";
 import {
   chromeAttachApi,
@@ -20,15 +22,19 @@ import { createIconAction } from "./ui/icon-action";
 const UI_PATH = "src/ui/index.html";
 
 // Everything below runs synchronously at top level so every chrome.* listener (including the
-// engine's Fetch.requestPaused) exists before the service worker's first event is dispatched.
+// dispatcher's Fetch.requestPaused) exists before the service worker's first event is dispatched.
 const cdp = createCdp(chromeDebuggerApi());
+const dispatcher = createFetchDispatcher({
+  cdp,
+  sessions: () => manager.sessions(),
+});
 const manager = createSessionManager({
   cdp,
   attachApi: chromeAttachApi(),
   store: chromeSessionStore(),
   tabs: chromeTabInfo(),
-  // Only called for child targets, which arrive after `engine` below exists.
-  childSetupExtras: (child) => engine.childExtras(child),
+  // Only called for child targets, which arrive after the engines below exist.
+  childSetupExtras: (child) => dispatcher.childExtras(child),
 });
 const collector = createCollector({ cdp, contextTypeOf: (id) => manager.contextOf(id) });
 bindCapture(manager, collector);
@@ -44,6 +50,30 @@ const engine = createInterceptEngine({
   collector,
   badge: chromeBadge(),
   now: () => Date.now(),
+  fetch: dispatcher.interceptPort,
+});
+const repeater = createRepeaterEngine({
+  cdp,
+  tabId: () => {
+    const s = manager.getState();
+    return s.kind === "attached" ? s.tabId : null;
+  },
+  tabUrl: async () => {
+    const s = manager.getState();
+    if (s.kind !== "attached") return null;
+    try {
+      const tab = await chrome.tabs.get(s.tabId);
+      return tab.url ?? s.url;
+    } catch {
+      return s.url;
+    }
+  },
+  sessions: () => manager.sessions(),
+  fetch: dispatcher.repeaterPort,
+  now: () => Date.now(),
+});
+manager.onState((s) => {
+  repeater.onSessionChange(s.kind === "attached" || s.kind === "attaching" ? s.tabId : null);
 });
 const intercept = bindIntercept({ manager, engine, cdp, settings: chromeInterceptSettings() });
 
@@ -73,6 +103,7 @@ createUiPortHub({
   },
   collector,
   intercept,
+  repeater,
   ui: { get: () => icon.get(), setIconAction: (mode) => icon.set(mode) },
 });
 

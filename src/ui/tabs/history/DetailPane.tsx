@@ -3,6 +3,9 @@ import type { HistoryEntryDto } from "../../../shared/dto";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
 import { buildMessageView } from "../../format/message-view";
+import { sendEntryToRepeater } from "../../state/send-entry";
+import { mac } from "../intercept/intercept-keys";
+import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
 
 export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefined }) {
   const request = useMemo(
@@ -37,6 +40,17 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
           title="Request"
           testId="detail-request"
           view={request}
+          actions={
+            <button
+              type="button"
+              data-testid="send-to-repeater"
+              title={`Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`}
+              aria-keyshortcuts={ariaShortcut("sendToRepeater", mac)}
+              onClick={() => sendEntryToRepeater(entry)}
+            >
+              Send to Repeater <kbd>{shortcutLabel("sendToRepeater", mac)}</kbd>
+            </button>
+          }
         />
       )}
       {response ? (

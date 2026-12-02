@@ -1,5 +1,11 @@
 import { signal } from "@preact/signals";
-import type { ForwardResultDto, InterceptSnapshotDto, PausedItemDto } from "../../shared/dto";
+import type {
+  ForwardResultDto,
+  InterceptSnapshotDto,
+  InterceptStateDto,
+  PausedItemDto,
+  ResponseMode,
+} from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
 import {
   filterQueue,
@@ -9,8 +15,24 @@ import {
   type Drafts,
 } from "./intercept-store";
 
+export type { ResponseMode };
+/** Optimistic response mode between a UI click and the matching background state echo. */
+export const pendingResponseMode = signal<ResponseMode | null>(null);
+
+export function effectiveResponseMode(
+  state: Pick<InterceptStateDto, "responseMode"> = intercept.value.state,
+): ResponseMode {
+  return pendingResponseMode.value ?? state.responseMode;
+}
+
 export const intercept = signal<InterceptSnapshotDto>({
-  state: { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
+  state: {
+    requests: false,
+    responses: false,
+    responseMode: "off",
+    scope: DEFAULT_SCOPE,
+    overflow: 0,
+  },
   queue: [],
 });
 export const selectedId = signal<string | null>(null);
@@ -52,11 +74,17 @@ export function applyIntercept(next: InterceptSnapshotDto): void {
   const prevIds = visible(intercept.value.queue);
   const nextIds = next.queue.map((i) => i.id);
   intercept.value = next;
+  if (pendingResponseMode.value === next.state.responseMode) {
+    pendingResponseMode.value = null;
+  }
   const chosen = selectAfterChange(prevIds, visible(next.queue), selectedId.value);
   if (chosen !== selectedId.value) autoSelectedAt.value = Date.now();
   selectedId.value = chosen;
   checkedIds.value = pruneSelection(checkedIds.value, nextIds);
-  wantResponse.value = pruneSelection(wantResponse.value, nextIds);
+  wantResponse.value =
+    next.state.responseMode === "off" && pendingResponseMode.value === null
+      ? new Set()
+      : pruneSelection(wantResponse.value, nextIds);
   drafts.value = pruneDrafts(drafts.value, next.queue);
 }
 

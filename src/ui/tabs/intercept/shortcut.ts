@@ -23,7 +23,7 @@ export type KeyContext = {
   noHelp?: boolean;
 };
 
-export type ShortcutAction = "forward" | "forwardIntercept" | "drop";
+export type ShortcutAction = "forward" | "forwardIntercept" | "drop" | "sendToRepeater";
 export type KeyDecision = ShortcutAction | "help";
 
 /** After the selected item changes on its own, shortcuts wait so no key acts on an unseen item. */
@@ -42,6 +42,7 @@ const MOD_LABEL: Record<ShortcutAction, [string, string]> = {
   forward: ["⌘↵", "Ctrl+Enter"],
   forwardIntercept: ["⌘⇧↵", "Ctrl+Shift+Enter"],
   drop: ["⌘D", "Ctrl+D"],
+  sendToRepeater: ["⌘R", "Ctrl+R"],
 };
 
 export const shortcutLabel = (action: ShortcutAction, mac: boolean): string =>
@@ -50,7 +51,9 @@ export const shortcutLabel = (action: ShortcutAction, mac: boolean): string =>
 /** Value for `aria-keyshortcuts`. */
 export function ariaShortcut(action: ShortcutAction, mac: boolean): string {
   const mod = mac ? "Meta" : "Control";
-  return action === "drop" ? `${mod}+D` : `${mod}+${action === "forward" ? "" : "Shift+"}Enter`;
+  if (action === "drop") return `${mod}+D`;
+  if (action === "sendToRepeater") return `${mod}+R`;
+  return `${mod}+${action === "forward" ? "" : "Shift+"}Enter`;
 }
 
 export function shortcutRows(mac: boolean): { keys: string; text: string }[] {
@@ -58,6 +61,7 @@ export function shortcutRows(mac: boolean): { keys: string; text: string }[] {
     { keys: shortcutLabel("forward", mac), text: "Forward the selected item" },
     { keys: shortcutLabel("forwardIntercept", mac), text: "Forward and intercept its response" },
     { keys: shortcutLabel("drop", mac), text: "Drop the selected item" },
+    { keys: shortcutLabel("sendToRepeater", mac), text: "Send selected request to Repeater" },
     { keys: "F", text: "Forward (queue list focused)" },
     { keys: "D", text: "Drop (queue list focused)" },
     { keys: "R", text: "Forward and intercept response (queue list focused)" },
@@ -73,8 +77,8 @@ const SINGLE: Record<string, ShortcutAction> = {
 };
 
 /**
- * `swallow` stops the browser's own shortcut (Ctrl/Cmd+D bookmarks the page) whenever focus is in
- * the Intercept panel, even when the key is not acted on.
+ * `swallow` stops the browser's own shortcut (Ctrl/Cmd+D bookmarks the page, Ctrl/Cmd+R reloads)
+ * whenever focus is in the Intercept panel, even when the key is not acted on.
  */
 export function decide(
   e: KeyInfo,
@@ -88,11 +92,13 @@ export function decide(
   const focused = ctx.inPanel || ctx.isBody || ctx.inRawEditor;
   if (!focused) return none;
   const isDrop = e.key.toLowerCase() === "d" && !e.shiftKey;
+  const isRepeat = e.key.toLowerCase() === "r" && !e.shiftKey && !ctx.noHelp;
   const isForward = e.key === "Enter";
-  if (!isDrop && !isForward) return none;
+  if (!isDrop && !isRepeat && !isForward) return none;
   const allowed = (ctx.inRawEditor || !ctx.isField) && !ctx.blocked;
-  if (e.repeat || !allowed) return { action: null, swallow: isDrop };
+  if (e.repeat || !allowed) return { action: null, swallow: isDrop || isRepeat };
   if (isDrop) return { action: "drop", swallow: true };
+  if (isRepeat) return { action: "sendToRepeater", swallow: true };
   return { action: e.shiftKey ? "forwardIntercept" : "forward", swallow: false };
 }
 

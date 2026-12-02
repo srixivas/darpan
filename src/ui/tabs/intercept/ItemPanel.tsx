@@ -2,7 +2,12 @@ import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { drop, forward } from "../../state/intercept-actions";
-import { drafts, wantResponse } from "../../state/intercept-state";
+import {
+  drafts,
+  effectiveResponseMode,
+  intercept,
+  wantResponse,
+} from "../../state/intercept-state";
 import {
   draftText,
   editedElsewhere,
@@ -10,6 +15,7 @@ import {
   setDraft,
   toggleId,
 } from "../../state/intercept-store";
+import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
 import { curlRequestFromRaw } from "./curl-source";
 import { mac } from "./intercept-keys";
 import { RawEditor } from "./RawEditor";
@@ -28,6 +34,7 @@ function Kbd({ action }: { action: ShortcutAction }) {
 export function ItemPanel({ item }: { item: PausedItemDto }) {
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
+  const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
 
   return (
     <section class="item-panel" data-testid="intercept-detail">
@@ -93,11 +100,12 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           Forward <Kbd action="forward" />
         </button>
         {isRequest && (
-          <label>
+          <label title={responsesOff ? "Response interception is Off" : undefined}>
             <input
               type="checkbox"
               data-testid="intercept-response-checkbox"
-              checked={wantResponse.value.has(item.id)}
+              disabled={responsesOff}
+              checked={!responsesOff && wantResponse.value.has(item.id)}
               onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
             />{" "}
             Intercept response to this request
@@ -107,8 +115,13 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <button
             type="button"
             data-testid="forward-intercept-response-button"
-            title={`Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`}
-            aria-keyshortcuts={ariaShortcut("forwardIntercept", mac)}
+            disabled={responsesOff}
+            title={
+              responsesOff
+                ? "Response interception is Off"
+                : `Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`
+            }
+            aria-keyshortcuts={responsesOff ? undefined : ariaShortcut("forwardIntercept", mac)}
             onClick={() => forward(item, true)}
           >
             Forward + intercept response <Kbd action="forwardIntercept" />
@@ -124,8 +137,25 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           Drop <Kbd action="drop" />
         </button>
         <CopyCurlButton source={() => curlSource(item)} disabled={!isRequest} />
-        <button type="button" disabled title="coming in P5">
-          Send to Repeater
+        <button
+          type="button"
+          data-testid="send-to-repeater"
+          disabled={!isRequest}
+          title={
+            isRequest
+              ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
+              : "Only requests can be sent to Repeater"
+          }
+          aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
+          onClick={() =>
+            sendToRepeater(
+              draftText(drafts.value, item),
+              repeaterNameForRequest(item.method, item.url),
+              { scheme: item.url.startsWith("http://") ? "http" : "https" },
+            )
+          }
+        >
+          Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
         </button>
       </div>
     </section>

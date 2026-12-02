@@ -4,6 +4,7 @@ import type { HistorySummaryDto, IconAction, UiSettingsDto } from "../shared/dto
 import { toSummary, type Collector } from "./capture/types";
 import { toEntryDto, toInterceptDto, toStateDto, toSummaryDto } from "./dto-map";
 import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
+import type { RepeaterEngine } from "./repeater/types";
 import type { SessionManager } from "./session/manager";
 
 const BATCH_MS = 250;
@@ -29,6 +30,7 @@ export interface UiPortHubDeps {
   manager: Pick<SessionManager, "attach" | "detach" | "getState" | "onState">;
   collector: Pick<Collector, "entries" | "get" | "onChange" | "clear">;
   intercept: InterceptControls;
+  repeater: Pick<RepeaterEngine, "send">;
   ui: { get(): UiSettingsDto; setIconAction(mode: IconAction): Promise<void> };
   /** Failures nobody awaits; never gets request contents. */
   log?: (msg: string, err: unknown) => void;
@@ -36,7 +38,7 @@ export interface UiPortHubDeps {
 
 /** Owns the UI ports: trust check, request handling, state fan-out and throttled history batches. */
 export function createUiPortHub(deps: UiPortHubDeps): void {
-  const { manager, collector, intercept } = deps;
+  const { manager, collector, intercept, repeater } = deps;
   const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
   /** Every trusted port. */
   const ports = new Set<PortLike>();
@@ -192,6 +194,37 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.forwardAll":
       case "intercept.draft":
         handleInterceptMessage(intercept, msg, port, (m) => post(port, m), reportFailure(port));
+        return;
+      case "repeater.send":
+        repeater
+          .send(msg.raw, {
+            followRedirects: msg.followRedirects,
+            ...(msg.scheme !== undefined && { scheme: msg.scheme }),
+          })
+          .then(
+            (result) => {
+              if (ports.has(port)) post(port, { type: "repeater.result", id: msg.id, result });
+            },
+            (err: unknown) => {
+              reportFailure(port)(err);
+              if (!ports.has(port)) return;
+              const error = err instanceof Error ? err.message : String(err);
+              post(port, {
+                type: "repeater.result",
+                id: msg.id,
+                result: {
+                  status: 0,
+                  statusText: "",
+                  httpVersion: "",
+                  headers: [],
+                  timings: { sentAt: Date.now(), ms: 0 },
+                  size: 0,
+                  warnings: [],
+                  error,
+                },
+              });
+            },
+          );
         return;
     }
   }

@@ -1,3 +1,4 @@
+import { ResponseModeRadios } from "../../components/ResponseModeRadios";
 import { online, send, session } from "../../state/bg-client";
 import { disableRequests, forwardMany } from "../../state/intercept-actions";
 import { intercept, sheetOpen } from "../../state/intercept-state";
@@ -25,16 +26,7 @@ export function InterceptBar() {
         />{" "}
         Intercept requests
       </label>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="intercept-responses-toggle"
-          disabled={!online.value}
-          checked={state.responses}
-          onChange={(e) => send({ type: "intercept.responses", enabled: e.currentTarget.checked })}
-        />{" "}
-        Intercept responses
-      </label>
+      <ResponseModeRadios />
       {(state.requests || state.responses) && detached && <NoTabNote />}
       <span class="spacer" />
       <button

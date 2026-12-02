@@ -115,6 +115,14 @@ export const routes = new Map<string, Handler>([
       res.write("retry: 60000\ndata: hello\n\n");
     },
   ],
+  [
+    "GET /hang-body",
+    (_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.flushHeaders();
+      res.req.on("close", () => res.end());
+    },
+  ],
   ["GET /page", html(PAGE_HTML)],
   ["GET /sw-page", html(staticFile("sw-page.html"))],
   ["GET /sw.js", (_req, res) => send(res, 200, "text/javascript", staticFile("sw.js"))],

@@ -1,0 +1,247 @@
+.repeater {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rep-subtabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 4px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.rep-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 240px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.rep-subtab.active {
+  border-color: var(--accent);
+  background: var(--selected-soft);
+  color: var(--text);
+}
+
+.rep-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rep-tab-num {
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--chip-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.rep-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rep-subtab-action {
+  border: 0;
+  padding: 1px 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.rep-subtab-action:hover {
+  color: var(--text);
+}
+
+.rep-rename-input {
+  width: 140px;
+  font-size: 12px;
+}
+
+.rep-new-tab {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.rep-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.rep-history-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rep-history-pos {
+  padding: 0 4px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
+.rep-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rep-narrow-bar {
+  display: flex;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.rep-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.rep-request-pane {
+  border-right: 1px solid var(--border);
+  border-bottom: 0;
+}
+
+.rep-response-pane {
+  border-bottom: 0;
+}
+
+.rep-panes.narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rep-panes.narrow.view-both {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.rep-panes.narrow.view-request,
+.rep-panes.narrow.view-response {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.rep-panes.narrow .rep-request-pane {
+  border-right: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rep-response-bar {
+  gap: 8px;
+}
+
+.rep-status-text {
+  color: var(--muted);
+}
+
+.rep-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
+.rep-sending {
+  color: var(--info);
+}
+
+.rep-modes {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.rep-warnings {
+  margin: 0;
+  padding: 6px 16px 6px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.rep-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.rep-error-box {
+  margin: 12px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rep-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px 16px;
+  color: var(--muted);
+}
+
+.rep-empty p {
+  margin: 0;
+}
+
+.rep-empty-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.rep-modal-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.rep-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.layout-narrow .repeater .cm-gutters {
+  display: none;
+}
+
+.layout-narrow .rep-controls {
+  padding: 6px 12px;
+}
