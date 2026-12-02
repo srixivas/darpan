@@ -457,8 +457,9 @@ test("an event stream flows normally with response interception off", async ({
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-toggle", true);
+  await expect(ui.getByTestId("intercept-responses-marked")).toBeChecked();
+  await setToggle(ui, "intercept-responses-off", true);
   await expect(ui.getByTestId("intercept-responses-off")).toBeChecked();
-  await expect(ui.getByTestId("intercept-responses-marked")).not.toBeChecked();
   await expect(ui.getByTestId("intercept-responses-all")).not.toBeChecked();
 
   await openEventSource(target, "/sse?flow=1");
@@ -486,7 +487,12 @@ test("response intercept radio group switches between Off, Marked only, and All"
   const all = ui.getByTestId("intercept-responses-all");
 
   await expect(ui.getByRole("radiogroup", { name: "Intercept responses" })).toBeVisible();
+  // Legacy and new installs default to "marked" (per-item response interception only).
+  await expect(marked).toBeChecked();
+
+  await off.check();
   await expect(off).toBeChecked();
+  await expect(ui2.getByTestId("intercept-responses-off")).toBeChecked();
 
   await marked.check();
   await expect(marked).toBeChecked();
@@ -515,6 +521,7 @@ test("per-request response intercept controls are disabled when response mode is
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-toggle", true);
+  await setToggle(ui, "intercept-responses-off", true);
 
   await startFetch(target, "o", "/echo?respoff=1");
   await selectItem(ui, "respoff=1");
