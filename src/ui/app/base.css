@@ -16,8 +16,9 @@ body {
 
 .app-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 4px 16px;
   padding: 8px 16px;
   background: var(--panel);
 }
@@ -25,15 +26,31 @@ body {
 .app-header h1 {
   margin: 0;
   font-size: 16px;
+  white-space: nowrap;
 }
 
 .tabs {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 4px;
 }
 
+/* Below this width the tabs take their own row so the identity, actions and status keep one line. */
+@container app (max-width: 960px) {
+  .app-header .tabs {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+.header-actions {
+  white-space: nowrap;
+}
+
 .tab {
+  white-space: nowrap;
   padding: 6px 12px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -49,6 +66,12 @@ body {
 }
 
 .status {
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 12px;
@@ -62,6 +85,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  container: app / inline-size;
 }
 
 .attach-bar {
