@@ -106,6 +106,12 @@ describe("test server", () => {
     expect((await fetch(`${srv.url}/limited`)).status).toBe(200);
   });
 
+  it("answers 500 on /error", async () => {
+    const res = await fetch(`${srv.url}/error`);
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe("boom");
+  });
+
   it("serves pages and service worker", async () => {
     const page = await fetch(`${srv.url}/page`);
     expect(page.headers.get("content-type")).toContain("text/html");

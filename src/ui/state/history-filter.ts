@@ -125,6 +125,9 @@ effect(() => {
   pass = pass.then(refresh).catch(() => undefined);
 });
 
+/** The compiled filter, or null when nothing narrows the table. Changes only when the query does. */
+export const activePredicate = computed<Predicate | null>(() => applied.value.predicate);
+
 export const filterErrors = computed(() => applied.value.errors);
 
 /** History ids that pass the filter, in capture order. */

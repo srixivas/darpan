@@ -8,7 +8,8 @@ import type {
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
 import { applyIntercept, results } from "./intercept-state";
-import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
+import { emitHistoryChange } from "./history-events";
+import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
 
 export const connection = signal("connecting…");
@@ -55,6 +56,7 @@ function handle(msg: BgToUi): void {
     case "snapshot":
       session.value = msg.state;
       history.value = applySnapshot(msg.entries);
+      emitHistoryChange({ kind: "reset" });
       synced.value = true;
       if (msg.intercept) applyIntercept(msg.intercept);
       if (msg.ui) uiSettings.value = msg.ui;
@@ -63,7 +65,15 @@ function handle(msg: BgToUi): void {
       uiSettings.value = msg.ui;
       break;
     case "history":
-      history.value = applyUpserts(history.value, msg.upserts);
+      {
+        const before = history.value;
+        history.value = applyUpserts(before, msg.upserts);
+        const { byId } = history.value;
+        // Rows inserted and trimmed in one batch never reach the store; listeners must forget them too.
+        const evicted = evictedIds(before, history.value);
+        for (const u of msg.upserts) if (!byId.has(u.id)) evicted.push(u.id);
+        emitHistoryChange({ kind: "upserts", upserts: msg.upserts, evicted });
+      }
       break;
     case "entry":
       loadedEntry.value = { id: msg.id, entry: msg.entry };
@@ -101,6 +111,7 @@ function open(): void {
   online.value = true;
   // A fresh connection starts from an empty store; upserts may arrive before the snapshot reply.
   history.value = emptyStore();
+  emitHistoryChange({ kind: "reset" });
   synced.value = false;
   p.onMessage.addListener(onMessage);
   p.onDisconnect.addListener(() => {
@@ -138,6 +149,7 @@ export function dismissError(): void {
 
 export function clearHistory(): void {
   history.value = emptyStore();
+  emitHistoryChange({ kind: "reset" });
   // The hub answers with a snapshot to every connected page.
   send({ type: "clearHistory" });
 }
