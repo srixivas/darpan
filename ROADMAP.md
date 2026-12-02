@@ -10,7 +10,7 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | --- | ----------------------------------------------------------------- | -------- | ------------------------------------------ |
 | 2   | Header overflow at 640 px                                         | #29      | claimed (claude, fix/29-header-overflow)   |
 | 3   | Filter bar + query language                                       | #15      | claimed (claude, feat/15-filters)          |
-| 4   | Live Dashboard with charts                                        | #16      | open                                       |
+| 4   | Live Dashboard with charts                                        | #16      | claimed (claude, feat/16-dashboard)        |
 | 5   | Credentials panel (History, Intercept, Repeater)                  | #11      | open                                       |
 | 6   | Persistence, JSON/HAR export, and `.darpan` project save/import   | #18      | open                                       |
 | 7   | Site map, then search everywhere                                  | #17, #22 | open                                       |

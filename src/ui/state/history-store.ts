@@ -48,3 +48,14 @@ function lowerBound(ids: number[], id: number): number {
   }
   return lo;
 }
+
+/** Ids `before` held that `after` no longer has; eviction only ever takes the oldest, so this walks the front. */
+export function evictedIds(before: HistoryStore, after: HistoryStore): number[] {
+  const first = after.ids[0];
+  const out: number[] = [];
+  for (const id of before.ids) {
+    if (first !== undefined && id >= first) break;
+    if (!after.byId.has(id)) out.push(id);
+  }
+  return out;
+}

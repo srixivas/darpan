@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistorySummaryDto } from "../../shared/dto";
-import { MAX_ENTRIES, applySnapshot, applyUpserts, emptyStore } from "./history-store";
+import { MAX_ENTRIES, applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 
 const e = (id: number, status?: number): HistorySummaryDto => ({
   id,
@@ -38,5 +38,13 @@ describe("history store", () => {
     const a = applyUpserts(emptyStore(), [e(1)]);
     applyUpserts(a, [e(2)]);
     expect(a.ids).toEqual([1]);
+  });
+
+  it("reports the ids a ring overflow evicted", () => {
+    const before = applySnapshot(Array.from({ length: MAX_ENTRIES }, (_, i) => e(i + 1)));
+    const after = applyUpserts(before, [e(MAX_ENTRIES + 1), e(MAX_ENTRIES + 2)]);
+    expect(evictedIds(before, after)).toEqual([1, 2]);
+    expect(evictedIds(before, before)).toEqual([]);
+    expect(evictedIds(before, emptyStore())).toHaveLength(MAX_ENTRIES);
   });
 });

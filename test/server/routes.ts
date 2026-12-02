@@ -107,6 +107,7 @@ export const routes = new Map<string, Handler>([
       res.end();
     },
   ],
+  ["GET /error", (_req, res) => send(res, 500, "text/plain", "boom")],
   [
     "GET /sse",
     (_req, res) => {

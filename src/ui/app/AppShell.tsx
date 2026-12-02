@@ -10,8 +10,16 @@ import { watchRepeaterFocus } from "../state/focus-repeater";
 import { drawerRequested, selectedHistoryId } from "../state/history-select";
 import { intercept } from "../state/intercept-state";
 import type { Layout } from "../state/layout";
-import { NARROW_TABS, section, WIDE_TABS, type Section } from "../state/nav";
+import {
+  NARROW_TABS,
+  WIDE_TABS,
+  dashboardPicked,
+  pickSection,
+  section,
+  type Section,
+} from "../state/nav";
 import { sendEntryToRepeater } from "../state/send-entry";
+import { DashboardTab } from "../tabs/dashboard/DashboardTab";
 import { HistoryTab } from "../tabs/history/HistoryTab";
 import { InterceptTab } from "../tabs/intercept/InterceptTab";
 import { RepeaterTab } from "../tabs/repeater/RepeaterTab";
@@ -27,7 +35,7 @@ function moveTab(tabs: readonly Tab[], current: Tab) {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     const next = tabs[(tabs.indexOf(current) + step + tabs.length) % tabs.length] as Tab;
-    section.value = next;
+    pickSection(next);
     document.getElementById(tabId(next))?.focus();
   };
 }
@@ -119,8 +127,10 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
     if (loaded.entry) sendEntryToRepeater(loaded.entry, handoff.nonce);
   }, [handoff, loaded]);
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;
-  // Narrow has no Dashboard tab; History is its landing view.
-  const active: Tab = tabs.includes(section.value) ? section.value : "History";
+  // Narrow lands on History until the user opens the Dashboard tab.
+  const wanted =
+    narrow && section.value === "Dashboard" && !dashboardPicked.value ? "History" : section.value;
+  const active: Tab = tabs.includes(wanted) ? wanted : "History";
 
   return (
     <>
@@ -141,7 +151,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
               tabIndex={tab === active ? 0 : -1}
               class={tab === active ? "tab active" : "tab"}
               data-testid={tabId(tab)}
-              onClick={() => (section.value = tab)}
+              onClick={() => pickSection(tab)}
             >
               {tab}
               {tab === "Intercept" && intercept.value.queue.length > 0 && (
@@ -160,7 +170,9 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
       {narrow && surface !== "dashboard" ? <CurrentTab /> : <AttachBar />}
       <main class="panel">
         <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
-          {active === "History" ? (
+          {active === "Dashboard" ? (
+            <DashboardTab />
+          ) : active === "History" ? (
             <HistoryTab narrow={narrow} />
           ) : active === "Intercept" ? (
             <InterceptTab />
