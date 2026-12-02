@@ -257,3 +257,25 @@ for (const width of [1280, 800, 640, 420]) {
     for (const c of m.cols) expect(c.row, c.cls).toBe(c.head);
   });
 }
+
+test("clipped history cell can be focused and scrolled with the keyboard", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate((q) => fetch(`/echo?${q}`).then((r) => r.text()), "x".repeat(500));
+  const row = ui.getByTestId("history-row").filter({ has: ui.locator(".c-path[title*='/echo?']") });
+  await expect(row).toHaveCount(1);
+  const table = ui.getByTestId("history-table");
+  await table.focus();
+  await ui.keyboard.press("ArrowDown");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  const path = row.locator(".c-path");
+  await path.focus();
+  await expect(path).toBeFocused();
+  await ui.keyboard.press("ArrowRight");
+  await expect.poll(() => path.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+});

@@ -20,6 +20,7 @@ type Props = {
 export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) {
   const { host, path } = splitUrl(e.url);
   const badge = BADGES[e.contextType];
+  const cellTabIndex = selected ? 0 : -1;
   return (
     <div
       class={selected ? "hrow selected" : "hrow"}
@@ -34,13 +35,13 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       <span role="gridcell" class="c-id">
         {e.id}
       </span>
-      <span role="gridcell" class="c-method" title={e.method}>
+      <span role="gridcell" class="c-method" title={e.method} tabIndex={cellTabIndex}>
         <Pill kind="method" value={e.method} />
       </span>
-      <span role="gridcell" class="c-host" title={host}>
+      <span role="gridcell" class="c-host" title={host} tabIndex={cellTabIndex}>
         {host}
       </span>
-      <span role="gridcell" class="c-path" title={e.url}>
+      <span role="gridcell" class="c-path" title={e.url} tabIndex={cellTabIndex}>
         {badge && <span class="badge">{badge}</span>}
         {e.flags.intercepted && (
           <span
@@ -77,7 +78,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
         )}
         {path}
       </span>
-      <span role="gridcell" class="c-status" title={e.error}>
+      <span role="gridcell" class="c-status" title={e.error} tabIndex={cellTabIndex}>
         <Pill
           kind="status"
           value={e}

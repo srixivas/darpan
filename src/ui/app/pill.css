@@ -1,6 +1,7 @@
 /* Coloured chips for method, status and MIME; colours come from the --pill-* theme tokens. */
 .pill {
   display: inline-block;
+  flex-shrink: 0;
   max-width: 100%;
   padding: 0 6px;
   overflow: hidden;
@@ -12,6 +13,12 @@
   text-overflow: ellipsis;
   vertical-align: middle;
   white-space: nowrap;
+}
+
+.qitem .pill-method,
+.pane-bar .pill-method,
+.popup-row .pill-method {
+  max-width: 84px;
 }
 
 .pill-get {
