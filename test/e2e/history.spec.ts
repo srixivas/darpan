@@ -176,3 +176,39 @@ test("UI reconnects after the extension service worker stops", async ({
   await expect(historyRow(ui, "/json?after=restart")).toHaveCount(1);
   await expect(ui.getByTestId("history-row")).toHaveCount(1);
 });
+
+test("narrow drawer shows each message as one view with all headers", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/json`);
+  const ui = await openUi();
+  await ui.setViewportSize({ width: 420, height: 720 });
+  await expect(ui.getByTestId("layout-narrow")).toBeVisible();
+  await attachTo(ui, target);
+  await target.evaluate(() =>
+    fetch("/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ hello: "world" }),
+    }),
+  );
+  await historyRow(ui, "/echo").click();
+  const request = ui.getByTestId("detail-request");
+  await request.getByTestId("view-raw").click();
+  await expect(ui.locator(".pane-head")).toHaveCount(0);
+  const editor = request.locator(".cm-editor");
+  await expect(editor).toHaveCount(1);
+  await expect(editor).toContainText(/content-type/i);
+  await expect(editor).toContainText('"hello":"world"');
+  await expect(request.locator(".cm-gutters")).toBeHidden();
+  // Every line is in the DOM and the scroller can reach the end of the document.
+  const reach = await editor.locator(".cm-scroller").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  expect(reach).toBe(true);
+  const lines = await editor.locator(".cm-line").allInnerTexts();
+  expect(lines.some((l) => /^content-type:/i.test(l))).toBe(true);
+});

@@ -1,26 +1,22 @@
-import { html } from "@codemirror/lang-html";
-import { json } from "@codemirror/lang-json";
-import { xml } from "@codemirror/lang-xml";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
-import type { Language } from "../format/message-view";
+import { rawLanguage, type BodyKind } from "../format/raw-lang";
 import { editorTheme, followTheme } from "./cm-theme";
 
-const LANGS: Record<Language, () => Extension> = {
-  json: json,
-  html: html,
-  xml: xml,
-  none: () => [],
-};
+type Props = { text: string; kind: BodyKind; testId?: string };
 
-type Props = { text: string; language: Language; testId?: string };
-
-/** Read-only CodeMirror view. Created once per mount; later props update it via transactions. */
-export function MessageViewer({ text, language, testId }: Props) {
+/**
+ * Read-only CodeMirror view of one whole HTTP message, head and body in a single scroll. Highlighting
+ * covers the start line, headers, and JSON/markup/form bodies. Created once per mount; later props
+ * update it via transactions.
+ */
+export function MessageViewer({ text, kind, testId }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lang = useRef(new Compartment());
+  const lastText = useRef(text.replace(/\r\n/g, "\n"));
+  const lastKind = useRef(kind);
 
   useEffect(() => {
     const v = new EditorView({
@@ -33,7 +29,7 @@ export function MessageViewer({ text, language, testId }: Props) {
           EditorView.editable.of(false),
           EditorView.lineWrapping,
           editorTheme(),
-          lang.current.of(LANGS[language]()),
+          lang.current.of(rawLanguage(kind)),
         ],
       }),
     });
@@ -48,13 +44,22 @@ export function MessageViewer({ text, language, testId }: Props) {
 
   useEffect(() => {
     const v = view.current;
-    if (!v || v.state.doc.toString() === text) return;
+    if (!v) return;
+    const normalized = text.replace(/\r\n/g, "\n");
+    if (lastText.current === normalized || v.state.doc.toString() === normalized) {
+      lastText.current = normalized;
+      return;
+    }
+    lastText.current = normalized;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
   }, [text]);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: lang.current.reconfigure(LANGS[language]()) });
-  }, [language]);
+    const v = view.current;
+    if (!v || lastKind.current === kind) return;
+    lastKind.current = kind;
+    v.dispatch({ effects: lang.current.reconfigure(rawLanguage(kind)) });
+  }, [kind]);
 
   return <div class="cm-host" ref={host} data-testid={testId} />;
 }
