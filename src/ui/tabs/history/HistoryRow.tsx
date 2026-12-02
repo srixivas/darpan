@@ -26,6 +26,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       class={selected ? "hrow selected" : "hrow"}
       role="row"
       aria-selected={selected}
+      aria-description={e.url}
       aria-rowindex={index + 2}
       data-testid="history-row"
       data-id={e.id}

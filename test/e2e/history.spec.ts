@@ -273,6 +273,9 @@ test("clipped history cell can be focused and scrolled with the keyboard", async
   await table.focus();
   await ui.keyboard.press("ArrowDown");
   await expect(row).toHaveAttribute("aria-selected", "true");
+  // The full URL is exposed without scrolling: row description and the detail header.
+  await expect(row).toHaveAttribute("aria-description", /\/echo\?x{500}$/);
+  await expect(ui.getByTestId("detail-url")).toContainText("x".repeat(500));
   const path = row.locator(".c-path");
   await path.focus();
   await expect(path).toBeFocused();
