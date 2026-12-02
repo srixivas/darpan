@@ -1,10 +1,13 @@
-import type { FilterEntry, Node, Predicate, Term } from "./query-types";
+import type { FilterEntry, MatchEnv, Node, Predicate, Term } from "./query-types";
 
 /**
  * How much of the URL a `re:` term tests. Regexes can backtrack, so their input is bounded; every
  * other term sees the whole URL, because it runs in linear time.
  */
 export const MAX_REGEX_INPUT = 256;
+
+/** The part of a URL a `re:` term tests. */
+export const regexInput = (url: string): string => url.slice(0, MAX_REGEX_INPUT);
 
 /** Lazily derived views of one row, shared by every term. */
 class Row {
@@ -31,40 +34,43 @@ class Row {
 }
 
 /** Compiles the AST once into a closure tree, so matching a row allocates only its `Row`. */
-export function toPredicate(ast: Node | null, inScope?: Predicate): Predicate {
+export function toPredicate(ast: Node | null, env: MatchEnv = {}): Predicate {
   if (ast === null) return () => true;
-  const test = build(ast, inScope);
+  const test = build(ast, env);
   return (e) => test(new Row(e));
 }
 
 type RowTest = (r: Row) => boolean;
 
-function build(n: Node, inScope?: Predicate): RowTest {
+function build(n: Node, env: MatchEnv): RowTest {
   switch (n.t) {
     case "not": {
-      const inner = build(n.item, inScope);
+      const inner = build(n.item, env);
       return (r) => !inner(r);
     }
     case "and": {
-      const parts = n.items.map((i) => build(i, inScope));
+      const parts = n.items.map((i) => build(i, env));
       return (r) => parts.every((p) => p(r));
     }
     case "or": {
-      const parts = n.items.map((i) => build(i, inScope));
+      const parts = n.items.map((i) => build(i, env));
       return (r) => parts.some((p) => p(r));
     }
     default:
-      return term(n, inScope);
+      return term(n, env);
   }
 }
 
-function term(t: Term, inScope?: Predicate): RowTest {
+function term(t: Term, env: MatchEnv): RowTest {
   switch (t.t) {
     case "text":
       return (r) => r.url.includes(t.value);
     case "regex":
-      // The pattern passed `regexRisk`; the cap bounds what its polynomial worst case can cost.
-      return (r) => t.re.test(r.e.url.slice(0, MAX_REGEX_INPUT));
+      // With `regexTest` the caller runs the pattern elsewhere (off the main thread, under a time
+      // budget); an answer it does not have yet reads as no match.
+      return env.regexTest
+        ? (r) => env.regexTest?.(t.source, regexInput(r.e.url)) ?? false
+        : (r) => t.re.test(regexInput(r.e.url));
     case "host":
       return (r) => globMatch(t.glob, r.u.hostname) || globMatch(t.glob, r.u.host);
     case "domain":
@@ -89,7 +95,7 @@ function term(t: Term, inScope?: Predicate): RowTest {
     case "is":
       return isTest(t.kind);
     case "scope":
-      return (r) => inScope?.(r.e) ?? false;
+      return (r) => env.inScope?.(r.e) ?? false;
   }
 }
 

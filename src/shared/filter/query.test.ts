@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_QUERY_CHARS, compile, globMatch, type FilterEntry } from "./query";
+import { MAX_QUERY_CHARS, compile, globMatch, regexSources, type FilterEntry } from "./query";
 
 type Over = { [K in keyof Omit<FilterEntry, "flags">]?: FilterEntry[K] | undefined } & {
   flags?: Partial<FilterEntry["flags"]>;
@@ -343,5 +343,28 @@ describe("globMatch", () => {
     ["", "a", false],
   ])("%s vs %s", (p, s, want) => {
     expect(globMatch(p, s)).toBe(want);
+  });
+});
+
+describe("external regex answers", () => {
+  it("lists the distinct patterns of a query", () => {
+    const r = compile("re:a -re:b (x) re:a OR re:c");
+    if (!r.ok) throw new Error("compile");
+    expect(regexSources(r.ast)).toEqual(["a", "b", "c"]);
+    expect(regexSources(null)).toEqual([]);
+  });
+
+  it("defers to regexTest with the capped input and treats undefined as no match", () => {
+    const seen: string[] = [];
+    const r = compile("re:users", {
+      regexTest: (src, input) => {
+        seen.push(`${src}|${input.length}`);
+        return input.includes("users") ? true : undefined;
+      },
+    });
+    if (!r.ok) throw new Error("compile");
+    expect(r.matches(entry())).toBe(true);
+    expect(r.matches(entry({ url: "https://a.test/" + "x".repeat(1000) }))).toBe(false);
+    expect(seen[1]).toBe("users|256");
   });
 });

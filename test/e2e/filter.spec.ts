@@ -149,3 +149,37 @@ test("presets apply and saved presets persist across reloads", async ({
   await again.getByTestId("filter-presets").selectOption("My posts");
   await expect(again.getByTestId("filter-input")).toHaveValue("method:POST");
 });
+
+test("a catastrophic re: query shows an error and History stays interactive", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await context.newPage();
+  await target.goto(`${server.url}/json`);
+  const ui = await openUi();
+  await seed(ui, target);
+  const input = ui.getByTestId("filter-input");
+  const rows = ui.getByTestId("history-row");
+  await target.evaluate(() => fetch(`/json?${"a".repeat(28)}`));
+  await expect(historyRow(ui, `/json?${"a".repeat(28)}`)).toHaveCount(1);
+  const total = await rows.count();
+
+  // Rejected up front by the pattern check.
+  await input.fill("re:(a?){30}a{30}");
+  await expect(ui.getByTestId("filter-error")).toContainText("too slow");
+  await input.fill("re:^a*a*a*a*a*b$");
+  await expect(ui.getByTestId("filter-error")).toContainText("too slow");
+
+  // Passes the check, but the worker runs out of its time budget and is terminated.
+  await input.fill(`re:${"a?".repeat(28)}b`);
+  await expect(ui.getByTestId("filter-error")).toContainText("simplify it", { timeout: 5000 });
+  await expect(rows).toHaveCount(total);
+
+  // The page still responds, and a sane regex works afterwards (fresh worker).
+  await input.fill("re:echo$");
+  await expect(ui.getByTestId("filter-error")).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await expect(ui.getByTestId("detail-url")).toContainText("/echo");
+});

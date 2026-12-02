@@ -39,10 +39,19 @@ export type FilterError = { message: string; start: number; end: number };
 
 export type Predicate = (entry: FilterEntry) => boolean;
 
-export type CompileOptions = {
+/** Outside answers the matcher needs. */
+export type MatchEnv = {
   /** Answers `in:scope`. Without it that term is an error. */
   inScope?: Predicate;
+  /**
+   * Answers `re:` terms from outside (for a time-budgeted worker): `source` is the pattern and
+   * `input` the capped URL text. `undefined` means not computed yet and counts as no match.
+   * Without it, patterns run inline.
+   */
+  regexTest?: (source: string, input: string) => boolean | undefined;
 };
+
+export type CompileOptions = MatchEnv;
 
 export type CompileResult =
   { ok: true; ast: Node | null; matches: Predicate } | { ok: false; errors: FilterError[] };
