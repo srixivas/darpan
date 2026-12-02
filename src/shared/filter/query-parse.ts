@@ -6,7 +6,7 @@ export type ParseResult = { ok: true; ast: Node | null } | { ok: false; errors: 
 
 /**
  * Grammar: `query = and ("OR" and)*`, `and = term+` (implicit AND, so AND binds tighter than OR),
- * `term = "-"? (field | regex | text)`. An empty query parses to `null`, which matches everything.
+ * `term = "-"? (field | text)`. An empty query parses to `null`, which matches everything.
  */
 export function parse(query: string, inScopeAvailable: boolean): ParseResult {
   const { tokens, errors } = lex(query);

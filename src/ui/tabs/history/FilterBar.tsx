@@ -4,7 +4,8 @@ import { FIELD_KEYS } from "../../../shared/filter/query-lex";
 import { addPreset, loadPresets, removePreset, userPresets } from "../../state/filter-presets";
 import { filterErrors, filterInput, knownHosts } from "../../state/history-filter";
 
-const HINT = 'host:*.example.com method:POST -status:304 mime:json /regex/ "quoted text"';
+const HINT = 'host:*.example.com method:POST -status:304 mime:json re:regex "quoted text"';
+const REGEX_NOTE = "re:pattern tests the first 256 characters of the URL; other terms see all of it.";
 
 export function FilterBar() {
   const [name, setName] = useState("");
@@ -26,6 +27,7 @@ export function FilterBar() {
           aria-invalid={first ? "true" : "false"}
           aria-describedby={first ? "filter-error" : undefined}
           placeholder={HINT}
+          title={REGEX_NOTE}
           spellcheck={false}
           autocomplete="off"
           list="filter-suggestions"

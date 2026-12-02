@@ -2,6 +2,8 @@ import { regexRisk } from "./regex-safety";
 import type { FilterError, HasKind, IsKind, StatusRange, Term } from "./query-types";
 import type { Token } from "./query-lex";
 
+/** Few enough repeating quantifiers that matching a capped field stays polynomial and small. */
+const MAX_REGEX_REPEATS = 3;
 /** Bounds the worst case of wildcard matching. */
 const MAX_GLOB_CHARS = 128;
 const IS_KINDS: readonly IsKind[] = ["edited", "intercepted", "failed", "preflight"];
@@ -14,7 +16,6 @@ const fail = (error: string): Built => ({ error });
 /** Validates one token and turns it into a typed term. */
 export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
   if (tok.kind === "text") return { term: { t: "text", value: tok.value.toLowerCase() } };
-  if (tok.kind === "regex") return buildRegex(tok.value);
   const v = tok.value;
   if (v === "") return fail(`Missing value after "${tok.key}:"`);
   if ((tok.key === "host" || tok.key === "path") && v.length > MAX_GLOB_CHARS) {
@@ -26,6 +27,8 @@ export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
       return { term: { t: tok.key, glob: v.toLowerCase() } };
     case "domain":
       return { term: { t: "domain", value: v.toLowerCase().replace(/^\.+/, "") } };
+    case "re":
+      return buildRegex(v);
     case "mime":
       return { term: { t: "mime", value: v.toLowerCase() } };
     case "method":
@@ -50,7 +53,7 @@ export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
 }
 
 function buildRegex(source: string): Built {
-  const risk = regexRisk(source);
+  const risk = regexRisk(source, MAX_REGEX_REPEATS);
   if (risk !== null) return fail(`Regex ${risk}`);
   try {
     return { term: { t: "regex", source, re: new RegExp(source, "i") } };

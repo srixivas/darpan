@@ -122,9 +122,17 @@ describe("terms", () => {
   });
 
   it("regex terms are case-insensitive and tested against the URL", () => {
-    expect(run("/users\\?id=\\d+/", entry())).toBe(true);
-    expect(run("/^https:\\/\\/API/", entry())).toBe(true);
-    expect(run("/orders/", entry())).toBe(false);
+    expect(run("re:users\\?id=\\d+", entry())).toBe(true);
+    expect(run("re:^https:\\/\\/API", entry())).toBe(true);
+    expect(run("re:orders", entry())).toBe(false);
+  });
+
+  it("a slash-wrapped word is plain text, not a regex", () => {
+    expect(run("/api/", entry({ url: "https://api.example.com/v1" }))).toBe(false);
+    expect(run("/api/", entry({ url: "https://example.com/api/x" }))).toBe(true);
+    expect(run("re:api", entry({ url: "https://api.example.com/v1" }))).toBe(true);
+    expect(run('re:"v1/users"', entry())).toBe(true);
+    expect(run("-re:orders", entry())).toBe(true);
   });
 
   it("a word that only starts with a slash is free text", () => {
@@ -156,7 +164,7 @@ describe("combination", () => {
     expect(run("-status:304", entry())).toBe(true);
     expect(run("-status:200", entry())).toBe(false);
     expect(run("-users", entry())).toBe(false);
-    expect(run("-/users/", entry())).toBe(false);
+    expect(run("-re:users", entry())).toBe(false);
     expect(run("-has:params", entry())).toBe(false);
     expect(run('-"v1/users"', entry())).toBe(false);
     expect(run("-method:post -status:304", entry())).toBe(true);
@@ -229,11 +237,25 @@ describe("errors", () => {
     expect(many.length).toBeLessThanOrEqual(8);
   });
 
+  it("rejects adjacent quantifiers that backtrack polynomially, and finishes fast on a long URL", () => {
+    const risky = "re:^a*a*a*a*a*b$";
+    expect(errors(risky)[0]?.message).toMatch(/too slow/);
+    expect(errors("re:a+.*b+.*c+.*d")[0]?.message).toMatch(/too slow/);
+    expect(compile("re:users.*id=\\d+.*x").ok).toBe(true);
+    // Even a pattern at the repeat limit runs against a capped slice of a hostile URL.
+    const r = compile("re:^a*a*a*b$");
+    if (!r.ok) throw new Error("compile");
+    const hostile = entry({ url: "a".repeat(100_000) });
+    const t = Date.now();
+    r.matches(hostile);
+    expect(Date.now() - t).toBeLessThan(100);
+  });
+
   it("rejects bad and risky regexes", () => {
-    expect(errors("/(a+)+$/")[0]?.message).toMatch(/too slow/);
-    expect(errors("/(a|aa)+/")[0]?.message).toMatch(/too slow/);
-    expect(errors("/[/")[0]?.message).toBeTruthy();
-    expect(errors("/" + "a".repeat(600) + "/")[0]?.message).toMatch(/longer than/);
+    expect(errors("re:(a+)+$")[0]?.message).toMatch(/too slow/);
+    expect(errors("re:(a|aa)+")[0]?.message).toMatch(/too slow/);
+    expect(errors("re:[")[0]?.message).toBeTruthy();
+    expect(errors("re:" + "a".repeat(600))[0]?.message).toMatch(/longer than/);
   });
 });
 
@@ -277,14 +299,22 @@ describe("hostile input", () => {
     expect(run("has:params", bad)).toBe(false);
     const huge = entry({ url: `https://a.test/${"x".repeat(1_000_000)}?q=1` });
     expect(run("path:/xx", huge)).toBe(true);
-    expect(run("/x+y/", huge)).toBe(false);
+    // Non-regex terms see the whole URL, past any cap.
+    const tail = entry({ url: `https://a.test/${"x".repeat(5000)}/end?token=1` });
+    expect(run("/end", tail)).toBe(true);
+    expect(run("path:*/end", tail)).toBe(true);
+    expect(run("has:params", tail)).toBe(true);
+    // A regex sees only the first MAX_REGEX_INPUT characters.
+    expect(run("re:^https://a.test/x+/end", tail)).toBe(false);
+    expect(run("re:^https://a.test/x+", tail)).toBe(true);
+    expect(run("re:x+y", huge)).toBe(false);
   });
 
   it("filters 20k rows fast", () => {
     const rows = Array.from({ length: 20_000 }, (_, i) =>
       entry({ url: `https://h${i % 50}.example.com/p/${i}?q=${i}`, status: 200 + (i % 5) }),
     );
-    const r = compile("host:h7.* status:2xx -path:/p/1 /q=\\d+/");
+    const r = compile("host:h7.* status:2xx -path:/p/1 re:q=\\d+");
     if (!r.ok) throw new Error("compile");
     const t = Date.now();
     const n = rows.filter(r.matches).length;

@@ -13,14 +13,15 @@ export const FIELD_KEYS: readonly string[] = [
   "has",
   "is",
   "in",
+  "re",
 ];
 
 export type Token = {
-  kind: "or" | "text" | "regex" | "field";
+  kind: "or" | "text" | "field";
   neg: boolean;
   /** Lower-case key for `field`. */
   key: string;
-  /** Unquoted value; for `regex` the source between the slashes. */
+  /** Unquoted value. */
   value: string;
   start: number;
   end: number;
@@ -31,8 +32,8 @@ const isSpace = (c: string): boolean => c === " " || c === "\t" || c === "\n" ||
 /**
  * Splits a query into tokens in one pass. Malformed input yields errors and the scan carries on,
  * so one typo does not hide the rest. `-` negates, `"..."` quotes (`\"` and `\\` escape),
- * `key:value` is a field when the key is known (otherwise the word is free text, so URLs work),
- * and a space-free word wrapped in `/.../` is a regex.
+ * and `key:value` is a field when the key is known (otherwise the word is free text, so URLs
+ * work). A regex is explicit, `re:pattern`, so a path like `/api/` stays plain text.
  */
 export function lex(q: string): { tokens: Token[]; errors: FilterError[] } {
   const tokens: Token[] = [];
@@ -86,8 +87,6 @@ export function lex(q: string): { tokens: Token[]; errors: FilterError[] } {
       } else {
         tokens.push({ kind: "field", neg, key, value: word.slice(colon + 1), start, end });
       }
-    } else if (word.length >= 2 && word.startsWith("/") && word.endsWith("/")) {
-      tokens.push({ kind: "regex", neg, key: "", value: word.slice(1, -1), start, end });
     } else {
       tokens.push({ kind: "text", neg, key: "", value: word, start, end });
     }

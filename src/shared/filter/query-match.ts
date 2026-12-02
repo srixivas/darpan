@@ -1,7 +1,10 @@
 import type { FilterEntry, Node, Predicate, Term } from "./query-types";
 
-/** Longest URL a term looks at, so a hostile row cannot make matching slow. */
-const MAX_TESTED_URL = 2 * 1024;
+/**
+ * How much of the URL a `re:` term tests. Regexes can backtrack, so their input is bounded; every
+ * other term sees the whole URL, because it runs in linear time.
+ */
+export const MAX_REGEX_INPUT = 256;
 
 /** Lazily derived views of one row, shared by every term. */
 class Row {
@@ -10,7 +13,7 @@ class Row {
   constructor(readonly e: FilterEntry) {}
 
   get url(): string {
-    return (this.lowerUrl ??= this.e.url.slice(0, MAX_TESTED_URL).toLowerCase());
+    return (this.lowerUrl ??= this.e.url.toLowerCase());
   }
 
   get u(): { host: string; hostname: string; path: string; query: boolean } {
@@ -60,8 +63,8 @@ function term(t: Term, inScope?: Predicate): RowTest {
     case "text":
       return (r) => r.url.includes(t.value);
     case "regex":
-      // The regex passed `regexRisk`; the cap bounds what a safe one can cost.
-      return (r) => t.re.test(r.e.url.slice(0, MAX_TESTED_URL));
+      // The pattern passed `regexRisk`; the cap bounds what its polynomial worst case can cost.
+      return (r) => t.re.test(r.e.url.slice(0, MAX_REGEX_INPUT));
     case "host":
       return (r) => globMatch(t.glob, r.u.hostname) || globMatch(t.glob, r.u.host);
     case "domain":
