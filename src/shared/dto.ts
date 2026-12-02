@@ -41,11 +41,15 @@ export type HistorySummaryDto = {
   url: string;
   status?: number;
   responseBytes?: number;
+  /** A request or response body was captured, or one existed that could not be. */
+  hasBody?: boolean;
+  /** The request sent a Cookie header or the response set a cookie. */
+  hasCookie?: boolean;
 };
 
 export type HistoryEntryDto = Omit<
   HistorySummaryDto,
-  "method" | "url" | "status" | "responseBytes"
+  "method" | "url" | "status" | "responseBytes" | "hasBody" | "hasCookie"
 > & {
   request: HttpRequest;
   response?: HttpResponse;

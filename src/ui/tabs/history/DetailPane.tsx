@@ -2,12 +2,20 @@ import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
+import { filterInput } from "../../state/history-filter";
 import { buildMessageView } from "../../format/message-view";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
 
-export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefined }) {
+export function DetailPane({
+  entry,
+  hiddenByFilter = false,
+}: {
+  entry: HistoryEntryDto | null | undefined;
+  /** The selected request exists but the History filter hides it. */
+  hiddenByFilter?: boolean;
+}) {
   const request = useMemo(
     () =>
       entry
@@ -24,6 +32,16 @@ export function DetailPane({ entry }: { entry: HistoryEntryDto | null | undefine
       entry?.response ? buildMessageView({ kind: "response", message: entry.response }) : null,
     [entry],
   );
+  if (hiddenByFilter) {
+    return (
+      <div class="detail-empty" data-testid="detail-hidden" role="status" aria-live="polite">
+        The selected request is hidden by the filter.{" "}
+        <button type="button" onClick={() => (filterInput.value = "")}>
+          Clear filter
+        </button>
+      </div>
+    );
+  }
   if (entry === undefined) return <div class="detail-empty">Select a request</div>;
   if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
   return (

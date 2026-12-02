@@ -10,13 +10,16 @@ type Atom = { kind: "group"; frame: Frame } | { kind: "backref" } | { kind: "pla
  * Why a JS regex source may backtrack catastrophically, or null. Scope rules run in the service
  * worker on every pause, so a slow rule stalls interception. Conservative by design: any group
  * repeated more than once may hold neither alternation nor a quantifier (star height 1), and a
- * backreference may not be repeated. A malformed source is walked safely; RegExp reports its syntax.
+ * backreference may not be repeated. `maxRepeats` additionally bounds how many repeating
+ * quantifiers (`*`, `+`, `{n,m}` with m > 1) may appear: `a*a*a*a*b` has no nesting yet backtracks
+ * polynomially in the input length. A malformed source is walked safely; RegExp reports its syntax.
  */
-export function regexRisk(source: string): string | null {
+export function regexRisk(source: string, maxRepeats = Infinity): string | null {
   if (source.length > MAX_REGEX_CHARS) return `longer than ${MAX_REGEX_CHARS} characters`;
   const stack: Frame[] = [{ alt: false, quant: false }];
   const top = (): Frame => stack[stack.length - 1] as Frame;
   let atom: Atom = null;
+  let repeats = 0;
   let i = 0;
   while (i < source.length) {
     const c = source[i] as string;
@@ -27,6 +30,9 @@ export function regexRisk(source: string): string | null {
       if (q.repeats && atom?.kind === "group" && atom.frame.quant)
         return "may be too slow (nested quantifier)";
       if (q.repeats && atom?.kind === "backref") return "may be too slow (repeated backreference)";
+      if (q.repeats && ++repeats > maxRepeats) {
+        return `may be too slow (more than ${maxRepeats} repeating quantifiers)`;
+      }
       top().quant = true;
       atom = null;
       i = q.end;
