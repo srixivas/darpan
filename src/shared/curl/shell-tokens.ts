@@ -1,13 +1,10 @@
-import { utf8Decode, utf8Encode } from "../http/bytes";
+import { utf8Decode } from "../http/bytes";
+import { pushText } from "./push-text";
 
 export type Token = { text: string; bytes: Uint8Array };
 
-const LIMIT = 256 * 1024;
+const LIMIT = 4 * 1024 * 1024;
 const fallbackDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
-
-export function pushText(bytes: number[], text: string): void {
-  for (const b of utf8Encode(text)) bytes.push(b);
-}
 
 function finishToken(bytes: number[]): Token {
   const raw = new Uint8Array(bytes);
@@ -25,7 +22,18 @@ const ANSI_SIMPLE: Record<string, string> = {
   v: "\x0b",
   "\\": "\\",
   "'": "'",
+  '"': '"',
+  "?": "?",
 };
+
+function expansionAt(input: string, i: number): string | null {
+  if (input[i] === "`") return "`";
+  if (input[i] === "$" && (input[i + 1] === "(" || input[i + 1] === "{")) return `$${input[i + 1]}`;
+  return null;
+}
+
+const expansionError = (construct: string): string =>
+  `shell expansion is not supported: ${construct}`;
 
 function parseAnsiQuote(input: string, start: number, bytes: number[]): number | string {
   let end = start + 2;
@@ -46,6 +54,9 @@ function parseAnsiQuote(input: string, start: number, bytes: number[]): number |
     const simple = ANSI_SIMPLE[e];
     if (simple !== undefined) {
       chunk += simple;
+    } else if (e === "c" && end + 1 < input.length) {
+      flushChunk();
+      bytes.push((input.codePointAt(++end) ?? 0) & 0x1f);
     } else if (e === "x") {
       const m = /^[\da-fA-F]{1,2}/.exec(input.slice(end + 1, end + 3));
       if (!m) return "invalid ANSI-C hex escape";
@@ -81,6 +92,8 @@ function parseDoubleQuote(input: string, start: number, bytes: number[]): number
   let chunk = "";
   for (; end < input.length && input[end] !== '"'; end++) {
     const ch = input[end] ?? "";
+    const exp = expansionAt(input, end);
+    if (exp) return expansionError(exp);
     if (ch !== "\\" || end + 1 >= input.length) {
       chunk += ch;
       continue;
@@ -139,6 +152,8 @@ export function shellTokens(input: string): Token[] | string {
       continue;
     }
     started = true;
+    const exp = expansionAt(input, i);
+    if (exp) return expansionError(exp);
     if (c === "'") {
       const end = input.indexOf("'", i + 1);
       if (end < 0) return "unterminated single quote";
@@ -170,38 +185,4 @@ export function shellTokens(input: string): Token[] | string {
   }
   flush();
   return out;
-}
-
-const PRINTF_ESCAPES: Record<string, number> = {
-  "\\": 92,
-  b: 8,
-  n: 10,
-  r: 13,
-  t: 9,
-};
-
-export function printfBytes(value: string): Uint8Array | null {
-  const bytes: number[] = [];
-  for (let i = 0; i < value.length; i++) {
-    if (value[i] !== "\\") {
-      const ch = String.fromCodePoint(value.codePointAt(i) ?? 0);
-      if (ch.length === 2) i++;
-      pushText(bytes, ch);
-      continue;
-    }
-    const slice = value.slice(i, i + 5);
-    const oct = /^\\0([0-7]{0,3})/.exec(slice);
-    if (oct) {
-      bytes.push(oct[1] ? parseInt(oct[1], 8) & 255 : 0);
-      i += oct[0].length - 1;
-    } else if (/^\\[1-7]/.test(slice)) {
-      return null;
-    } else {
-      const esc = PRINTF_ESCAPES[value[i + 1] ?? ""];
-      if (esc === undefined) return null;
-      bytes.push(esc);
-      i++;
-    }
-  }
-  return new Uint8Array(bytes);
 }
