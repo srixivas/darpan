@@ -106,6 +106,18 @@ describe("body highlighting", () => {
       ]);
     }
   });
+  it("carries a still-open comment, quote or tag across a capped line", () => {
+    const pad = "a".repeat(LINE_CAP);
+    const comment = tokens(`${head}<!-- ${pad}\nstill <b> -->\n<i>`, "markup");
+    expect(comment).toContainEqual(["still <b> -->", "comment"]);
+    expect(comment.at(-2)).toEqual(["<i", "tagName"]);
+    const quote = tokens(`${head}<a x="${pad}\ny" z>\n<i>`, "markup");
+    expect(quote).toContainEqual(['y"', "attributeValue"]);
+    expect(quote.at(-2)).toEqual(["<i", "tagName"]);
+    const tag = tokens(`${head}<a ${pad}\nq>\n<i>`, "markup");
+    expect(tag).toContainEqual(["q", "attributeName"]);
+    expect(tag.at(-2)).toEqual(["<i", "tagName"]);
+  });
   it("keeps head state across lines and ignores a body's own blank lines", () => {
     const t = tokens("GET / HTTP/1.1\nA: b\n\n[1,\n\n2]", "json");
     expect(t).toContainEqual(["2", "number"]);

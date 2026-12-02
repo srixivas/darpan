@@ -229,6 +229,43 @@ function resetMarkupState(state: State): void {
   state.quote = "";
 }
 
+/**
+ * Walks the unhighlighted rest of a capped markup line with linear searches, so a comment, quote
+ * or tag that closes after the cap does not leak into the following lines.
+ */
+function resolveTail(state: State, line: string, from: number): void {
+  let i = from;
+  while (i < line.length) {
+    if (state.inComment) {
+      const j = line.indexOf("-->", i);
+      if (j < 0) return;
+      state.inComment = false;
+      i = j + 3;
+    } else if (state.quote) {
+      const j = line.indexOf(state.quote, i);
+      if (j < 0) return;
+      state.quote = "";
+      i = j + 1;
+    } else if (state.inTag) {
+      const m = /["'>]/.exec(line.slice(i));
+      if (!m) return;
+      i += m.index + 1;
+      if (m[0] === ">") state.inTag = false;
+      else state.quote = m[0];
+    } else {
+      const j = line.indexOf("<", i);
+      if (j < 0) return;
+      if (line.startsWith("<!--", j)) {
+        state.inComment = true;
+        i = j + 4;
+      } else {
+        if (/^<[!?/]?[A-Za-z_]/.test(line.slice(j, j + 4))) state.inTag = true;
+        i = j + 1;
+      }
+    }
+  }
+}
+
 let cachedLine: { src: string; slice: string } | null = null;
 
 function cappedStream(stream: StringStream): StringStream {
@@ -285,8 +322,10 @@ export function createRawParser(kind: BodyKind): StreamParser<State> {
     },
     token(stream, state) {
       if (stream.pos >= LINE_CAP) {
+        if (kind === "markup" && state.section === "body") {
+          resolveTail(state, stream.string, stream.pos);
+        } else resetMarkupState(state);
         stream.skipToEnd();
-        resetMarkupState(state);
         return null;
       }
       const scan = cappedStream(stream);
