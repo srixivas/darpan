@@ -1,4 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
+import type { HighlightSpan } from "../../components/highlight-span";
+import { ParamsPanel } from "../../components/ParamsPanel";
 import {
   activeRepeaterTab,
   dismissTabWarning,
@@ -26,6 +28,11 @@ function isPrimaryEnter(e: KeyboardEvent): boolean {
 export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [narrowView, setNarrowView] = useState<NarrowView>("both");
+  const [reqView, setReqView] = useState<"raw" | "params">("raw");
+  const [highlightState, setHighlightState] = useState<{
+    tabId: string;
+    span: HighlightSpan;
+  } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -43,6 +50,12 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
   }, []);
 
   const tab = activeRepeaterTab();
+  const tabId = tab?.id;
+
+  useEffect(() => {
+    setHighlightState(null);
+  }, [tabId]);
+
   const sending = tab !== undefined && repeaterPendingIds.value.has(tab.id);
   const result = tab && tab.cursor >= 0 ? tab.history[tab.cursor]?.result : undefined;
   const hideRequest = narrow && narrowView === "response";
@@ -106,12 +119,56 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
             >
               <div class="pane-bar">
                 <strong>Request</strong>
+                <span class="pane-actions">
+                  <button
+                    type="button"
+                    class={reqView === "raw" ? "toggle on" : "toggle"}
+                    aria-pressed={reqView === "raw"}
+                    data-testid="repeater-req-view-raw"
+                    onClick={() => {
+                      setHighlightState(null);
+                      setReqView("raw");
+                    }}
+                  >
+                    Raw
+                  </button>
+                  <button
+                    type="button"
+                    class={reqView === "params" ? "toggle on" : "toggle"}
+                    aria-pressed={reqView === "params"}
+                    data-testid="repeater-req-view-params"
+                    onClick={() => {
+                      setHighlightState(null);
+                      setReqView("params");
+                    }}
+                  >
+                    Params
+                  </button>
+                </span>
               </div>
-              <RepeaterEditor
-                key={tab.id}
-                value={tab.raw}
-                onChange={(text) => updateRaw(tab.id, text)}
-              />
+              {reqView === "params" ? (
+                <ParamsPanel
+                  key={tab.id}
+                  raw={tab.raw}
+                  kind="request"
+                  editable={true}
+                  onChange={(nextRaw) => updateRaw(tab.id, nextRaw)}
+                  onSelectSpan={(span) => {
+                    setHighlightState((prev) => ({
+                      tabId: tab.id,
+                      span: { ...span, seq: (prev?.span.seq ?? 0) + 1 },
+                    }));
+                    setReqView("raw");
+                  }}
+                />
+              ) : (
+                <RepeaterEditor
+                  key={tab.id}
+                  value={tab.raw}
+                  highlightSpan={highlightState?.tabId === tab.id ? highlightState.span : null}
+                  onChange={(text) => updateRaw(tab.id, text)}
+                />
+              )}
             </section>
             <RepeaterResponse result={result} sending={sending} hidden={hideResponse} />
           </div>

@@ -5,12 +5,14 @@ import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { editorTheme, followTheme } from "../../components/cm-theme";
 import { convertMenu } from "../../components/convert-menu";
+import { useHighlightSpan, type HighlightSpan } from "../../components/highlight-span";
 import { editorKeymap } from "../../format/raw-keys";
 import { bodyKindOfRaw, rawLanguage, type BodyKind } from "../../format/raw-lang";
 
 type Props = {
   value: string;
   onChange: (text: string) => void;
+  highlightSpan?: HighlightSpan | null;
 };
 
 type LineEndingStyle = {
@@ -48,7 +50,7 @@ function restoreLineEndings(text: string, style: LineEndingStyle): string {
  * own undo history, while external value updates (history back/forward) sync without clobbering
  * active typing.
  */
-export function RepeaterEditor({ value, onChange }: Props) {
+export function RepeaterEditor({ value, onChange, highlightSpan }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lang = useRef(new Compartment());
@@ -117,6 +119,8 @@ export function RepeaterEditor({ value, onChange }: Props) {
       v.dispatch({ effects: lang.current.reconfigure(rawLanguage(nextKind)) });
     }
   }, [value]);
+
+  useHighlightSpan(view, highlightSpan);
 
   return <div class="cm-host raw-editor" ref={host} data-testid="repeater-request-editor" />;
 }

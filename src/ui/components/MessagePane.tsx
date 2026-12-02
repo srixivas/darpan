@@ -1,17 +1,26 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import type { ParamMessageKind } from "../../shared/params";
 import type { MessageView } from "../format/message-view";
 import { bodyKindOf } from "../format/raw-lang";
+import type { HighlightSpan } from "./highlight-span";
 import { MessageViewer } from "./MessageViewer";
+import { ParamsPanel } from "./ParamsPanel";
 
-type Mode = "raw" | "pretty" | "hex";
-const MODES: Mode[] = ["raw", "pretty", "hex"];
+type Mode = "raw" | "pretty" | "hex" | "params";
+const MODES: Mode[] = ["raw", "pretty", "hex", "params"];
 
-type Props = { title: string; testId: string; view: MessageView; actions?: ComponentChildren };
+type Props = {
+  title: string;
+  kind: ParamMessageKind;
+  testId: string;
+  view: MessageView;
+  actions?: ComponentChildren;
+};
 
-export function MessagePane({ title, testId, view, actions }: Props) {
+export function MessagePane({ title, kind, testId, view, actions }: Props) {
   const [mode, setMode] = useState<Mode>(view.binary ? "hex" : "pretty");
-  const doc = view.doc(mode);
+  const [highlightSpan, setHighlightSpan] = useState<HighlightSpan | null>(null);
   return (
     <section class="pane" data-testid={testId}>
       <div class="pane-bar">
@@ -23,7 +32,10 @@ export function MessagePane({ title, testId, view, actions }: Props) {
             class={m === mode ? "toggle on" : "toggle"}
             aria-pressed={m === mode}
             data-testid={`view-${m}`}
-            onClick={() => setMode(m)}
+            onClick={() => {
+              setHighlightSpan(null);
+              setMode(m);
+            }}
           >
             {m}
           </button>
@@ -35,7 +47,23 @@ export function MessagePane({ title, testId, view, actions }: Props) {
         )}
         {actions && <span class="pane-actions">{actions}</span>}
       </div>
-      <MessageViewer text={doc} kind={mode === "hex" ? "plain" : bodyKindOf(view.language)} />
+      {mode === "params" ? (
+        <ParamsPanel
+          raw={view.doc("raw")}
+          kind={kind}
+          editable={false}
+          onSelectSpan={(span) => {
+            setHighlightSpan((prev) => ({ ...span, seq: (prev?.seq ?? 0) + 1 }));
+            setMode("raw");
+          }}
+        />
+      ) : (
+        <MessageViewer
+          text={view.doc(mode)}
+          kind={mode === "hex" ? "plain" : bodyKindOf(view.language)}
+          highlightSpan={mode === "raw" ? highlightSpan : null}
+        />
+      )}
     </section>
   );
 }

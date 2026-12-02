@@ -1,12 +1,15 @@
 import { useMemo, useState } from "preact/hooks";
 import type { RepeaterResultDto } from "../../../shared/dto";
+import type { HighlightSpan } from "../../components/highlight-span";
 import { MessageViewer } from "../../components/MessageViewer";
+import { ParamsPanel } from "../../components/ParamsPanel";
 import { Pill } from "../../components/Pill";
 import { buildMessageView, type BodyMode, type MessageView } from "../../format/message-view";
 import { bodyKindOf } from "../../format/raw-lang";
 import { formatBytes, formatDuration } from "../history/columns";
 
-const MODES: BodyMode[] = ["raw", "pretty", "hex"];
+type ResponseMode = BodyMode | "params";
+const MODES: ResponseMode[] = ["raw", "pretty", "hex", "params"];
 
 type Props = {
   result: RepeaterResultDto | undefined;
@@ -22,11 +25,15 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
         : null,
     [result],
   );
-  const defaultMode: BodyMode = view?.binary ? "hex" : "pretty";
-  const [modeState, setModeState] = useState<{ view: MessageView | null; mode: BodyMode }>({
+  const defaultMode: ResponseMode = view?.binary ? "hex" : "pretty";
+  const [modeState, setModeState] = useState<{ view: MessageView | null; mode: ResponseMode }>({
     view,
     mode: defaultMode,
   });
+  const [highlightState, setHighlightState] = useState<{
+    view: MessageView | null;
+    span: HighlightSpan | null;
+  }>({ view: null, span: null });
   const mode = modeState.view === view ? modeState.mode : defaultMode;
 
   return (
@@ -76,7 +83,10 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
                 class={m === mode ? "toggle on" : "toggle"}
                 aria-pressed={m === mode}
                 data-testid={`view-${m}`}
-                onClick={() => setModeState({ view, mode: m })}
+                onClick={() => {
+                  setHighlightState({ view, span: null });
+                  setModeState({ view, mode: m });
+                }}
               >
                 {m}
               </button>
@@ -111,13 +121,30 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
           {result.error}
         </div>
       ) : (
-        view && (
+        view &&
+        (mode === "params" ? (
+          <ParamsPanel
+            raw={view.doc("raw")}
+            kind="response"
+            editable={false}
+            onSelectSpan={(span) => {
+              setHighlightState((prev) => ({
+                view,
+                span: { ...span, seq: (prev.span?.seq ?? 0) + 1 },
+              }));
+              setModeState({ view, mode: "raw" });
+            }}
+          />
+        ) : (
           <MessageViewer
             text={view.doc(mode)}
             kind={mode === "hex" ? "plain" : bodyKindOf(view.language)}
+            highlightSpan={
+              mode === "raw" && highlightState.view === view ? highlightState.span : null
+            }
             testId="repeater-response-viewer"
           />
-        )
+        ))
       )}
     </section>
   );

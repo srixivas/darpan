@@ -1,6 +1,9 @@
+import { useState } from "preact/hooks";
 import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
+import type { HighlightSpan } from "../../components/highlight-span";
+import { ParamsPanel } from "../../components/ParamsPanel";
 import { drop, forward } from "../../state/intercept-actions";
 import {
   drafts,
@@ -32,9 +35,12 @@ function Kbd({ action }: { action: ShortcutAction }) {
 }
 
 export function ItemPanel({ item }: { item: PausedItemDto }) {
+  const [viewMode, setViewMode] = useState<"raw" | "params">("raw");
+  const [highlightSpan, setHighlightSpan] = useState<HighlightSpan | null>(null);
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
   const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
+  const currentRaw = draftText(drafts.value, item);
 
   return (
     <section class="item-panel" data-testid="intercept-detail">
@@ -52,6 +58,32 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           {item.url}
         </span>
         {edited && <span class="marker">edited</span>}
+        <span class="pane-actions">
+          <button
+            type="button"
+            class={viewMode === "raw" ? "toggle on" : "toggle"}
+            aria-pressed={viewMode === "raw"}
+            data-testid="intercept-view-raw"
+            onClick={() => {
+              setHighlightSpan(null);
+              setViewMode("raw");
+            }}
+          >
+            Raw
+          </button>
+          <button
+            type="button"
+            class={viewMode === "params" ? "toggle on" : "toggle"}
+            aria-pressed={viewMode === "params"}
+            data-testid="intercept-view-params"
+            onClick={() => {
+              setHighlightSpan(null);
+              setViewMode("params");
+            }}
+          >
+            Params
+          </button>
+        </span>
       </div>
       {editedElsewhere(drafts.value, item) && (
         <p class="note warn" data-testid="edited-elsewhere-note">
@@ -82,13 +114,28 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <pre>{item.setCookies.join("\n")}</pre>
         </details>
       )}
-      <RawEditor
-        key={item.id}
-        initial={draftText(drafts.value, item)}
-        original={item.raw}
-        edited={edited}
-        onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
-      />
+      {viewMode === "params" ? (
+        <ParamsPanel
+          key={item.id}
+          raw={currentRaw}
+          kind={isRequest ? "request" : "response"}
+          editable={true}
+          onChange={(nextRaw) => (drafts.value = setDraft(drafts.value, item, nextRaw))}
+          onSelectSpan={(span) => {
+            setHighlightSpan((prev) => ({ ...span, seq: (prev?.seq ?? 0) + 1 }));
+            setViewMode("raw");
+          }}
+        />
+      ) : (
+        <RawEditor
+          key={item.id}
+          initial={currentRaw}
+          original={item.raw}
+          edited={edited}
+          highlightSpan={highlightSpan}
+          onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
+        />
+      )}
       <div class="item-actions">
         <button
           type="button"

@@ -1,0 +1,61 @@
+.params-narrow-toggle,
+.params-detail-row {
+  display: none;
+}
+
+.params-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border-radius: 4px;
+}
+
+.params-detail-meta,
+.params-detail-enc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.params-detail-raw {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Narrow layout: collapse secondary columns and reveal them in expandable row details. */
+.layout-narrow .params-table .params-col-idx,
+.layout-narrow .params-table .params-col-loc,
+.layout-narrow .params-table .params-col-raw,
+.layout-narrow .params-table .params-col-type,
+.layout-narrow .params-wide-actions,
+.layout-narrow .params-val-edit .params-enc {
+  display: none;
+}
+
+.layout-narrow .params-table .params-col-name {
+  width: 40%;
+}
+
+.layout-narrow .params-table .params-col-val {
+  width: auto;
+}
+
+.layout-narrow .params-table .params-col-actions {
+  width: 72px;
+  min-width: 72px;
+}
+
+.layout-narrow .params-narrow-toggle {
+  display: inline-block;
+}
+
+.layout-narrow .params-detail-row {
+  display: table-row;
+}
+
+.layout-narrow .item-panel .params-panel {
+  flex: 1 0 180px;
+}
