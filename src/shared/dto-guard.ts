@@ -25,7 +25,7 @@ export function isSessionState(v: unknown): boolean {
   if (!isObject(v)) return false;
   switch (v["kind"]) {
     case "detached":
-      return opt(v["reason"], isStr);
+      return opt(v["reason"], oneOf("user", "tab-closed", "restricted", "replaced"));
     case "attaching":
       return isInt(v["tabId"]);
     case "attached":
@@ -45,13 +45,14 @@ export function isSessionState(v: unknown): boolean {
 
 const isFlags = (v: unknown): boolean =>
   isObject(v) &&
-  ["preflight", "fromCache", "redirected", "requestBodyIncomplete"].every((k) => isBool(v[k]));
+  ["preflight", "fromCache", "redirected", "requestBodyIncomplete"].every((k) => isBool(v[k])) &&
+  ["intercepted", "edited", "responseEdited"].every((k) => opt(v[k], isBool));
 
 /** Fields shared by history summaries and full entries. */
 const isEntryBase = (v: Obj): boolean =>
   isInt(v["id"]) &&
   isStr(v["requestId"]) &&
-  isStr(v["contextType"]) &&
+  oneOf("page", "iframe", "worker", "service_worker", "other")(v["contextType"]) &&
   isStr(v["resourceType"]) &&
   isNum(v["startedAt"]) &&
   oneOf("pending", "complete", "failed")(v["state"]) &&

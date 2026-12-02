@@ -187,6 +187,10 @@ describe("isBgToUi", () => {
   const noOverflow = omit(intercept.state, "overflow");
   it.each([
     ["state of unknown kind", { type: "state", state: { kind: "gone" } }],
+    [
+      "detached with an unknown reason",
+      { type: "state", state: { kind: "detached", reason: "x" } },
+    ],
     ["attaching without a tab", { type: "state", state: { kind: "attaching" } }],
     ["attached without children", { type: "state", state: { ...attached, children: undefined } }],
     ["attached with a bad child", { type: "state", state: { ...attached, children: [{}] } }],
@@ -194,6 +198,14 @@ describe("isBgToUi", () => {
     ["summary without flags", { type: "history", upserts: [noFlags] }],
     ["summary without url", { type: "history", upserts: [noUrl] }],
     ["summary with a bad state", { type: "history", upserts: [{ ...summary, state: "odd" }] }],
+    [
+      "summary with a bad context type",
+      { type: "history", upserts: [{ ...summary, contextType: "window" }] },
+    ],
+    [
+      "summary with a malformed optional flag",
+      { type: "history", upserts: [{ ...summary, flags: { ...summary.flags, edited: "yes" } }] },
+    ],
     ["summary with a string status", { type: "history", upserts: [{ ...summary, status: "200" }] }],
     ["entry without a request", { type: "entry", id: 1, entry: entryBase }],
     [
