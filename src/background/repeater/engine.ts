@@ -247,7 +247,13 @@ export function createRepeaterEngine(deps: RepeaterDeps): RepeaterEngine {
     const tabId = deps.tabId();
     if (tabId === null) return errResult(sentAt, "not attached to a tab");
 
-    const tabUrl = opts.scheme === undefined ? await deps.tabUrl?.() : undefined;
+    let tabUrl: string | null | undefined;
+    try {
+      tabUrl = opts.scheme === undefined ? await deps.tabUrl?.() : undefined;
+    } catch (err) {
+      // send() must always yield a result so the UI never stays at "Sending...".
+      return errResult(sentAt, errorMessage(err));
+    }
     if (deps.tabId() !== tabId) return errResult(sentAt, "debugger detached");
 
     const prepared = buildRepeaterRequest(raw, opts.scheme ?? schemeFromUrl(tabUrl));
