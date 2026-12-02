@@ -20,9 +20,9 @@ function contextOf(e: KeyboardEvent): KeyContext {
   return {
     isField: t.matches("input, textarea, select"),
     inRawEditor: t.closest(".raw-editor") !== null && !inSearch,
-    inPanel: t.closest(".intercept") !== null,
+    inPanel: t.closest(".intercept, [data-testid='popup-queue']") !== null,
     isBody: t === document.body,
-    inList: t.classList.contains("queue-list"),
+    inList: t.classList.contains("queue-list") || t.matches("[data-testid='popup-queue-item']"),
     noHelp: t.closest(".layout-compact") !== null,
     blocked:
       sheetOpen.value ||
@@ -50,6 +50,14 @@ export function onShortcut(e: KeyboardEvent): void {
   }
   const item = selectedItem();
   if (!item) return;
+  // The popup renders only the first five items. A shortcut must not act on one it cannot show.
+  if (
+    ctx.noHelp &&
+    !Array.from(document.querySelectorAll<HTMLElement>('[data-testid="popup-queue-item"]')).some(
+      (row) => row.dataset.id === item.id,
+    )
+  )
+    return;
   if (action === "sendToRepeater") {
     if (item.stage !== "request") return;
     e.preventDefault();
