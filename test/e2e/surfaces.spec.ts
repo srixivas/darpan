@@ -149,6 +149,42 @@ test("popup: compact layout, one-click attach, queue, forward, drop and recent r
   ).toHaveCount(1);
 });
 
+test("popup queue supports keyboard selection, forwarding and full queue handoff", async ({
+  context,
+  server,
+  extensionId,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const popup = await openSurface(context, extensionId, "popup");
+  await target.bringToFront();
+  await popup.getByTestId("attach-this-tab").click();
+  await popup.getByTestId("intercept-toggle").click();
+  server.reset();
+  for (let i = 0; i < 8; i++) await startFetch(target, `k${i}`, `/echo?popup-key=${i}`);
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("8");
+  const rows = popup.getByTestId("popup-queue-item");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(1)).toContainText("popup-key=1");
+  await rows.nth(0).focus();
+  await popup.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toBeFocused();
+  await popup.keyboard.press("Enter");
+  await expect(rows.nth(1)).toHaveClass(/selected/);
+  await popup.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+  expect(await pageResult(target, "k1")).toMatchObject({ ok: true, status: 200 });
+  expect(server.received.filter((r) => r.path === "/echo?popup-key=1")).toHaveLength(1);
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("7");
+  await rows.nth(0).focus();
+  await popup.keyboard.press("Enter");
+  await popup.keyboard.press(process.platform === "darwin" ? "Meta+D" : "Control+D");
+  expect(await pageResult(target, "k0")).toEqual({ ok: false, error: "TypeError" });
+  await expect(popup.getByTestId("popup-pending-count")).toHaveText("6");
+  await popup.getByTestId("popup-open-queue").click();
+  const panel = await openSurface(context, extensionId, "sidepanel");
+  await panel.getByTestId("tab-intercept").click();
+  await expect(panel.getByTestId("queue-item")).toHaveCount(6);
+});
+
 test("releasing waits for the last surface: others keep pauses, the grace period absorbs a handoff", async ({
   context,
   server,

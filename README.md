@@ -6,7 +6,7 @@
 
 <p align="center"><em>दर्पण — mirror</em></p>
 
-<p align="center"><strong>Burp-style HTTP history, intercept and edit — inside Chrome, no proxy.</strong></p>
+<p align="center"><strong>Inspect, intercept and edit HTTP traffic directly in Chrome.</strong></p>
 
 <p align="center">
   <a href="https://github.com/srixivas/darpan/actions/workflows/ci.yml"><img src="https://github.com/srixivas/darpan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -20,6 +20,8 @@
 - **Scope rules** (methods, resource types, URL patterns) decide what gets paused.
 - **Copy as curl** from History or the Intercept editor.
 - **Three surfaces**: toolbar popup, side panel and a full dashboard tab, all in sync.
+
+The workflow takes inspiration from Postman's request workbench and the traffic inspection tools in Burp Suite and Caido. Darpan has its own interface and uses Chrome's network stack directly.
 
 ## 🪞 Why no proxy, no certificates
 
@@ -63,7 +65,7 @@ Open the page you want to test, click the Darpan icon, and attach to that tab. C
 
 A quick view: attach with one click, toggle interception, forward or drop paused requests, and see the last 20 requests. Picking a recent request opens it in the side panel.
 
-![Popup](docs/assets/screenshot-popup.png)
+<p align="center"><img src="docs/assets/screenshot-popup.png" alt="Darpan popup with recent requests and paused queue" width="600"></p>
 
 ### Side panel
 
@@ -78,13 +80,13 @@ The same app, narrow, so it sits next to the site you are testing. It never swit
 └──────────────────────┴──────────────┘
 ```
 
-![Side panel](docs/assets/screenshot-sidepanel.png)
+<p align="center"><img src="docs/assets/screenshot-sidepanel.png" alt="Darpan side panel beside a browser tab" width="420"></p>
 
 ### Dashboard and History
 
 The dashboard is the full-width version in a browser tab. **History** lists every request with method, host, path, status, length, MIME type and timing. Click a row to open its request and response as raw, pretty or hex.
 
-![Dashboard with History](docs/assets/screenshot-dashboard.png)
+<p align="center"><img src="docs/assets/screenshot-dashboard.png" alt="Darpan dashboard showing HTTP history" width="960"></p>
 
 ### Intercept
 
@@ -97,7 +99,7 @@ Turn on **Intercept requests** and matching requests pause in a queue.
 - **Copy as curl** gives you the current message as a curl command, with or without cookies.
 - Open **Scope** to limit interception by method, type and URL.
 
-![Intercept](docs/assets/screenshot-intercept.png)
+<p align="center"><img src="docs/assets/screenshot-intercept.png" alt="Darpan intercept queue and request editor" width="960"></p>
 
 ```mermaid
 sequenceDiagram
