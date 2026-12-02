@@ -1,4 +1,5 @@
-import { createWish, type InterceptSettings, type Toggles } from "./intercept-settings";
+import type { ResponseMode } from "../shared/dto";
+import { createWish, type InterceptSettings } from "./intercept-settings";
 import { createSerial } from "./intercept/serial";
 import type { InterceptEngine, InterceptState } from "./intercept/types";
 import type { Cdp } from "./session/cdp";
@@ -64,16 +65,22 @@ export function bindIntercept(deps: {
     }
   }
 
-  async function turn(stage: keyof Toggles, on: boolean): Promise<void> {
+  async function turnRequests(on: boolean): Promise<void> {
     const tab = attachedTab();
     const relisted = on && tab !== null && (await relist(tab));
-    const set = (): Promise<void> =>
-      stage === "requests" ? engine.setEnabled(on) : engine.setResponses(on);
-    await set();
+    await engine.setEnabled(on);
     // Relisted children are set up as their attachedToTarget events arrive. One handled before
     // the stage was on got no Fetch.enable extra, and one recorded after the enable read the
     // session list was missed by it; a second apply reaches every child recorded by now.
-    if (relisted) await set();
+    if (relisted) await engine.setEnabled(on);
+  }
+
+  async function turnResponses(mode: ResponseMode): Promise<void> {
+    const on = mode === "all";
+    const tab = attachedTab();
+    const relisted = on && tab !== null && (await relist(tab));
+    await engine.setResponses(on, mode);
+    if (relisted) await engine.setResponses(on, mode);
   }
 
   /** Brings the engine in line with the wish, once there is a tab and someone to forward pauses. */
@@ -84,14 +91,16 @@ export function bindIntercept(deps: {
     await engine.recover(tab);
     const now = engine.getState();
     const wanted = wish.get();
-    if (wanted.requests || now.requests) await turn("requests", wanted.requests);
-    if (wanted.responses || now.responses) await turn("responses", wanted.responses);
+    if (wanted.requests || now.requests) await turnRequests(wanted.requests);
+    if (wanted.responseMode !== "off" || now.responseMode !== "off") {
+      await turnResponses(wanted.responseMode);
+    }
   }
 
   /** Nothing may pause between here and the debugger going away (stuck reads, P3b Q7). */
   async function quiesce(): Promise<void> {
     const now = engine.getState();
-    if (now.responses) await engine.setResponses(false);
+    if (now.responseMode !== "off") await engine.setResponses(false, "off");
     if (now.requests) await engine.setEnabled(false);
     await engine.releaseAll();
   }
@@ -125,7 +134,7 @@ export function bindIntercept(deps: {
   }
 
   async function engineOff(): Promise<void> {
-    await engine.setResponses(false);
+    await engine.setResponses(false, "off");
     await engine.setEnabled(false);
   }
 
@@ -174,11 +183,12 @@ export function bindIntercept(deps: {
     recover: (tabId) => engine.recover(tabId),
     setEnabled(on) {
       wish.set({ ...wish.get(), requests: on });
-      return serial(() => turn("requests", on));
+      return serial(() => turnRequests(on));
     },
-    setResponses(on) {
-      wish.set({ ...wish.get(), responses: on });
-      return serial(() => turn("responses", on));
+    setResponses(on, mode) {
+      const resolved = mode ?? (on ? "all" : "off");
+      wish.set({ ...wish.get(), responses: resolved === "all", responseMode: resolved });
+      return serial(() => turnResponses(resolved));
     },
     setScope(scope) {
       wish.saveScope(scope);

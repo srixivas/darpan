@@ -137,6 +137,7 @@ describe("enable / disable", () => {
     expect(h.engine.getState()).toEqual({
       requests: true,
       responses: false,
+      responseMode: "off",
       scope: DEFAULT_SCOPE,
       overflow: 0,
     });
@@ -673,8 +674,15 @@ describe("response interception", () => {
     });
   });
 
-  it("per request: only the flagged request's response pauses", async () => {
+  it("per request (marked mode): only the flagged request's response pauses", async () => {
     const h = await enabled();
+    await h.engine.setResponses(false, "marked");
+    expect(h.engine.getState()).toMatchObject({
+      requests: true,
+      responses: false,
+      responseMode: "marked",
+    });
+    h.clearSent();
     h.setRespond(respond200);
     h.pause({ requestId: "a" });
     const r = await h.engine.forward("root:a", undefined, { interceptResponse: true });
@@ -700,8 +708,45 @@ describe("response interception", () => {
     expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
   });
 
-  it("an edited forward with interceptResponse carries both", async () => {
+  it("responseMode off ignores interceptResponse on forward and forgets pending flags", async () => {
     const h = await enabled();
+    h.pause({ requestId: "a" });
+    await h.engine.forward("root:a", undefined, { interceptResponse: true });
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.continueRequest",
+        params: { requestId: "a" },
+      },
+    ]);
+    h.clearSent();
+    h.pause(responsePause({ requestId: "a" }));
+    expect(h.engine.queue()).toEqual([]);
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+
+    // Switching from marked to off forgets earlier flags and releases paused responses.
+    await h.engine.setResponses(false, "marked");
+    h.pause({ requestId: "b" });
+    await h.engine.forward("root:b", undefined, { interceptResponse: true });
+    h.pause({ requestId: "c" });
+    await h.engine.forward("root:c", undefined, { interceptResponse: true });
+    h.pause(responsePause({ requestId: "b" }));
+    await flush();
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:b:response"]);
+    h.clearSent();
+    await h.engine.setResponses(false, "off");
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+    expect(h.engine.queue()).toEqual([]);
+    h.clearSent();
+    h.pause(responsePause({ requestId: "c" }));
+    expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("an edited forward with interceptResponse carries both in marked mode", async () => {
+    const h = await enabled();
+    await h.engine.setResponses(false, "marked");
+    h.clearSent();
     h.pause();
     await h.engine.forward("root:f1", firstRaw(h).replace(/^GET/, "PUT"), {
       interceptResponse: true,
@@ -861,8 +906,27 @@ describe("response interception", () => {
     expect(h.sent.at(-1)?.params).toEqual({ patterns: patternsFor(DEFAULT_SCOPE, "Request") });
   });
 
+  it("switching from all to marked disables Response patterns and releases queued responses", async () => {
+    const h = await withResponses();
+    await h.engine.setEnabled(true);
+    h.pause({ requestId: "q" });
+    h.pause(responsePause({ requestId: "r" }));
+    await flush();
+    h.clearSent();
+    await h.engine.setResponses(false, "marked");
+    expect(methods(h.sent)[0]).toBe("Fetch.continueResponse");
+    expect(h.engine.queue().map((i) => i.id)).toEqual(["root:q"]);
+    expect(h.engine.getState()).toMatchObject({
+      requests: true,
+      responses: false,
+      responseMode: "marked",
+    });
+    expect(h.sent.at(-1)?.params).toEqual({ patterns: patternsFor(DEFAULT_SCOPE, "Request") });
+  });
+
   it("a flag is forgotten when its session detaches or everything is released", async () => {
     const h = await enabled();
+    await h.engine.setResponses(false, "marked");
     h.pause({ requestId: "a" }, { tabId: 1, sessionId: "F" });
     await h.engine.forward("F:a", undefined, { interceptResponse: true });
     h.emitTargetDetached("F");
@@ -1095,6 +1159,7 @@ describe("in-flight reads, redirect hops and failed fulfils", () => {
   });
 
   const redirectThenHop = async (h: Awaited<ReturnType<typeof enabled>>) => {
+    await h.engine.setResponses(false, "marked");
     h.setRespond(respond200);
     h.pause({ requestId: "j.0" });
     await h.engine.forward("root:j.0", undefined, { interceptResponse: true });

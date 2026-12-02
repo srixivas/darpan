@@ -1,0 +1,136 @@
+import type { Protocol } from "devtools-protocol";
+import { continueAt } from "./intercept/release";
+import { createSerial } from "./intercept/serial";
+import { CHILD_FETCH_TYPES, fetchTargets } from "./intercept/targets";
+import type { FetchPauseHandler, InterceptFetchBridge } from "./intercept/types";
+import type { Cdp, CdpTarget } from "./session/cdp";
+
+export type RepeaterPauseHandler = (
+  target: CdpTarget,
+  event: Protocol.Fetch.RequestPausedEvent,
+) => boolean;
+
+export type RepeaterFetchBridge = {
+  onPaused(handler: RepeaterPauseHandler): void;
+  sync(patterns: Protocol.Fetch.RequestPattern[], opts?: { requireRoot?: boolean }): Promise<void>;
+  /** Clears Repeater's patterns without calling Fetch.disable when switching/detaching tabs. */
+  clearLocal(): void;
+};
+
+export interface FetchDispatcher {
+  interceptPort: InterceptFetchBridge;
+  repeaterPort: RepeaterFetchBridge;
+  childExtras(child: { sessionId: string; type: string }): Array<{
+    method: "Fetch.enable";
+    params: object;
+  }>;
+}
+
+function mergePatterns(
+  intercept: readonly Protocol.Fetch.RequestPattern[],
+  repeater: readonly Protocol.Fetch.RequestPattern[],
+): Protocol.Fetch.RequestPattern[] {
+  const seen = new Set<string>();
+  const out: Protocol.Fetch.RequestPattern[] = [];
+  for (const p of [...intercept, ...repeater]) {
+    const key = `${p.requestStage ?? ""}:${p.resourceType ?? ""}:${p.urlPattern ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Coordinates Fetch.enable/disable patterns and Fetch.requestPaused dispatch between Repeater and
+ * Intercept. Repeater always sees pauses first so marker requests never enter the Intercept queue.
+ */
+export function createFetchDispatcher(deps: {
+  cdp: Pick<Cdp, "send" | "on">;
+  sessions: () => Array<{ target: CdpTarget; type: string }>;
+  log?: (msg: string, err: unknown) => void;
+}): FetchDispatcher {
+  const { cdp } = deps;
+  const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
+  const serial = createSerial();
+  let interceptHandler: FetchPauseHandler | null = null;
+  let repeaterHandler: RepeaterPauseHandler | null = null;
+  let interceptPatterns: Protocol.Fetch.RequestPattern[] = [];
+  let repeaterPatterns: Protocol.Fetch.RequestPattern[] = [];
+
+  async function applyNow(requireRoot: boolean): Promise<void> {
+    const list = mergePatterns(interceptPatterns, repeaterPatterns);
+    const targets = fetchTargets(deps.sessions());
+    if (list.length > 0) {
+      if (requireRoot && targets.length === 0) throw new Error("not attached to a tab");
+      const results = await Promise.allSettled(
+        targets.map((t) => cdp.send(t, "Fetch.enable", { patterns: list })),
+      );
+      if (requireRoot && results[0]?.status === "rejected") {
+        throw results[0].reason;
+      }
+      return;
+    }
+    await Promise.allSettled(targets.map((t) => cdp.send(t, "Fetch.disable")));
+  }
+
+  cdp.on("Fetch.requestPaused", (target, p) => {
+    if (repeaterHandler?.(target, p)) return;
+    if (interceptHandler) {
+      interceptHandler(target, p);
+      return;
+    }
+    const stage = p.responseStatusCode !== undefined ? "response" : "request";
+    void continueAt(cdp, target, p.requestId, stage).catch((err: unknown) =>
+      log("unclaimed pause continue failed", err),
+    );
+  });
+
+  return {
+    interceptPort: {
+      onPaused: (h) => {
+        interceptHandler = h;
+      },
+      sync(patterns) {
+        interceptPatterns = patterns;
+        return serial(() => applyNow(false));
+      },
+      reapply() {
+        return serial(() =>
+          mergePatterns(interceptPatterns, repeaterPatterns).length > 0
+            ? applyNow(false)
+            : Promise.resolve(),
+        );
+      },
+      disable(targets) {
+        return serial(async () => {
+          if (mergePatterns(interceptPatterns, repeaterPatterns).length === 0) {
+            await Promise.allSettled(
+              targets.map((t) => Promise.resolve().then(() => cdp.send(t, "Fetch.disable"))),
+            );
+            return;
+          }
+          await applyNow(false);
+        });
+      },
+    },
+    repeaterPort: {
+      onPaused: (h) => {
+        repeaterHandler = h;
+      },
+      sync(patterns, opts) {
+        repeaterPatterns = patterns;
+        return serial(() => applyNow(opts?.requireRoot === true));
+      },
+      clearLocal() {
+        repeaterPatterns = [];
+      },
+    },
+    childExtras(child) {
+      if (!CHILD_FETCH_TYPES.has(child.type)) return [];
+      const list = mergePatterns(interceptPatterns, repeaterPatterns);
+      if (list.length === 0) return [];
+      return [{ method: "Fetch.enable", params: { patterns: list } }];
+    },
+  };
+}

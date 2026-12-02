@@ -43,9 +43,11 @@ export function handleInterceptMessage(
     case "intercept.set":
       intercept.setEnabled(msg.requests).catch(fail);
       return;
-    case "intercept.responses":
-      intercept.setResponses(msg.enabled).catch(fail);
+    case "intercept.responses": {
+      const mode = msg.mode ?? (msg.enabled ? "all" : "off");
+      intercept.setResponses(mode === "all", mode).catch(fail);
       return;
+    }
     case "intercept.scope":
       intercept.setScope(msg.scope).catch(fail);
       return;

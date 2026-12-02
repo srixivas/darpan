@@ -223,7 +223,13 @@ describe("toPausedItemDto", () => {
 
 describe("toInterceptDto", () => {
   it("copies state and maps the queue", () => {
-    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 3 };
+    const state = {
+      requests: true,
+      responses: false,
+      responseMode: "off" as const,
+      scope: DEFAULT_SCOPE,
+      overflow: 3,
+    };
     const dto = toInterceptDto(state, [requestItem("x")]);
     expect(dto.state).toEqual(state);
     expect(dto.state.scope).not.toBe(DEFAULT_SCOPE);
@@ -232,7 +238,13 @@ describe("toInterceptDto", () => {
   });
 
   it("marks items some surface holds a draft of", () => {
-    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 0 };
+    const state = {
+      requests: true,
+      responses: false,
+      responseMode: "off" as const,
+      scope: DEFAULT_SCOPE,
+      overflow: 0,
+    };
     const dto = toInterceptDto(state, [requestItem("x")], (id) => id === "root:f1");
     expect(dto.queue[0]?.hasDraft).toBe(true);
   });

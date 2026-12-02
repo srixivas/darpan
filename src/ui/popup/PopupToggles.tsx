@@ -1,3 +1,4 @@
+import { ResponseModeRadios } from "../components/ResponseModeRadios";
 import { online, send, session } from "../state/bg-client";
 import { disableRequests } from "../state/intercept-actions";
 import { intercept } from "../state/intercept-state";
@@ -31,20 +32,11 @@ export function PopupToggles() {
         />{" "}
         Intercept requests
       </label>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="intercept-responses-toggle"
-          disabled={!online.value}
-          checked={state.responses}
-          onChange={(e) => {
-            const enabled = e.currentTarget.checked;
-            if (enabled) openPanelForIntercept();
-            send({ type: "intercept.responses", enabled });
-          }}
-        />{" "}
-        Intercept responses
-      </label>
+      <ResponseModeRadios
+        onBeforeSend={(mode) => {
+          if (mode === "all") openPanelForIntercept();
+        }}
+      />
       {(state.requests || state.responses) && session.value.kind !== "attached" && <NoTabNote />}
       {panelFailed.value && (
         <span class="note warn" role="alert" data-testid="popup-panel-failed">

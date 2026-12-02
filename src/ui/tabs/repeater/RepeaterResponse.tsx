@@ -1,0 +1,124 @@
+import { useMemo, useState } from "preact/hooks";
+import type { RepeaterResultDto } from "../../../shared/dto";
+import { MessageViewer } from "../../components/MessageViewer";
+import { Pill } from "../../components/Pill";
+import { buildMessageView, type BodyMode, type MessageView } from "../../format/message-view";
+import { bodyKindOf } from "../../format/raw-lang";
+import { formatBytes, formatDuration } from "../history/columns";
+
+const MODES: BodyMode[] = ["raw", "pretty", "hex"];
+
+type Props = {
+  result: RepeaterResultDto | undefined;
+  sending: boolean;
+  hidden?: boolean;
+};
+
+export function RepeaterResponse({ result, sending, hidden = false }: Props) {
+  const view = useMemo(
+    () =>
+      result && result.error === undefined
+        ? buildMessageView({ kind: "response", message: result })
+        : null,
+    [result],
+  );
+  const defaultMode: BodyMode = view?.binary ? "hex" : "pretty";
+  const [modeState, setModeState] = useState<{ view: MessageView | null; mode: BodyMode }>({
+    view,
+    mode: defaultMode,
+  });
+  const mode = modeState.view === view ? modeState.mode : defaultMode;
+
+  return (
+    <section
+      class="pane rep-response-pane"
+      data-testid="repeater-response"
+      hidden={hidden}
+      style={hidden ? { display: "none" } : undefined}
+    >
+      <div class="pane-bar rep-response-bar">
+        <strong>Response</strong>
+        {result && (
+          <>
+            {result.error !== undefined ? (
+              <Pill kind="status" value={{ state: "failed" }} text="error" />
+            ) : (
+              <Pill
+                kind="status"
+                value={{ state: "complete", status: result.status }}
+                text={result.status}
+              />
+            )}
+            {result.error === undefined && result.statusText && (
+              <span class="rep-status-text">{result.statusText}</span>
+            )}
+            {result.error === undefined && (
+              <span class="rep-meta" data-testid="repeater-response-size">
+                {formatBytes(result.size)}
+              </span>
+            )}
+            <span class="rep-meta" data-testid="repeater-response-time">
+              {formatDuration(result.timings.ms)}
+            </span>
+          </>
+        )}
+        {sending && (
+          <span class="rep-sending" data-testid="repeater-sending-badge" role="status">
+            Sending…
+          </span>
+        )}
+        {view && (
+          <span class="rep-modes">
+            {MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                class={m === mode ? "toggle on" : "toggle"}
+                aria-pressed={m === mode}
+                data-testid={`view-${m}`}
+                onClick={() => setModeState({ view, mode: m })}
+              >
+                {m}
+              </button>
+            ))}
+          </span>
+        )}
+        {view?.marker && (
+          <span class="marker" data-testid="body-marker">
+            {view.marker}
+          </span>
+        )}
+      </div>
+
+      {result && result.warnings.length > 0 && (
+        <ul class="rep-warnings" data-testid="repeater-warnings" aria-label="Warnings">
+          {result.warnings.map((w, i) => (
+            <li key={`${i}-${w}`}>{w}</li>
+          ))}
+        </ul>
+      )}
+
+      {sending && !result ? (
+        <div class="detail-empty" data-testid="repeater-loading" role="status">
+          Sending request…
+        </div>
+      ) : !result ? (
+        <div class="detail-empty" data-testid="repeater-response-empty">
+          Send a request to see the response.
+        </div>
+      ) : result.error !== undefined ? (
+        <div class="rep-error-box" role="alert" data-testid="repeater-error">
+          {result.error}
+        </div>
+      ) : (
+        view && (
+          <MessageViewer
+            text={view.doc(mode)}
+            kind={mode === "hex" ? "plain" : bodyKindOf(view.language)}
+            testId="repeater-response-viewer"
+          />
+        )
+      )}
+    </section>
+  );
+}

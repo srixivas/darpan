@@ -1,3 +1,5 @@
+import type { Protocol } from "devtools-protocol";
+import type { ResponseMode } from "../../shared/dto";
 import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
@@ -35,6 +37,7 @@ export type PausedItem = {
 export type InterceptState = {
   requests: boolean;
   responses: boolean;
+  responseMode: ResponseMode;
   scope: Scope;
   /** Pauses continued unqueued because the queue was full, since it was last empty. */
   overflow: number;
@@ -63,8 +66,8 @@ export interface InterceptEngine {
   getState(): InterceptState;
   queue(): readonly PausedItem[];
   setEnabled(requests: boolean): Promise<void>;
-  /** Pause every in-scope response. */
-  setResponses(enabled: boolean): Promise<void>;
+  /** Configure response interception (`true` -> "all", `false` -> "off", or explicit `mode`). */
+  setResponses(enabled: boolean, mode?: ResponseMode): Promise<void>;
   setScope(scope: Scope): Promise<void>;
   /**
    * Request stage: continue, edited or not; `interceptResponse` pauses this request's response too.
@@ -105,6 +108,18 @@ export interface InterceptEngine {
   }>;
 }
 
+export type FetchPauseHandler = (
+  target: CdpTarget,
+  event: Protocol.Fetch.RequestPausedEvent,
+) => void;
+
+export type InterceptFetchBridge = {
+  onPaused(handler: FetchPauseHandler): void;
+  sync(patterns: Protocol.Fetch.RequestPattern[]): Promise<void>;
+  reapply(): Promise<void>;
+  disable(targets: CdpTarget[]): Promise<void>;
+};
+
 export type InterceptDeps = {
   cdp: Cdp;
   tabId(): number | null;
@@ -113,6 +128,7 @@ export type InterceptDeps = {
   collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
   badge: (count: number) => void;
   now(): number;
+  fetch?: InterceptFetchBridge;
   /** Most pauses held at once (default 500); past it new pauses are continued at once. */
   maxQueue?: number;
   /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */

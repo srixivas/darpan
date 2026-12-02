@@ -9,6 +9,7 @@ import type {
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
 import { applyIntercept, results } from "./intercept-state";
 import { applySnapshot, applyUpserts, emptyStore } from "./history-store";
+import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
 
 export const connection = signal("connecting…");
 export const session = signal<SessionStateDto>({ kind: "detached" });
@@ -73,6 +74,9 @@ function handle(msg: BgToUi): void {
     case "intercept.result":
       results.value = [...results.value, msg.result];
       break;
+    case "repeater.result":
+      handleRepeaterResult(msg.id, msg.result);
+      break;
     case "error":
       lastError.value = msg.message;
       break;
@@ -106,6 +110,7 @@ function open(): void {
     port = null;
     online.value = false;
     connection.value = "disconnected";
+    clearPendingRepeaterSends("Background connection lost");
     scheduleReconnect();
   });
   send({ type: "hello", surface });
@@ -123,6 +128,7 @@ export function startClient(which: Surface = "dashboard"): () => void {
     port?.disconnect();
     port = null;
     online.value = false;
+    clearPendingRepeaterSends();
   };
 }
 

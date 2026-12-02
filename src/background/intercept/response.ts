@@ -1,7 +1,14 @@
 import type { Protocol } from "devtools-protocol";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { bytesToBase64, getHeader, getHeaders, utf8Encode, type Body } from "../../shared/http";
+import {
+  bytesToBase64,
+  getHeader,
+  getHeaders,
+  utf8Encode,
+  type Body,
+  type Header,
+} from "../../shared/http";
 import type { HttpResponse } from "../../shared/http";
 import { pausedId, toPausedItem } from "./paused";
 import type { PausedItem } from "./types";
@@ -54,18 +61,19 @@ export function toResponseItem(
   return item;
 }
 
-/**
- * Why the body must not be read at all. A read on a body that never ends can't be cancelled and
- * leaves the request undeliverable by any continue (P3b Q7), so streams are never read; nor is a
- * compressed body whose decoded size can't be bounded. Headers and status stay editable.
- */
-export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): string | null {
-  const headers = item.response?.headers ?? [];
-  if (STREAM_RESOURCES.has(item.resourceType)) return STREAMING;
-  if (STREAM_TYPES.test(getHeader(headers, "Content-Type") ?? "")) return STREAMING;
-  const declared = getHeader(headers, "Content-Length");
-  const length = Number(declared ?? NaN);
-  if (length > maxBytes) return `too large to edit (${length} bytes)`;
+export function skipBodyReadReason(
+  headers: readonly Header[],
+  resourceType: string,
+  maxBytes = MAX_BODY_BYTES,
+): string | null {
+  if (STREAM_RESOURCES.has(resourceType)) return STREAMING;
+  if (getHeaders(headers, "Content-Type").some((value) => STREAM_TYPES.test(value))) {
+    return STREAMING;
+  }
+  const oversized = getHeaders(headers, "Content-Length")
+    .map((value) => Number(value))
+    .find((length) => length > maxBytes);
+  if (oversized !== undefined) return `too large to edit (${oversized} bytes)`;
   const encoded = getHeaders(headers, "Content-Encoding")
     .flatMap((value) => value.split(","))
     .map((value) => value.trim().toLowerCase())
@@ -77,15 +85,30 @@ export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): str
   return null;
 }
 
+/**
+ * Why the body must not be read at all. A read on a body that never ends can't be cancelled and
+ * leaves the request undeliverable by any continue (P3b Q7), so streams are never read; nor is a
+ * compressed body whose decoded size can't be bounded. Headers and status stay editable.
+ */
+export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): string | null {
+  return skipBodyReadReason(item.response?.headers ?? [], item.resourceType, maxBytes);
+}
+
 export type BodyRead = { body: Body; stuck: boolean };
+
+export function base64ByteLength(base64: string): number {
+  if (base64.length === 0) return 0;
+  return Math.floor((base64.length * 3) / 4) - (base64.match(/=+$/)?.[0].length ?? 0);
+}
 
 /**
  * The decoded body (Chrome removes Content-Encoding, P1 Probe 5), or why it is unavailable.
  * `stuck` means the read did not finish in time and is still pending in Chrome.
  */
-export async function loadResponseBody(
+export async function readFetchResponseBody(
   cdp: Pick<Cdp, "send">,
-  item: PausedItem,
+  target: CdpTarget,
+  requestId: string,
   opts: { maxBytes?: number; timeoutMs?: number } = {},
 ): Promise<BodyRead> {
   const maxBytes = opts.maxBytes ?? MAX_BODY_BYTES;
@@ -97,14 +120,12 @@ export async function loadResponseBody(
     );
   });
   try {
-    const read = cdp.send(item.target, "Fetch.getResponseBody", {
-      requestId: item.fetchRequestId,
-    });
+    const read = cdp.send(target, "Fetch.getResponseBody", { requestId });
     // Whichever loses the race must not surface as an unhandled rejection later.
     read.catch(() => undefined);
     const r = await Promise.race([read, timeout]);
     const base64 = r.base64Encoded ? r.body : bytesToBase64(utf8Encode(r.body));
-    const size = Math.floor((base64.length * 3) / 4) - (base64.match(/=+$/)?.[0].length ?? 0);
+    const size = base64ByteLength(base64);
     if (size > maxBytes) {
       return {
         body: { base64: "", unavailable: `too large to edit (${size} bytes)` },
@@ -119,4 +140,12 @@ export async function loadResponseBody(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function loadResponseBody(
+  cdp: Pick<Cdp, "send">,
+  item: PausedItem,
+  opts: { maxBytes?: number; timeoutMs?: number } = {},
+): Promise<BodyRead> {
+  return readFetchResponseBody(cdp, item.target, item.fetchRequestId, opts);
 }

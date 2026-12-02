@@ -29,7 +29,13 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
 
 function setQueue(queue: PausedItemDto[]): void {
   intercept.value = {
-    state: { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
+    state: {
+      requests: true,
+      responses: false,
+      responseMode: "off",
+      scope: DEFAULT_SCOPE,
+      overflow: 0,
+    },
     queue,
   };
 }
@@ -218,6 +224,38 @@ describe("applyIntercept", () => {
     expect(selectedId.value).toBeNull();
     setFilter("");
     expect(selectedId.value).toBe("a");
+  });
+
+  it("keeps pendingResponseMode across stale snapshots until matching mode arrives", async () => {
+    const { applyIntercept, effectiveResponseMode, pendingResponseMode } =
+      await import("./intercept-state");
+    const a = item("a");
+    setQueue([a]);
+    wantResponse.value = new Set(["a"]);
+    pendingResponseMode.value = "all";
+    expect(effectiveResponseMode()).toBe("all");
+
+    // Stale background snapshot still reporting "off" must not revert optimistic "all".
+    applyIntercept({ state: { ...intercept.value.state, responseMode: "off" }, queue: [a] });
+    expect(pendingResponseMode.value).toBe("all");
+    expect(effectiveResponseMode()).toBe("all");
+    expect(wantResponse.value.has("a")).toBe(true);
+
+    // Matching echo clears pendingResponseMode.
+    applyIntercept({
+      state: { ...intercept.value.state, responses: true, responseMode: "all" },
+      queue: [a],
+    });
+    expect(pendingResponseMode.value).toBeNull();
+    expect(effectiveResponseMode()).toBe("all");
+
+    // Background transition to "off" clears wantResponse.
+    applyIntercept({
+      state: { ...intercept.value.state, responses: false, responseMode: "off" },
+      queue: [a],
+    });
+    expect(effectiveResponseMode()).toBe("off");
+    expect(wantResponse.value.size).toBe(0);
   });
 });
 

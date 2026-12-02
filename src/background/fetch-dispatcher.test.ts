@@ -1,0 +1,314 @@
+import type { Protocol } from "devtools-protocol";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SCOPE, patternsFor } from "../shared/filter/scope";
+import { createFetchDispatcher } from "./fetch-dispatcher";
+import { createInterceptEngine } from "./intercept/engine";
+import { createRepeaterEngine } from "./repeater/engine";
+import type { Cdp, CdpTarget } from "./session/cdp";
+
+type Sent = { target: CdpTarget; method: string; params?: Record<string, unknown> };
+type Handler = (t: CdpTarget, p: unknown) => void;
+
+function setup() {
+  const handlers = new Map<string, Set<Handler>>();
+  const detaches = new Set<(t: CdpTarget, r: string) => void>();
+  const sent: Sent[] = [];
+  let commandImpl: (s: Sent) => Promise<unknown> = async (s) => {
+    if (s.method === "Page.getFrameTree") return { frameTree: { frame: { id: "fr" } } };
+    if (s.method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+    if (s.method === "Runtime.evaluate") return { result: { type: "string", value: "ok" } };
+    if (s.method === "Fetch.getResponseBody") return { body: "rep-body", base64Encoded: false };
+    return {};
+  };
+
+  const cdp = {
+    send: (target: CdpTarget, method: string, params?: Record<string, unknown>) => {
+      const s: Sent = params ? { target, method, params } : { target, method };
+      sent.push(s);
+      return commandImpl(s);
+    },
+    on: (method: string, h: Handler) => {
+      const set = handlers.get(method) ?? new Set();
+      handlers.set(method, set.add(h));
+      return () => set.delete(h);
+    },
+    onDetach: (h: (t: CdpTarget, r: string) => void) => (detaches.add(h), () => detaches.delete(h)),
+  } as unknown as Cdp;
+
+  const sessions: Array<{ target: CdpTarget; type: string }> = [
+    { target: { tabId: 1 }, type: "page" },
+    { target: { tabId: 1, sessionId: "F1" }, type: "iframe" },
+    { target: { tabId: 1, sessionId: "W1" }, type: "worker" },
+  ];
+
+  const dispatcher = createFetchDispatcher({ cdp, sessions: () => sessions });
+  const intercept = createInterceptEngine({
+    cdp,
+    tabId: () => 1,
+    sessions: () => sessions,
+    store: { load: vi.fn(async () => []), save: vi.fn(async () => undefined) },
+    collector: { markIntercept: vi.fn(), pendingResponseExtra: vi.fn(() => undefined) },
+    badge: vi.fn(),
+    now: () => 1000,
+    fetch: dispatcher.interceptPort,
+  });
+  let seq = 1;
+  const repeater = createRepeaterEngine({
+    cdp,
+    tabId: () => 1,
+    tabUrl: () => "https://example.com/",
+    sessions: () => sessions,
+    fetch: dispatcher.repeaterPort,
+    makeToken: () => `tok${seq++}`,
+    now: () => 2000,
+    log: vi.fn(),
+  });
+
+  const emitPause = (
+    o: Partial<Protocol.Fetch.RequestPausedEvent> & { url?: string } = {},
+    target: CdpTarget = { tabId: 1 },
+  ) => {
+    const { url, ...rest } = o;
+    handlers.get("Fetch.requestPaused")?.forEach((h) =>
+      h(target, {
+        requestId: "f1",
+        networkId: "n1",
+        frameId: "fr",
+        resourceType: "Fetch",
+        request: {
+          url: url ?? "https://example.com/normal",
+          method: "GET",
+          headers: { Accept: "*/*" },
+          initialPriority: "High",
+          referrerPolicy: "no-referrer",
+        },
+        ...rest,
+      }),
+    );
+  };
+
+  return {
+    dispatcher,
+    intercept,
+    repeater,
+    sent,
+    setCommand: (fn: typeof commandImpl) => (commandImpl = fn),
+    emitPause,
+  };
+}
+
+describe("fetch dispatcher coordination", () => {
+  it("routes marker requests and their responses to Repeater FIRST, never entering Intercept queue", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    await h.intercept.setResponses(true);
+    h.sent.length = 0;
+
+    h.setCommand(async (s) => {
+      if (s.method === "Page.getFrameTree") return { frameTree: { frame: { id: "fr" } } };
+      if (s.method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+      if (s.method === "Runtime.evaluate") {
+        // Interleave a normal page request with the Repeater marker request.
+        h.emitPause({ requestId: "normal-1", networkId: "nn1", url: "https://example.com/page" });
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api?__darpan=tok1",
+        });
+        return { result: { type: "string", value: "ok" } };
+      }
+      if (s.method === "Fetch.continueRequest" && s.params?.requestId === "rep-1") {
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api",
+          responseStatusCode: 200,
+          responseStatusText: "OK",
+          responseHeaders: [],
+        });
+        return {};
+      }
+      if (s.method === "Fetch.getResponseBody") return { body: "pong", base64Encoded: false };
+      return {};
+    });
+
+    const res = await h.repeater.send("GET /api HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: false,
+    });
+    expect(res.status).toBe(200);
+    // Only the normal request entered Intercept; Repeater's request/response never queued.
+    expect(h.intercept.queue().map((q) => q.id)).toEqual(["root:normal-1"]);
+    // Intercept remained enabled without calling Fetch.disable when Repeater finished.
+    expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(false);
+    const lastEnable = [...h.sent].reverse().find((s) => s.method === "Fetch.enable");
+    expect(lastEnable?.params).toEqual({
+      patterns: [
+        ...patternsFor(DEFAULT_SCOPE, "Request"),
+        ...patternsFor(DEFAULT_SCOPE, "Response"),
+      ],
+    });
+  });
+
+  it("keeps Repeater patterns enabled when Intercept turns OFF mid-send, then disables after send completes", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    let resumeRepeater!: () => void;
+    h.setCommand(async (s) => {
+      if (s.method === "Page.getFrameTree") return { frameTree: { frame: { id: "fr" } } };
+      if (s.method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+      if (s.method === "Runtime.evaluate") {
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api?__darpan=tok1",
+        });
+        return { result: { type: "string", value: "ok" } };
+      }
+      if (s.method === "Fetch.continueRequest" && s.params?.requestId === "rep-1") {
+        await new Promise<void>((r) => (resumeRepeater = r));
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api",
+          responseStatusCode: 200,
+          responseStatusText: "OK",
+          responseHeaders: [],
+        });
+        return {};
+      }
+      if (s.method === "Fetch.getResponseBody") return { body: "ok", base64Encoded: false };
+      return {};
+    });
+
+    const sending = h.repeater.send("GET /api HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Turn Intercept OFF while Repeater is still in flight.
+    await h.intercept.setEnabled(false);
+    expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(false);
+    const activePatterns = [...h.sent].reverse().find((s) => s.method === "Fetch.enable")?.params;
+    expect(activePatterns).toEqual({
+      patterns: [
+        { urlPattern: "*__darpan=*", requestStage: "Request" },
+        { urlPattern: "*__darpan=*", requestStage: "Response" },
+      ],
+    });
+
+    // Finish Repeater send; Fetch.disable now runs because Intercept is OFF.
+    resumeRepeater();
+    const res = await sending;
+    expect(res.status).toBe(200);
+    expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(true);
+  });
+
+  it("keeps redirect follow-up hops out of Intercept queue and provides merged childExtras", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+
+    h.setCommand(async (s) => {
+      if (s.method === "Page.getFrameTree") return { frameTree: { frame: { id: "fr" } } };
+      if (s.method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+      if (s.method === "Runtime.evaluate") {
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/redir?__darpan=tok1",
+        });
+        return { result: { type: "string", value: "ok" } };
+      }
+      if (s.method === "Fetch.continueRequest" && s.params?.requestId === "rep-1") {
+        expect(h.dispatcher.childExtras({ sessionId: "F2", type: "iframe" })).toHaveLength(1);
+        expect(h.dispatcher.childExtras({ sessionId: "W2", type: "worker" })).toEqual([]);
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/redir",
+          responseStatusCode: 302,
+          responseStatusText: "Found",
+          responseHeaders: [{ name: "Location", value: "/final" }],
+        });
+        return {};
+      }
+      if (s.method === "Fetch.continueResponse" && s.params?.requestId === "rep-1") {
+        h.emitPause({
+          requestId: "rep-2",
+          redirectedRequestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/final",
+        });
+        return {};
+      }
+      if (s.method === "Fetch.continueRequest" && s.params?.requestId === "rep-2") {
+        h.emitPause({
+          requestId: "rep-2",
+          networkId: "nr1",
+          url: "https://example.com/final",
+          responseStatusCode: 200,
+          responseStatusText: "OK",
+          responseHeaders: [],
+        });
+        return {};
+      }
+      if (s.method === "Fetch.getResponseBody") return { body: "done", base64Encoded: false };
+      return {};
+    });
+
+    const res = await h.repeater.send("GET /redir HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: true,
+    });
+    expect(res.status).toBe(200);
+    expect(h.intercept.queue()).toEqual([]);
+  });
+
+  it("startup releasePersisted recovery does not clobber an active Repeater Fetch.enable", async () => {
+    const h = setup();
+    let releaseRepeater!: () => void;
+    h.setCommand(async (s) => {
+      if (s.method === "Page.getFrameTree") return { frameTree: { frame: { id: "fr" } } };
+      if (s.method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+      if (s.method === "Runtime.evaluate") {
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api?__darpan=tok1",
+        });
+        return { result: { type: "string", value: "ok" } };
+      }
+      if (s.method === "Fetch.continueRequest" && s.params?.requestId === "rep-1") {
+        await new Promise<void>((r) => (releaseRepeater = r));
+        h.emitPause({
+          requestId: "rep-1",
+          networkId: "nr1",
+          url: "https://example.com/api",
+          responseStatusCode: 200,
+          responseStatusText: "OK",
+          responseHeaders: [],
+        });
+        return {};
+      }
+      if (s.method === "Fetch.getResponseBody") return { body: "ok", base64Encoded: false };
+      return {};
+    });
+
+    const sending = h.repeater.send("GET /api HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Startup recovery runs while Repeater is in flight; Fetch.disable must NOT run.
+    await h.intercept.recover(1);
+    expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(false);
+
+    releaseRepeater();
+    const res = await sending;
+    expect(res.status).toBe(200);
+    expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(true);
+  });
+});

@@ -7,10 +7,34 @@
 
 .intercept-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 6px 16px;
   border-bottom: 1px solid var(--border);
+}
+
+.response-mode {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.response-mode-label {
+  color: var(--muted);
+}
+
+.response-mode label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
 }
 
 .spacer {

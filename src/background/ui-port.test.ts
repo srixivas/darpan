@@ -3,7 +3,7 @@ import { createUiPortHub, type PortLike } from "./ui-port";
 import { toSummary, type HistoryEntry } from "./capture/types";
 import type { SessionState } from "./session/state";
 import type { BgToUi } from "../shared/messages";
-import type { IconAction } from "../shared/dto";
+import type { IconAction, RepeaterResultDto, ResponseMode } from "../shared/dto";
 import { DEFAULT_SCOPE } from "../shared/filter/scope";
 import type { InterceptState, PausedItem } from "./intercept/types";
 
@@ -35,6 +35,7 @@ const paused = (id: string): PausedItem => ({
 const OFF: InterceptState = {
   requests: false,
   responses: false,
+  responseMode: "off",
   scope: DEFAULT_SCOPE,
   overflow: 0,
 };
@@ -72,7 +73,7 @@ function setup() {
     },
     onChange: (l: () => void) => ((interceptL = l), () => undefined),
     setEnabled: vi.fn((on: boolean) => Promise.resolve(void on)),
-    setResponses: vi.fn((on: boolean) => Promise.resolve(void on)),
+    setResponses: vi.fn((on: boolean, mode?: ResponseMode) => Promise.resolve(void (on && mode))),
     setScope: vi.fn(() => Promise.resolve()),
     forward: vi.fn((id: string) => Promise.resolve(result(id))),
     drop: vi.fn((id: string) => Promise.resolve(result(id))),
@@ -90,6 +91,19 @@ function setup() {
     get: () => ({ iconAction }),
     setIconAction: vi.fn((mode: IconAction) => Promise.resolve(void (iconAction = mode))),
   };
+  const repeaterResult: RepeaterResultDto = {
+    status: 200,
+    statusText: "OK",
+    httpVersion: "HTTP/1.1",
+    headers: [{ name: "Content-Type", value: "text/plain" }],
+    body: { base64: "b2s=" },
+    timings: { sentAt: 100, ms: 5 },
+    size: 2,
+    warnings: [],
+  };
+  const repeater = {
+    send: vi.fn(() => Promise.resolve(repeaterResult)),
+  };
   createUiPortHub({
     ports: { onConnect: (l) => (onConnect = l) },
     extensionId: ID,
@@ -98,6 +112,7 @@ function setup() {
     manager,
     collector,
     intercept,
+    repeater,
     ui,
     log,
   });
@@ -123,6 +138,8 @@ function setup() {
     manager,
     collector,
     intercept,
+    repeater,
+    repeaterResult,
     log,
     failQueue: () => (queueFails = true),
     store,
@@ -343,10 +360,12 @@ describe("intercept", () => {
     const c = h.connect();
     c.send({ type: "intercept.set", requests: true });
     c.send({ type: "intercept.responses", enabled: true });
+    c.send({ type: "intercept.responses", enabled: false, mode: "marked" });
     c.send({ type: "intercept.scope", scope: DEFAULT_SCOPE });
     c.send({ type: "intercept.forwardAll" });
     expect(h.intercept.setEnabled).toHaveBeenCalledWith(true);
-    expect(h.intercept.setResponses).toHaveBeenCalledWith(true);
+    expect(h.intercept.setResponses).toHaveBeenNthCalledWith(1, true, "all");
+    expect(h.intercept.setResponses).toHaveBeenNthCalledWith(2, false, "marked");
     expect(h.intercept.setScope).toHaveBeenCalledWith(DEFAULT_SCOPE);
     expect(h.intercept.forwardAll).toHaveBeenCalled();
   });
@@ -608,5 +627,72 @@ describe("intercept", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(c.sent).toEqual([{ type: "error", message: "bad item" }]);
     expect(h.log).toHaveBeenCalledWith("intercept state broadcast failed", expect.any(Error));
+  });
+});
+
+describe("repeater", () => {
+  it("forwards repeater.send and replies with repeater.result on the asking port only", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    a.send({
+      type: "repeater.send",
+      id: "rep-1",
+      raw: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+      followRedirects: false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.repeater.send).toHaveBeenCalledWith("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: false,
+    });
+    expect(a.sent).toEqual([{ type: "repeater.result", id: "rep-1", result: h.repeaterResult }]);
+    expect(b.sent).toEqual([]);
+  });
+
+  it("forwards optional scheme on repeater.send when present", async () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({
+      type: "repeater.send",
+      id: "rep-2",
+      raw: "GET / HTTP/1.1\r\nHost: localhost:3000\r\n\r\n",
+      followRedirects: true,
+      scheme: "http",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.repeater.send).toHaveBeenCalledWith("GET / HTTP/1.1\r\nHost: localhost:3000\r\n\r\n", {
+      followRedirects: true,
+      scheme: "http",
+    });
+  });
+
+  it("ignores invalid repeater.send messages", () => {
+    const h = setup();
+    const c = h.connect();
+    c.send({ type: "repeater.send", id: "", raw: "GET /", followRedirects: true });
+    expect(h.repeater.send).not.toHaveBeenCalled();
+  });
+
+  it("reports an unexpected repeater rejection as an error on the asking port", async () => {
+    const h = setup();
+    h.repeater.send.mockRejectedValueOnce(new Error("boom"));
+    const c = h.connect();
+    c.send({ type: "repeater.send", id: "rep-1", raw: "GET /", followRedirects: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([{ type: "error", message: "boom" }]);
+  });
+
+  it("does not post repeater.result if the asking port disconnected while sending", async () => {
+    const h = setup();
+    let resolveSend!: (r: RepeaterResultDto) => void;
+    h.repeater.send.mockImplementationOnce(
+      () => new Promise<RepeaterResultDto>((r) => (resolveSend = r)),
+    );
+    const c = h.connect();
+    c.send({ type: "repeater.send", id: "rep-1", raw: "GET /", followRedirects: true });
+    c.drop();
+    resolveSend(h.repeaterResult);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([]);
   });
 });

@@ -1,7 +1,13 @@
+import { RESPONSE_MODES, type ResponseMode } from "../shared/dto";
 import type { Scope } from "../shared/filter/scope";
 import { isScope } from "../shared/filter/scope-guard";
 
-export type Toggles = { requests: boolean; responses: boolean };
+export type Toggles = { requests: boolean; responses: boolean; responseMode?: ResponseMode };
+export type ResolvedToggles = {
+  requests: boolean;
+  responses: boolean;
+  responseMode: ResponseMode;
+};
 
 /** User settings kept across browser restarts (chrome.storage.local in prod); loads unvalidated. */
 export interface InterceptSettings {
@@ -12,7 +18,7 @@ export interface InterceptSettings {
 
 /** What the user asked for, persisted. The engine follows it only while a tab and a UI exist. */
 export interface Wish {
-  get(): Toggles;
+  get(): ResolvedToggles;
   set(next: Toggles): void;
   saveScope(scope: Scope): void;
   /**
@@ -23,17 +29,26 @@ export interface Wish {
   onChange(l: () => void): () => void;
 }
 
+const isResponseMode = (v: unknown): v is ResponseMode =>
+  typeof v === "string" && RESPONSE_MODES.some((m) => m === v);
+
 const isToggles = (v: unknown): v is Toggles =>
   typeof v === "object" &&
   v !== null &&
   typeof (v as Toggles).requests === "boolean" &&
-  typeof (v as Toggles).responses === "boolean";
+  typeof (v as Toggles).responses === "boolean" &&
+  ((v as Toggles).responseMode === undefined || isResponseMode((v as Toggles).responseMode));
+
+function normalize(t: Toggles): ResolvedToggles {
+  const responseMode = t.responseMode ?? (t.responses ? "all" : "off");
+  return { requests: t.requests, responses: responseMode === "all", responseMode };
+}
 
 export function createWish(
   settings: InterceptSettings,
   log: (msg: string, err: unknown) => void,
 ): Wish {
-  let wanted: Toggles = { requests: false, responses: false };
+  let wanted: ResolvedToggles = { requests: false, responses: false, responseMode: "off" };
   // A UI choice made before the load must not be overwritten by it.
   const touched = { toggles: false, scope: false };
   const listeners = new Set<() => void>();
@@ -42,9 +57,11 @@ export function createWish(
   return {
     get: () => wanted,
     set(next) {
-      wanted = { ...next };
+      wanted = normalize(next);
       touched.toggles = true;
-      settings.saveToggles({ ...next }).catch((err: unknown) => log("saving toggles failed", err));
+      settings
+        .saveToggles({ ...wanted })
+        .catch((err: unknown) => log("saving toggles failed", err));
       notify();
     },
     saveScope(scope) {
@@ -58,7 +75,7 @@ export function createWish(
       });
       if (!touched.scope && isScope(got.scope)) await applyScope(got.scope);
       if (!touched.toggles && isToggles(got.toggles)) {
-        wanted = { requests: got.toggles.requests, responses: got.toggles.responses };
+        wanted = normalize(got.toggles);
         notify();
       }
     },

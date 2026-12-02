@@ -1,10 +1,13 @@
 import {
   ICON_ACTIONS,
+  RESPONSE_MODES,
   SURFACES,
   type ForwardResultDto,
   type HistoryEntryDto,
   type HistorySummaryDto,
   type InterceptSnapshotDto,
+  type RepeaterResultDto,
+  type ResponseMode,
   type SessionStateDto,
   type IconAction,
   type Surface,
@@ -16,6 +19,7 @@ import {
   isInt,
   isIntercept,
   isObject,
+  isRepeaterResult,
   isSessionState,
   isSummary,
 } from "./dto-guard";
@@ -27,6 +31,8 @@ export const PORT_NAME = "darpan-ui";
 
 /** Longest paused-item id the UI may send. */
 export const MAX_ID_CHARS = 200;
+/** Longest repeater send/tab id the UI may send. */
+export const MAX_REPEATER_ID_CHARS = 100;
 /** Most ids in one bulk forward/drop. */
 export const MAX_IDS = 500;
 /** Largest edited raw message the UI may send (10 MB of text). */
@@ -43,7 +49,7 @@ export type UiToBg =
   | { type: "getEntry"; id: number }
   | { type: "clearHistory" }
   | { type: "intercept.set"; requests: boolean }
-  | { type: "intercept.responses"; enabled: boolean }
+  | { type: "intercept.responses"; enabled: boolean; mode?: ResponseMode }
   | { type: "intercept.scope"; scope: Scope }
   | { type: "intercept.forward"; id: string; raw?: string; interceptResponse?: boolean }
   | { type: "intercept.drop"; id: string }
@@ -51,7 +57,14 @@ export type UiToBg =
   | { type: "intercept.dropMany"; ids: string[] }
   | { type: "intercept.forwardAll" }
   /** This surface now holds (or no longer holds) an unsent edit of a paused item. */
-  | { type: "intercept.draft"; id: string; edited: boolean };
+  | { type: "intercept.draft"; id: string; edited: boolean }
+  | {
+      type: "repeater.send";
+      id: string;
+      raw: string;
+      followRedirects: boolean;
+      scheme?: "http" | "https";
+    };
 
 export type BgToUi =
   | { type: "pong"; version: string }
@@ -69,12 +82,15 @@ export type BgToUi =
   | { type: "error"; message: string }
   /** The full intercept state and queue, on every change (the queue is small). */
   | ({ type: "intercept.state" } & InterceptSnapshotDto)
-  | { type: "intercept.result"; result: ForwardResultDto };
+  | { type: "intercept.result"; result: ForwardResultDto }
+  | { type: "repeater.result"; id: string; result: RepeaterResultDto };
 
 const isPositiveInt = (v: unknown): v is number => isInt(v) && v > 0;
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const isId = (v: unknown): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS;
+const isRepeaterId = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= MAX_REPEATER_ID_CHARS;
 const isIds = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= MAX_IDS && v.every(isId);
 const isOptional = (v: unknown, check: (x: unknown) => boolean): boolean =>
@@ -82,6 +98,8 @@ const isOptional = (v: unknown, check: (x: unknown) => boolean): boolean =>
 const isRaw = (v: unknown): boolean => typeof v === "string" && v.length <= MAX_RAW_CHARS;
 
 const isIconAction = (v: unknown): v is IconAction => ICON_ACTIONS.some((a) => a === v);
+const isResponseMode = (v: unknown): v is ResponseMode => RESPONSE_MODES.some((m) => m === v);
+const isScheme = (v: unknown): v is "http" | "https" => v === "http" || v === "https";
 const isSurface = (v: unknown): v is Surface => SURFACES.some((x) => x === v);
 
 export function isUiToBg(value: unknown): value is UiToBg {
@@ -104,7 +122,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "intercept.set":
       return isBool(value["requests"]);
     case "intercept.responses":
-      return isBool(value["enabled"]);
+      return isBool(value["enabled"]) && isOptional(value["mode"], isResponseMode);
     case "intercept.scope":
       return isScope(value["scope"]);
     case "intercept.forward":
@@ -120,6 +138,13 @@ export function isUiToBg(value: unknown): value is UiToBg {
       return isIds(value["ids"]);
     case "intercept.draft":
       return isId(value["id"]) && isBool(value["edited"]);
+    case "repeater.send":
+      return (
+        isRepeaterId(value["id"]) &&
+        isRaw(value["raw"]) &&
+        isBool(value["followRedirects"]) &&
+        isOptional(value["scheme"], isScheme)
+      );
     default:
       return false;
   }
@@ -155,6 +180,8 @@ export function isBgToUi(value: unknown): value is BgToUi {
       return isIntercept(value);
     case "intercept.result":
       return isForwardResult(value["result"]);
+    case "repeater.result":
+      return isRepeaterId(value["id"]) && isRepeaterResult(value["result"]);
     default:
       return false;
   }

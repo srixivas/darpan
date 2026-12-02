@@ -15,9 +15,10 @@ type Props = {
   top: number;
   selected: boolean;
   onSelect: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
 };
 
-export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) {
+export function HistoryRow({ index, entry: e, top, selected, onSelect, onContextMenu }: Props) {
   const { host, path } = splitUrl(e.url);
   const badge = BADGES[e.contextType];
   const cellTabIndex = selected ? 0 : -1;
@@ -32,6 +33,7 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect }: Props) 
       data-id={e.id}
       style={{ top: `${top}px`, height: `${ROW_HEIGHT}px` }}
       onClick={onSelect}
+      onContextMenu={onContextMenu}
     >
       <span role="gridcell" class="c-id">
         {e.id}

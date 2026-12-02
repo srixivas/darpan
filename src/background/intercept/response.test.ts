@@ -154,4 +154,14 @@ describe("skipReadReason", () => {
       COMPRESSED_UNKNOWN,
     );
   });
+
+  it("checks all duplicate Content-Type and Content-Length headers", () => {
+    const dupType = withHeaders({ "Content-Type": "text/plain" });
+    dupType.response?.headers.push({ name: "content-type", value: "text/event-stream" });
+    expect(skipReadReason(dupType)).toBe(STREAMING);
+
+    const dupLen = withHeaders({ "Content-Length": "5" });
+    dupLen.response?.headers.push({ name: "content-length", value: "25" });
+    expect(skipReadReason(dupLen, 10)).toBe("too large to edit (25 bytes)");
+  });
 });

@@ -357,6 +357,7 @@ test("a flagged request pauses its response while a concurrent request completes
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-toggle", true);
+  await setToggle(ui, "intercept-responses-marked", true);
 
   await startFetch(target, "A", "/echo?resp=A");
   await startFetch(target, "B", "/echo?resp=B");
@@ -411,7 +412,7 @@ test("an event stream is queued unread and flows when forwarded", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-responses-toggle", true);
+  await setToggle(ui, "intercept-responses-all", true);
   await waitUntilPausing(ui, target);
 
   await openEventSource(target, "/sse?held=1");
@@ -435,7 +436,7 @@ test("dropping a held event stream errors the page's EventSource instead of hang
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-responses-toggle", true);
+  await setToggle(ui, "intercept-responses-all", true);
   await waitUntilPausing(ui, target);
 
   await openEventSource(target, "/sse?dropped=1");
@@ -456,7 +457,9 @@ test("an event stream flows normally with response interception off", async ({
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
   await setToggle(ui, "intercept-toggle", true);
-  await expect(ui.getByTestId("intercept-responses-toggle")).not.toBeChecked();
+  await expect(ui.getByTestId("intercept-responses-off")).toBeChecked();
+  await expect(ui.getByTestId("intercept-responses-marked")).not.toBeChecked();
+  await expect(ui.getByTestId("intercept-responses-all")).not.toBeChecked();
 
   await openEventSource(target, "/sse?flow=1");
   // Requests are on, so the stream's request is paused first; forwarding it must not touch the body.
@@ -467,6 +470,68 @@ test("an event stream flows normally with response interception off", async ({
   await closeEventSource(target);
 });
 
+test("response intercept radio group switches between Off, Marked only, and All", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  const ui2 = await openUi();
+  await ui2.getByTestId("tab-intercept").click();
+
+  const off = ui.getByTestId("intercept-responses-off");
+  const marked = ui.getByTestId("intercept-responses-marked");
+  const all = ui.getByTestId("intercept-responses-all");
+
+  await expect(ui.getByRole("radiogroup", { name: "Intercept responses" })).toBeVisible();
+  await expect(off).toBeChecked();
+
+  await marked.check();
+  await expect(marked).toBeChecked();
+  await expect(off).not.toBeChecked();
+  await expect(all).not.toBeChecked();
+  await expect(ui2.getByTestId("intercept-responses-marked")).toBeChecked();
+
+  await all.check();
+  await expect(all).toBeChecked();
+  await expect(marked).not.toBeChecked();
+  await expect(ui2.getByTestId("intercept-responses-all")).toBeChecked();
+  await waitUntilPausing(ui, target);
+
+  await off.check();
+  await expect(off).toBeChecked();
+  await expect(all).not.toBeChecked();
+  await expect(ui2.getByTestId("intercept-responses-off")).toBeChecked();
+});
+
+test("per-request response intercept controls are disabled when response mode is Off", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await setToggle(ui, "intercept-toggle", true);
+
+  await startFetch(target, "o", "/echo?respoff=1");
+  await selectItem(ui, "respoff=1");
+  await expect(ui.getByTestId("intercept-response-checkbox")).toBeDisabled();
+  await expect(ui.getByTestId("forward-intercept-response-button")).toBeDisabled();
+  await expect(ui.getByTestId("forward-intercept-response-button")).toHaveAttribute(
+    "title",
+    "Response interception is Off",
+  );
+
+  await setToggle(ui, "intercept-responses-marked", true);
+  await expect(ui.getByTestId("intercept-response-checkbox")).toBeEnabled();
+  await expect(ui.getByTestId("forward-intercept-response-button")).toBeEnabled();
+  await drainQueue(ui);
+  await pageResult(target, "o");
+});
+
 test("global response interception: dropping a held response fails the page fetch", async ({
   context,
   server,
@@ -475,7 +540,7 @@ test("global response interception: dropping a held response fails the page fetc
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-responses-toggle", true);
+  await setToggle(ui, "intercept-responses-all", true);
   await waitUntilPausing(ui, target);
 
   await startFetch(target, "d", "/json?respdrop=1");
@@ -491,7 +556,7 @@ test("a paused 302 response is followed when forwarded", async ({ context, serve
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-responses-toggle", true);
+  await setToggle(ui, "intercept-responses-all", true);
   await waitUntilPausing(ui, target);
 
   await startFetch(target, "r", "/redirect");
@@ -517,7 +582,7 @@ test("editing a 302 response to 200 delivers it without following", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-responses-toggle", true);
+  await setToggle(ui, "intercept-responses-all", true);
   await waitUntilPausing(ui, target);
   server.reset();
 

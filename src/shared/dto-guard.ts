@@ -1,3 +1,4 @@
+import { RESPONSE_MODES } from "./dto";
 import { isScope } from "./filter/scope-guard";
 
 // Runtime checks of what the service worker sends. The worker is trusted; these keep a shape
@@ -106,10 +107,13 @@ const isPaused = (v: unknown): boolean =>
   opt(v["status"], isInt) &&
   opt(v["bodyUnavailable"], isStr);
 
+const isResponseMode = oneOf(...RESPONSE_MODES);
+
 const isInterceptState = (v: unknown): boolean =>
   isObject(v) &&
   isBool(v["requests"]) &&
   isBool(v["responses"]) &&
+  isResponseMode(v["responseMode"]) &&
   isInt(v["overflow"]) &&
   v["overflow"] >= 0 &&
   isScope(v["scope"]);
@@ -124,5 +128,22 @@ export const isForwardResult = (v: unknown): boolean =>
   isObject(v) &&
   isStr(v["id"]) &&
   isBool(v["ok"]) &&
+  isStrs(v["warnings"]) &&
+  opt(v["error"], isStr);
+
+const isTimings = (v: unknown): boolean =>
+  isObject(v) && isNum(v["sentAt"]) && v["sentAt"] >= 0 && isNum(v["ms"]) && v["ms"] >= 0;
+
+export const isRepeaterResult = (v: unknown): boolean =>
+  isObject(v) &&
+  isInt(v["status"]) &&
+  v["status"] >= 0 &&
+  isStr(v["statusText"]) &&
+  isStr(v["httpVersion"]) &&
+  isHeaders(v["headers"]) &&
+  opt(v["body"], isBody) &&
+  isTimings(v["timings"]) &&
+  isNum(v["size"]) &&
+  v["size"] >= 0 &&
   isStrs(v["warnings"]) &&
   opt(v["error"], isStr);

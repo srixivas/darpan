@@ -170,4 +170,43 @@ describe("bg-client", () => {
     expect(ports).toHaveLength(2);
     stop();
   });
+
+  it("delivers repeater.result to repeater-store and fails pending sends on disconnect", async () => {
+    const c = await load();
+    const r = await import("./repeater-store");
+    const stop = c.startClient();
+    ports[0]?.receive(snapshot([]));
+
+    const tab = r.newTab({ raw: "GET /a HTTP/1.1\r\nHost: example.com\r\n\r\n" });
+    expect(r.sendActive()).toBe(true);
+    expect(r.repeaterPendingIds.value.has(tab.id)).toBe(true);
+    const send1 = ports[0]?.sent.at(-1);
+    expect(send1?.type).toBe("repeater.send");
+    if (send1?.type !== "repeater.send") throw new Error("expected repeater.send");
+
+    ports[0]?.receive({
+      type: "repeater.result",
+      id: send1.id,
+      result: {
+        status: 200,
+        statusText: "OK",
+        httpVersion: "HTTP/1.1",
+        headers: [],
+        timings: { sentAt: 10, ms: 5 },
+        size: 0,
+        warnings: [],
+      },
+    });
+    expect(r.repeaterPendingIds.value.has(tab.id)).toBe(false);
+    expect(r.activeRepeaterTab()?.history).toHaveLength(1);
+    expect(r.activeRepeaterTab()?.history[0]?.result.status).toBe(200);
+
+    expect(r.sendActive()).toBe(true);
+    expect(r.repeaterPendingIds.value.has(tab.id)).toBe(true);
+    ports[0]?.drop();
+    expect(r.repeaterPendingIds.value.has(tab.id)).toBe(false);
+    expect(r.activeRepeaterTab()?.history).toHaveLength(2);
+    expect(r.activeRepeaterTab()?.history[1]?.result.error).toMatch(/connection lost/i);
+    stop();
+  });
 });

@@ -2,10 +2,13 @@ import { drop, forward } from "../../state/intercept-actions";
 import {
   autoSelectedAt,
   bulkConfirm,
+  drafts,
   elsewhereConfirm,
   selectedItem,
   sheetOpen,
 } from "../../state/intercept-state";
+import { draftText } from "../../state/intercept-store";
+import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
 import { decide, isMacPlatform, isQuiet, type KeyContext } from "./shortcut";
 
 export const mac = isMacPlatform(navigator.platform);
@@ -47,6 +50,15 @@ export function onShortcut(e: KeyboardEvent): void {
   }
   const item = selectedItem();
   if (!item) return;
+  if (action === "sendToRepeater") {
+    if (item.stage !== "request") return;
+    e.preventDefault();
+    if (isQuiet(Date.now(), autoSelectedAt.value)) return;
+    sendToRepeater(draftText(drafts.value, item), repeaterNameForRequest(item.method, item.url), {
+      scheme: item.url.startsWith("http://") ? "http" : "https",
+    });
+    return;
+  }
   // A single key on a response has no "intercept the response" meaning.
   if (action === "forwardIntercept" && ctx.inList && item.stage !== "request") return;
   e.preventDefault();

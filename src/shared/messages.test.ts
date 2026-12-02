@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SCOPE } from "./filter/scope";
-import { isBgToUi, isUiToBg, MAX_IDS, MAX_RAW_CHARS, PORT_NAME } from "./messages";
+import {
+  isBgToUi,
+  isUiToBg,
+  MAX_IDS,
+  MAX_RAW_CHARS,
+  MAX_REPEATER_ID_CHARS,
+  PORT_NAME,
+} from "./messages";
 
 const state = { kind: "detached" };
 const summary = {
@@ -44,7 +51,13 @@ const paused = {
   hasDraft: false,
 };
 const intercept = {
-  state: { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 },
+  state: {
+    requests: false,
+    responses: false,
+    responseMode: "off",
+    scope: DEFAULT_SCOPE,
+    overflow: 0,
+  },
   queue: [paused],
 };
 const attached = {
@@ -70,6 +83,9 @@ describe("isUiToBg", () => {
     { type: "clearHistory" },
     { type: "intercept.set", requests: true },
     { type: "intercept.responses", enabled: false },
+    { type: "intercept.responses", enabled: false, mode: "off" },
+    { type: "intercept.responses", enabled: false, mode: "marked" },
+    { type: "intercept.responses", enabled: true, mode: "all" },
     { type: "intercept.scope", scope: DEFAULT_SCOPE },
     { type: "intercept.forward", id: "root:1" },
     { type: "intercept.forward", id: "root:1", raw: "GET / HTTP/1.1\r\n\r\n" },
@@ -87,12 +103,44 @@ describe("isUiToBg", () => {
     { type: "ui.setIconAction", mode: "popup" },
     { type: "ui.setIconAction", mode: "sidepanel" },
     { type: "ui.setIconAction", mode: "dashboard" },
+    {
+      type: "repeater.send",
+      id: "tab-1",
+      raw: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+      followRedirects: true,
+    },
+    {
+      type: "repeater.send",
+      id: "tab-1",
+      raw: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+      followRedirects: false,
+      scheme: "http",
+    },
+    {
+      type: "repeater.send",
+      id: "tab-1",
+      raw: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+      followRedirects: true,
+      scheme: "https",
+    },
+    {
+      type: "repeater.send",
+      id: "x".repeat(MAX_REPEATER_ID_CHARS),
+      raw: "",
+      followRedirects: false,
+    },
   ])("accepts %j", (v) => expect(isUiToBg(v)).toBe(true));
 
   it("accepts a raw edit of exactly the maximum size", () => {
     const raw = "a".repeat(MAX_RAW_CHARS);
     expect(isUiToBg({ type: "intercept.forward", id: "root:1", raw })).toBe(true);
     expect(isUiToBg({ type: "intercept.forward", id: "root:1", raw: raw + "a" })).toBe(false);
+    expect(isUiToBg({ type: "repeater.send", id: "tab-1", raw, followRedirects: false })).toBe(
+      true,
+    );
+    expect(
+      isUiToBg({ type: "repeater.send", id: "tab-1", raw: raw + "a", followRedirects: false }),
+    ).toBe(false);
   });
 
   it.each([
@@ -111,6 +159,8 @@ describe("isUiToBg", () => {
     { type: "intercept.set" },
     { type: "intercept.set", requests: "yes" },
     { type: "intercept.responses", enabled: 1 },
+    { type: "intercept.responses", enabled: false, mode: "some" },
+    { type: "intercept.responses", enabled: true, mode: 1 },
     { type: "intercept.scope" },
     { type: "intercept.scope", scope: { ...DEFAULT_SCOPE, methods: ["get"] } },
     {
@@ -131,6 +181,20 @@ describe("isUiToBg", () => {
     { type: "intercept.draft", id: "root:1" },
     { type: "intercept.draft", id: "", edited: true },
     { type: "intercept.draft", id: "root:1", edited: "yes" },
+    { type: "repeater.send" },
+    { type: "repeater.send", id: "", raw: "GET /", followRedirects: true },
+    {
+      type: "repeater.send",
+      id: "x".repeat(MAX_REPEATER_ID_CHARS + 1),
+      raw: "GET /",
+      followRedirects: true,
+    },
+    { type: "repeater.send", id: 1, raw: "GET /", followRedirects: true },
+    { type: "repeater.send", id: "t1", raw: 123, followRedirects: true },
+    { type: "repeater.send", id: "t1", raw: "GET /", followRedirects: "yes" },
+    { type: "repeater.send", id: "t1", raw: "GET /", followRedirects: true, scheme: "ftp" },
+    { type: "repeater.send", id: "t1", raw: "GET /", followRedirects: true, scheme: "" },
+    { type: "repeater.send", id: "t1", raw: "GET /", followRedirects: true, scheme: 1 },
   ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));
 });
 
@@ -185,6 +249,7 @@ describe("isBgToUi", () => {
   const noUrl = omit(summary, "url");
   const noDraft = omit(paused, "hasDraft");
   const noOverflow = omit(intercept.state, "overflow");
+  const noResponseMode = omit(intercept.state, "responseMode");
   it.each([
     ["state of unknown kind", { type: "state", state: { kind: "gone" } }],
     [
@@ -227,6 +292,14 @@ describe("isBgToUi", () => {
     ],
     ["intercept state without overflow", { type: "intercept.state", queue: [], state: noOverflow }],
     [
+      "intercept state without responseMode",
+      { type: "intercept.state", queue: [], state: noResponseMode },
+    ],
+    [
+      "intercept state with a bad responseMode",
+      { type: "intercept.state", queue: [], state: { ...intercept.state, responseMode: "some" } },
+    ],
+    [
       "intercept state with a bad scope",
       { type: "intercept.state", queue: [], state: { ...intercept.state, scope: {} } },
     ],
@@ -254,5 +327,56 @@ describe("surface and icon action messages", () => {
     { type: "ui.state" },
     { type: "ui.state", ui: { iconAction: "x" } },
     { type: "snapshot", state, entries: [], ui: { iconAction: 3 } },
+  ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
+});
+
+describe("repeater result messages", () => {
+  const result = {
+    status: 200,
+    statusText: "OK",
+    httpVersion: "HTTP/1.1",
+    headers: [{ name: "Set-Cookie", value: "a=1" }],
+    body: { base64: "aGk=" },
+    timings: { sentAt: 1000, ms: 42 },
+    size: 2,
+    warnings: [],
+  };
+
+  it("accepts valid repeater.result payloads", () => {
+    expect(isBgToUi({ type: "repeater.result", id: "tab-1", result })).toBe(true);
+    expect(
+      isBgToUi({
+        type: "repeater.result",
+        id: "x".repeat(MAX_REPEATER_ID_CHARS),
+        result: {
+          status: 0,
+          statusText: "",
+          httpVersion: "HTTP/1.1",
+          headers: [],
+          timings: { sentAt: 1000, ms: 30000 },
+          size: 0,
+          warnings: ["warn"],
+          error: "timed out",
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    { type: "repeater.result" },
+    { type: "repeater.result", id: "", result },
+    { type: "repeater.result", id: "x".repeat(MAX_REPEATER_ID_CHARS + 1), result },
+    { type: "repeater.result", id: "tab-1", result: null },
+    { type: "repeater.result", id: "tab-1", result: { ...result, status: -1 } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, status: 200.5 } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, statusText: 1 } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, httpVersion: 1 } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, headers: ["bad"] } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, body: { base64: 1 } } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, timings: { sentAt: -1, ms: 0 } } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, timings: { sentAt: 0 } } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, size: -1 } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, warnings: [1] } },
+    { type: "repeater.result", id: "tab-1", result: { ...result, error: 1 } },
   ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
 });

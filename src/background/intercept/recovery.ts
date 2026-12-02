@@ -25,6 +25,7 @@ export async function releasePersisted(deps: {
   cdp: Pick<Cdp, "send">;
   records: readonly PausedRecord[];
   tabId: number;
+  disable?: (targets: CdpTarget[]) => Promise<void>;
 }): Promise<RecoveryResult> {
   const { cdp, tabId } = deps;
   const mine = deps.records.filter((r) => r.tabId === tabId);
@@ -48,8 +49,12 @@ export async function releasePersisted(deps: {
   });
   const sessions = new Set(mine.flatMap((r) => (r.sessionId === undefined ? [] : [r.sessionId])));
   const targets = [targetOf(tabId), ...[...sessions].map((s) => targetOf(tabId, s))];
-  await Promise.allSettled(
-    targets.map((t) => Promise.resolve().then(() => cdp.send(t, "Fetch.disable"))),
-  );
+  if (deps.disable) {
+    await deps.disable(targets).catch(() => undefined);
+  } else {
+    await Promise.allSettled(
+      targets.map((t) => Promise.resolve().then(() => cdp.send(t, "Fetch.disable"))),
+    );
+  }
   return result;
 }
