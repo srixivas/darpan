@@ -274,4 +274,131 @@ describe("parseCurl", () => {
     expect(parseCurl("curl --data-binary a --data-binary b https://example.com").ok).toBe(false);
     expect(parseCurl("curl -G --data-binary a https://example.com").ok).toBe(false);
   });
+
+  describe("real-world snippets", () => {
+    it("parses Chrome Copy as cURL", () => {
+      const r = parseCurl(
+        `curl 'https://example.com/api' \\\n  -H 'accept: */*' \\\n  -H 'content-type: application/json' \\\n  --data-raw '{"a":1}' \\\n  --compressed`,
+      );
+      expect(r).toMatchObject({
+        ok: true,
+        value: { method: "POST", url: "https://example.com/api" },
+      });
+    });
+
+    it("parses Firefox Copy as cURL", () => {
+      const r = parseCurl(
+        `curl 'https://example.com/x' --compressed -X POST -H 'User-Agent: Mozilla/5.0' -H 'TE: trailers' --data-raw 'a=1'`,
+      );
+      expect(r).toMatchObject({ ok: true, value: { method: "POST" } });
+    });
+
+    it("parses Burp Copy as curl command", () => {
+      const r = parseCurl(
+        `curl -i -s -k -X $'POST' \\\n -H $'Host: example.com' -H $'Content-Type: text/plain' \\\n --data-binary $'a\\x00b\\r\\n' $'https://example.com/p'`,
+      );
+      expect(r).toEqual({
+        ok: true,
+        value: {
+          method: "POST",
+          url: "https://example.com/p",
+          httpVersion: "HTTP/1.1",
+          headers: [
+            { name: "Host", value: "example.com" },
+            { name: "Content-Type", value: "text/plain" },
+          ],
+          body: { base64: bytesToBase64(new Uint8Array([97, 0, 98, 13, 10])) },
+        },
+      });
+    });
+
+    it.each([
+      "-i",
+      "--include",
+      "-s",
+      "--silent",
+      "-S",
+      "--show-error",
+      "-v",
+      "--verbose",
+      "-k",
+      "--insecure",
+      "-L",
+      "--location",
+      "--http1.1",
+      "--http2",
+      "--compressed",
+      "-sSL",
+      "-isk",
+    ])("ignores %s", (flag) =>
+      expect(parseCurl(`curl ${flag} https://example.com/`)).toMatchObject({ ok: true }),
+    );
+
+    it("still rejects unknown flags by name", () => {
+      expect(parseCurl("curl --frobnicate https://example.com/")).toEqual({
+        ok: false,
+        error: expect.stringContaining("--frobnicate"),
+      });
+      expect(parseCurl("curl -sZ https://example.com/")).toEqual({
+        ok: false,
+        error: expect.stringContaining("-sZ"),
+      });
+    });
+  });
+
+  it('decodes \\" \\? and \\cX in ANSI-C quotes', () => {
+    const r = parseCurl(`curl --data-binary $'\\"a\\?\\cA\\cz' https://example.com/`);
+    expect(r).toMatchObject({
+      ok: true,
+      value: { body: { base64: bytesToBase64(new Uint8Array([34, 97, 63, 1, 26])) } },
+    });
+  });
+
+  it("round trips a 200 KB binary body and rejects a 5 MB command", () => {
+    const bin = new Uint8Array(200 * 1024).map((_, i) => (i % 7 === 0 ? 0 : i & 255));
+    const req = { ...base, method: "POST", body: { base64: bytesToBase64(bin) } };
+    expect(parseCurl(toCurl(req))).toEqual({ ok: true, value: req });
+    expect(parseCurl(`curl -d '${"a".repeat(5 * 1024 * 1024)}' https://example.com/`)).toEqual({
+      ok: false,
+      error: "command is too large",
+    });
+  });
+
+  it("encodes -u without colon and --data-urlencode like curl", () => {
+    const r = parseCurl(`curl -u user --data-urlencode "x=!'()*" https://example.com/`);
+    expect(r).toMatchObject({
+      ok: true,
+      value: {
+        headers: [{ name: "Authorization", value: `Basic ${bytesToBase64(utf8Encode("user:"))}` }],
+        body: { base64: bytesToBase64(utf8Encode("x=%21%27%28%29%2A")) },
+      },
+    });
+  });
+
+  it.each([
+    ["curl https://example.com/$(id)", "$("],
+    ['curl -H "X: ${HOME}" https://example.com/', "${"],
+    ["curl -H 'X: `id`' https://example.com/".replace(/'/g, '"'), "`"],
+    ["curl https://example.com/`id`", "`"],
+  ])("rejects shell expansion in %s", (cmd, construct) => {
+    expect(parseCurl(cmd)).toEqual({
+      ok: false,
+      error: expect.stringContaining(`shell expansion is not supported: ${construct}`),
+    });
+  });
+
+  it("keeps expansion text literal in single and ANSI-C quotes or when escaped", () => {
+    expect(
+      parseCurl(`curl -H 'X: $(id)' -H $'Y: \`a\`' -H "Z: \\$(a)" https://example.com/`),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        headers: [
+          { name: "X", value: "$(id)" },
+          { name: "Y", value: "`a`" },
+          { name: "Z", value: "$(a)" },
+        ],
+      },
+    });
+  });
 });
