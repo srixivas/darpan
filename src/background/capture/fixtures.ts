@@ -111,6 +111,14 @@ export function loadingFinished(
   };
 }
 
+export function dataReceived(
+  requestId: string,
+  dataLength: number,
+  encodedDataLength: number,
+): Protocol.Network.DataReceivedEvent {
+  return { requestId, timestamp: 100.2, dataLength, encodedDataLength };
+}
+
 export function loadingFailed(
   requestId: string,
   errorText = "net::ERR_CONNECTION_REFUSED",

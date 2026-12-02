@@ -157,4 +157,17 @@ describe("bg-client", () => {
     expect(c.lastError.value).toBeNull();
     stop();
   });
+
+  it("a stale port's late disconnect leaves the newer connection alone", async () => {
+    const c = await load();
+    c.startClient()();
+    const stop = c.startClient();
+    expect(ports).toHaveLength(2);
+    // The first port's disconnect event arrives after the restart installed the second port.
+    ports[0]?.drop();
+    expect(c.online.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ports).toHaveLength(2);
+    stop();
+  });
 });

@@ -38,6 +38,8 @@ type Slot = {
   startTs: number;
   done: boolean;
   hops: Hops;
+  /** Decoded body bytes of the current hop so far (Network.dataReceived), if any arrived. */
+  received?: number;
 };
 
 export function createCollector(deps: CollectorDeps): Collector {
@@ -129,6 +131,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     slot.target = target;
     slot.startTs = p.timestamp;
     slot.done = false;
+    delete slot.received;
     for (const old of ring.push(entry)) {
       const s = slots.get(old.requestId);
       if (s?.id === old.id) slots.delete(old.requestId);
@@ -204,15 +207,25 @@ export function createCollector(deps: CollectorDeps): Collector {
     release(p.requestId, slot);
   }
 
+  function onData(_t: CdpTarget, p: Events["Network.dataReceived"][0]): void {
+    const slot = slots.get(p.requestId);
+    if (slot?.id === undefined) return;
+    slot.received = (slot.received ?? 0) + p.dataLength;
+  }
+
   function onFinished(_t: CdpTarget, p: Events["Network.loadingFinished"][0]): void {
     const slot = slots.get(p.requestId);
     if (slot?.id === undefined) return;
     const { id, startTs, target } = slot;
+    const sizes = {
+      encodedBytes: p.encodedDataLength,
+      ...(slot.received !== undefined && { decodedBytes: slot.received }),
+    };
     slot.done = true;
     release(p.requestId, slot);
     let fetchBody = false;
     const next = ring.update(id, (e) => {
-      const done = finishEntry(e, p.encodedDataLength, (p.timestamp - startTs) * 1000, maxBody);
+      const done = finishEntry(e, sizes, (p.timestamp - startTs) * 1000, maxBody);
       fetchBody = done.fetchBody;
       return done.entry;
     });
@@ -290,6 +303,7 @@ export function createCollector(deps: CollectorDeps): Collector {
         on("Network.requestWillBeSentExtraInfo", onRequestExtra),
         on("Network.responseReceived", onResponse),
         on("Network.responseReceivedExtraInfo", onResponseExtra),
+        on("Network.dataReceived", onData),
         on("Network.loadingFinished", onFinished),
         on("Network.loadingFailed", onFailed),
       ];

@@ -584,3 +584,67 @@ describe("listeners", () => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("store writes", () => {
+  /** A store whose value changes when a save lands; the attach save is held until released. */
+  function slowStore(h: ReturnType<typeof harness>) {
+    let stored: { tabId: number } | null = null;
+    const gate = deferred();
+    vi.mocked(h.store.save).mockImplementation(async (rec) => {
+      if (rec !== null) await gate.promise;
+      stored = rec;
+    });
+    return { gate, stored: () => stored };
+  }
+
+  it("a late attach save cannot outlive a detach that followed it", async () => {
+    const h = harness();
+    const s = slowStore(h);
+    const attaching = h.manager.attach(1);
+    // Reach the attach save, then detach while it is still in flight.
+    await vi.waitFor(() => expect(h.store.save).toHaveBeenCalledWith({ tabId: 1 }));
+    const detaching = h.manager.detach();
+    await flush();
+    s.gate.resolve();
+    await Promise.all([attaching, detaching]);
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
+    expect(s.stored()).toBeNull();
+  });
+
+  it("a late attach save cannot outlive a tab close that followed it", async () => {
+    const h = harness();
+    const s = slowStore(h);
+    const attaching = h.manager.attach(1);
+    await vi.waitFor(() => expect(h.store.save).toHaveBeenCalledWith({ tabId: 1 }));
+    h.emitDetach({ tabId: 1 });
+    await flush();
+    s.gate.resolve();
+    await attaching;
+    await flush();
+    expect(s.stored()).toBeNull();
+  });
+
+  it("writes land in the order they were made", async () => {
+    const h = harness();
+    const landed: Array<{ tabId: number } | null> = [];
+    const gates = [deferred(), deferred()];
+    let call = 0;
+    vi.mocked(h.store.save).mockImplementation(async (rec) => {
+      const gate = gates[call++];
+      if (gate) await gate.promise;
+      landed.push(rec);
+    });
+    const a1 = h.manager.attach(1);
+    await vi.waitFor(() => expect(call).toBe(1));
+    const a2 = h.manager.attach(2);
+    // The second write is not started while the first is in flight.
+    await flush();
+    expect(call).toBe(1);
+    gates[1]?.resolve();
+    gates[0]?.resolve();
+    await Promise.all([a1, a2]);
+    await vi.waitFor(() => expect(landed.at(-1)).toEqual({ tabId: 2 }));
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 2 });
+  });
+});

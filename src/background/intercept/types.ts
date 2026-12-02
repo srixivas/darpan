@@ -32,7 +32,13 @@ export type PausedItem = {
   readPending?: boolean;
 };
 
-export type InterceptState = { requests: boolean; responses: boolean; scope: Scope };
+export type InterceptState = {
+  requests: boolean;
+  responses: boolean;
+  scope: Scope;
+  /** Pauses continued unqueued because the queue was full, since it was last empty. */
+  overflow: number;
+};
 
 export type ForwardResult = { id: string; ok: boolean; warnings: string[]; error?: string };
 
@@ -84,6 +90,15 @@ export interface InterceptEngine {
    */
   recover(tabId: number): Promise<void>;
   onChange(l: () => void): () => void;
+  /**
+   * Records whether a UI surface (`owner`, opaque) holds an unsent edit of a queued item, so the
+   * others can warn before forwarding the original. Cleared when the item leaves the queue.
+   */
+  setDraft(id: string, owner: object, edited: boolean): void;
+  /** Whether an item has a draft in any surface other than `excluding`, when supplied. */
+  hasDraft(id: string, excluding?: object): boolean;
+  /** Forgets every draft mark of a surface that went away. */
+  forgetDrafts(owner: object): void;
   childExtras(child: { sessionId: string; type: string }): Array<{
     method: "Fetch.enable";
     params: object;
@@ -98,6 +113,8 @@ export type InterceptDeps = {
   collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
   badge: (count: number) => void;
   now(): number;
+  /** Most pauses held at once (default 500); past it new pauses are continued at once. */
+  maxQueue?: number;
   /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */
   log?: (msg: string, err: unknown) => void;
 };

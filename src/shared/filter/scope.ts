@@ -1,3 +1,5 @@
+import { regexRisk } from "./regex-safety";
+
 export type ResourceType =
   | "Document"
   | "Stylesheet"
@@ -51,11 +53,12 @@ export const NOISE_TYPES: readonly ResourceType[] = ["Image", "Font", "Styleshee
 
 const NOISE_SCHEME = /^(chrome-extension|data|blob):/i;
 /**
- * Limits the input a rule sees. This only bounds linear-time cost; it does not make a catastrophic
- * regex safe, which is why compileScope also rejects the obvious nested-quantifier shapes.
+ * Limits the input a rule sees. This only bounds the cost of a safe regex; catastrophic shapes are
+ * rejected by `regexRisk` and never run.
  */
 const MAX_TESTED_URL = 2 * 1024;
-const NESTED_QUANTIFIER = /\([^)]*[+*][^)]*\)[+*{]/;
+/** How much of a rejected pattern an error message quotes. */
+const QUOTED_CHARS = 60;
 
 // Scopes are treated as immutable: compiled rules are cached by object identity, so edits must
 // create a new Scope object.
@@ -63,7 +66,7 @@ type Compiled = { include: (RegExp | null)[]; exclude: (RegExp | null)[] };
 const cache = new WeakMap<Scope, Compiled>();
 
 function compileRule(rule: UrlRule): RegExp | null {
-  if (rule.regex && NESTED_QUANTIFIER.test(rule.pattern)) return null;
+  if (rule.regex && regexRisk(rule.pattern) !== null) return null;
   try {
     return new RegExp(rule.regex ? rule.pattern : escapeRegex(rule.pattern), "i");
   } catch {
@@ -84,21 +87,28 @@ function compiled(scope: Scope): Compiled {
   return c;
 }
 
+function quoted(pattern: string): string {
+  return pattern.length > QUOTED_CHARS ? `${pattern.slice(0, QUOTED_CHARS)}…` : pattern;
+}
+
+/** Why a regex rule can't be used, or null. */
+function ruleError(pattern: string): string | null {
+  const risk = regexRisk(pattern);
+  if (risk !== null) return `pattern ${risk}`;
+  try {
+    new RegExp(pattern, "i");
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
 export function compileScope(scope: Scope): { ok: true } | { ok: false; error: string } {
   for (const rule of [...scope.include, ...scope.exclude]) {
     if (!rule.regex) continue;
-    if (NESTED_QUANTIFIER.test(rule.pattern)) {
-      return {
-        ok: false,
-        error: `Invalid regex "${rule.pattern}": pattern may be too slow (nested quantifier)`,
-      };
-    }
-    try {
-      new RegExp(rule.pattern, "i");
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      return { ok: false, error: `Invalid regex "${rule.pattern}": ${why}` };
-    }
+    const why = ruleError(rule.pattern);
+    if (why !== null)
+      return { ok: false, error: `Invalid regex "${quoted(rule.pattern)}": ${why}` };
   }
   return { ok: true };
 }

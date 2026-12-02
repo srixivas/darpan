@@ -55,6 +55,21 @@ export function createSessionManager(deps: {
 
   // Every operation takes a new epoch; a continuation from an older epoch must not touch shared state.
   let epoch = 0;
+  // Store writes run one at a time, so the value stored last is the one written last (a slow
+  // attach save can't land after the detach that followed it).
+  let writing: Promise<void> = Promise.resolve();
+
+  function persist(rec: { tabId: number } | null): Promise<void> {
+    const run = writing.then(() => store.save(rec));
+    writing = run.catch(noop);
+    return run;
+  }
+
+  /**
+   * What a restarted worker should restore, per the newest operation. `tabId` is set as soon as an
+   * operation starts; a newer attach that later fails writes null after this (writes are in order).
+   */
+  const current = (): { tabId: number } | null => (tabId === null ? null : { tabId });
 
   function set(next: SessionState): void {
     state = next;
@@ -89,7 +104,12 @@ export function createSessionManager(deps: {
       const info = (await tabs.get(id)) ?? { title: "", url: "" };
       if (gen !== epoch) throw new Stale();
       publishAttached(id, info);
-      await store.save({ tabId: id });
+      await persist({ tabId: id });
+      if (gen !== epoch) {
+        // Superseded while saving: make sure the newest operation's state is what stays stored.
+        await persist(current()).catch(noop);
+        return { status: "stale" };
+      }
       return { status: "ok" };
     } catch (err) {
       // A newer operation owns the state; only drop our debugger if it isn't that operation's tab.
@@ -101,7 +121,7 @@ export function createSessionManager(deps: {
       if (gen !== epoch) return { status: "stale" };
       tabId = null;
       children = [];
-      await store.save(null);
+      await persist(null);
       if (gen !== epoch) return { status: "stale" };
       return { status: "failed", err };
     }
@@ -151,7 +171,7 @@ export function createSessionManager(deps: {
     children = [];
     if (id !== null) await releaseTab(id);
     if (gen !== epoch) return;
-    await store.save(null).catch(noop);
+    await persist(null).catch(noop);
     if (gen !== epoch) return;
     set({ kind: "detached", reason: "user" });
   }
@@ -203,7 +223,7 @@ export function createSessionManager(deps: {
     tabId = null;
     children = [];
     set({ kind: "detached", reason: "tab-closed" });
-    store.save(null).catch(noop);
+    persist(null).catch(noop);
   });
 
   return {

@@ -142,6 +142,7 @@ describe("toPausedItemDto", () => {
       notes: [],
       setCookies: [],
       streaming: false,
+      hasDraft: false,
     });
     expect(structuredClone(dto)).toEqual(dto);
   });
@@ -222,10 +223,17 @@ describe("toPausedItemDto", () => {
 
 describe("toInterceptDto", () => {
   it("copies state and maps the queue", () => {
-    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE };
+    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 3 };
     const dto = toInterceptDto(state, [requestItem("x")]);
     expect(dto.state).toEqual(state);
     expect(dto.state.scope).not.toBe(DEFAULT_SCOPE);
     expect(dto.queue.map((q) => q.id)).toEqual(["root:f1"]);
+    expect(dto.queue[0]?.hasDraft).toBe(false);
+  });
+
+  it("marks items some surface holds a draft of", () => {
+    const state = { requests: true, responses: false, scope: DEFAULT_SCOPE, overflow: 0 };
+    const dto = toInterceptDto(state, [requestItem("x")], (id) => id === "root:f1");
+    expect(dto.queue[0]?.hasDraft).toBe(true);
   });
 });

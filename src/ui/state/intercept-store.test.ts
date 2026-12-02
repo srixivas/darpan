@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PausedItemDto } from "../../shared/dto";
 import {
+  draftChanges,
   draftText,
+  editedElsewhere,
   filterQueue,
   isEdited,
   pruneDrafts,
@@ -26,6 +28,7 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
   notes: [],
   setCookies: [],
   streaming: false,
+  hasDraft: false,
   ...over,
 });
 
@@ -117,5 +120,27 @@ describe("summarizeResults", () => {
       { id: "a", label: "GET /a", text: "w", error: false },
       { id: "b", label: "b", text: "boom", error: true },
     ]);
+  });
+});
+
+describe("editedElsewhere", () => {
+  it("uses the per-surface foreign-draft flag even when a local draft also exists", () => {
+    const a = item("a", { hasDraft: true });
+    expect(editedElsewhere(new Map(), a)).toBe(true);
+    expect(editedElsewhere(new Map([["a", "x"]]), a)).toBe(true);
+    expect(editedElsewhere(new Map(), item("b"))).toBe(false);
+    expect(editedElsewhere(new Map([["b", "x"]]), item("b"))).toBe(false);
+  });
+});
+
+describe("draftChanges", () => {
+  it("lists ids that gained or lost a draft since the last report", () => {
+    expect(draftChanges(new Set(["a", "b"]), new Set(["b", "c"]))).toEqual([
+      { id: "c", edited: true },
+      { id: "a", edited: false },
+    ]);
+  });
+  it("is empty when nothing changed", () => {
+    expect(draftChanges(new Set(["a"]), new Set(["a"]))).toEqual([]);
   });
 });

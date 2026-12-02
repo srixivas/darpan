@@ -51,7 +51,13 @@ export type HistoryEntryDto = Omit<
   response?: HttpResponse;
 };
 
-export type InterceptStateDto = { requests: boolean; responses: boolean; scope: Scope };
+export type InterceptStateDto = {
+  requests: boolean;
+  responses: boolean;
+  scope: Scope;
+  /** Pauses that went through unpaused because the queue was full, since it was last empty. */
+  overflow: number;
+};
 
 /** A paused request or response, as the Intercept editor shows it. */
 export type PausedItemDto = {
@@ -77,6 +83,8 @@ export type PausedItemDto = {
   setCookies: string[];
   /** An endless body: an unedited forward fails the request instead of continuing it. */
   streaming: boolean;
+  /** Another UI surface holds an unsent edit of this item. */
+  hasDraft: boolean;
 };
 
 export type InterceptSnapshotDto = { state: InterceptStateDto; queue: PausedItemDto[] };

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64, utf8Decode, utf8Encode } from "./bytes";
 import {
   getHeader,
+  getHeaders,
   parseRawRequest,
   removeHeader,
   serializeRequest,
@@ -172,6 +173,11 @@ describe("headers", () => {
   it("getHeader is case-insensitive and returns the first match", () => {
     expect(getHeader(headers, "CONTENT-TYPE")).toBe("a");
     expect(getHeader(headers, "nope")).toBeUndefined();
+  });
+
+  it("getHeaders returns every case-insensitive match in order", () => {
+    expect(getHeaders(headers, "CONTENT-TYPE")).toEqual(["a", "b"]);
+    expect(getHeaders(headers, "nope")).toEqual([]);
   });
 
   it("setHeader replaces in place, keeps casing and drops later duplicates", () => {

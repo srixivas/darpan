@@ -51,7 +51,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     }),
   };
 
-  let es: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE };
+  let es: InterceptState = { requests: false, responses: false, scope: DEFAULT_SCOPE, overflow: 0 };
   let queue: PausedItem[] = [];
   const changeListeners = new Set<() => void>();
   const engine = {
@@ -85,6 +85,9 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     drop: vi.fn(),
     forwardMany: vi.fn(),
     dropMany: vi.fn(),
+    setDraft: vi.fn(),
+    hasDraft: vi.fn(() => false),
+    forgetDrafts: vi.fn(),
   };
   const send = vi.fn(async (t: CdpTarget, method: string, params?: { autoAttach?: boolean }) => {
     log.push(`${method} ${"tabId" in t ? t.tabId : "?"} ${params?.autoAttach ?? ""}`.trim());
@@ -405,6 +408,11 @@ describe("UI commands", () => {
     h.setEngineState({ scope: SCOPE, requests: false });
     await h.binding.setEnabled(true);
     await h.binding.detach();
-    expect(h.binding.getState()).toEqual({ requests: true, responses: false, scope: SCOPE });
+    expect(h.binding.getState()).toEqual({
+      requests: true,
+      responses: false,
+      scope: SCOPE,
+      overflow: 0,
+    });
   });
 });

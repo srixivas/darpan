@@ -13,6 +13,22 @@ export function isEdited(drafts: Drafts, item: PausedItemDto): boolean {
   return drafts.has(item.id);
 }
 
+/** Another Darpan window holds an unsent edit this one can't send: forwarding here loses it. */
+export function editedElsewhere(drafts: Drafts, item: PausedItemDto): boolean {
+  return item.hasDraft;
+}
+
+/** What to tell the background: ids that gained a draft, then ids that lost one. */
+export function draftChanges(
+  reported: ReadonlySet<string>,
+  now: ReadonlySet<string>,
+): Array<{ id: string; edited: boolean }> {
+  return [
+    ...[...now].filter((id) => !reported.has(id)).map((id) => ({ id, edited: true })),
+    ...[...reported].filter((id) => !now.has(id)).map((id) => ({ id, edited: false })),
+  ];
+}
+
 export function setDraft(drafts: Drafts, item: PausedItemDto, text: string): Drafts {
   const next = new Map(drafts);
   const r = reconcileDraft(item.raw, text);

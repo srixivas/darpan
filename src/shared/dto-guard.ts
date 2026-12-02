@@ -1,0 +1,128 @@
+import { isScope } from "./filter/scope-guard";
+
+// Runtime checks of what the service worker sends. The worker is trusted; these keep a shape
+// drift (or a bug) from reaching components that dereference the fields checked here. They check
+// presence and type of what the UI reads, not every optional detail.
+
+type Obj = Record<string, unknown>;
+
+export const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null;
+export const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+const isStrs = (v: unknown): boolean => Array.isArray(v) && v.every(isStr);
+const opt = (v: unknown, check: (x: unknown) => boolean): boolean => v === undefined || check(v);
+const oneOf =
+  (...values: string[]) =>
+  (v: unknown): boolean =>
+    isStr(v) && values.includes(v);
+
+const isChild = (v: unknown): boolean =>
+  isObject(v) && isStr(v["sessionId"]) && isStr(v["type"]) && isStr(v["url"]);
+
+export function isSessionState(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  switch (v["kind"]) {
+    case "detached":
+      return opt(v["reason"], oneOf("user", "tab-closed", "restricted", "replaced"));
+    case "attaching":
+      return isInt(v["tabId"]);
+    case "attached":
+      return (
+        isInt(v["tabId"]) &&
+        isStr(v["title"]) &&
+        isStr(v["url"]) &&
+        Array.isArray(v["children"]) &&
+        v["children"].every(isChild)
+      );
+    case "error":
+      return isStr(v["message"]) && opt(v["tabId"], isInt);
+    default:
+      return false;
+  }
+}
+
+const isFlags = (v: unknown): boolean =>
+  isObject(v) &&
+  ["preflight", "fromCache", "redirected", "requestBodyIncomplete"].every((k) => isBool(v[k])) &&
+  ["intercepted", "edited", "responseEdited"].every((k) => opt(v[k], isBool));
+
+/** Fields shared by history summaries and full entries. */
+const isEntryBase = (v: Obj): boolean =>
+  isInt(v["id"]) &&
+  isStr(v["requestId"]) &&
+  opt(v["sessionId"], isStr) &&
+  oneOf("page", "iframe", "worker", "service_worker", "other")(v["contextType"]) &&
+  isStr(v["resourceType"]) &&
+  isNum(v["startedAt"]) &&
+  oneOf("pending", "complete", "failed")(v["state"]) &&
+  isFlags(v["flags"]) &&
+  opt(v["durationMs"], isNum) &&
+  opt(v["mimeType"], isStr) &&
+  opt(v["encodedBytes"], isNum) &&
+  opt(v["error"], isStr);
+
+export const isSummary = (v: unknown): boolean =>
+  isObject(v) &&
+  isEntryBase(v) &&
+  isStr(v["method"]) &&
+  isStr(v["url"]) &&
+  opt(v["status"], isInt) &&
+  opt(v["responseBytes"], isNum);
+
+const isHeaders = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((h) => isObject(h) && isStr(h["name"]) && isStr(h["value"]));
+
+const isBody = (v: unknown): boolean =>
+  isObject(v) && isStr(v["base64"]) && opt(v["unavailable"], isStr);
+
+const isMessage = (v: unknown): boolean =>
+  isObject(v) && isStr(v["httpVersion"]) && isHeaders(v["headers"]) && opt(v["body"], isBody);
+
+const isRequest = (v: unknown): boolean =>
+  isMessage(v) && isObject(v) && isStr(v["method"]) && isStr(v["url"]);
+
+const isResponse = (v: unknown): boolean =>
+  isMessage(v) && isObject(v) && isInt(v["status"]) && isStr(v["statusText"]);
+
+export const isEntry = (v: unknown): boolean =>
+  isObject(v) && isEntryBase(v) && isRequest(v["request"]) && opt(v["response"], isResponse);
+
+const isPaused = (v: unknown): boolean =>
+  isObject(v) &&
+  isStr(v["id"]) &&
+  oneOf("request", "response")(v["stage"]) &&
+  isStr(v["method"]) &&
+  isStr(v["url"]) &&
+  isStr(v["resourceType"]) &&
+  isNum(v["pausedAt"]) &&
+  isStr(v["raw"]) &&
+  isBool(v["redirect"]) &&
+  isBool(v["streaming"]) &&
+  isBool(v["hasDraft"]) &&
+  isStrs(v["notes"]) &&
+  isStrs(v["setCookies"]) &&
+  opt(v["status"], isInt) &&
+  opt(v["bodyUnavailable"], isStr);
+
+const isInterceptState = (v: unknown): boolean =>
+  isObject(v) &&
+  isBool(v["requests"]) &&
+  isBool(v["responses"]) &&
+  isInt(v["overflow"]) &&
+  v["overflow"] >= 0 &&
+  isScope(v["scope"]);
+
+export const isIntercept = (v: unknown): boolean =>
+  isObject(v) &&
+  isInterceptState(v["state"]) &&
+  Array.isArray(v["queue"]) &&
+  v["queue"].every(isPaused);
+
+export const isForwardResult = (v: unknown): boolean =>
+  isObject(v) &&
+  isStr(v["id"]) &&
+  isBool(v["ok"]) &&
+  isStrs(v["warnings"]) &&
+  opt(v["error"], isStr);
