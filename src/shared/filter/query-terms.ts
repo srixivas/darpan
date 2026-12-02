@@ -1,0 +1,93 @@
+import { regexRisk } from "./regex-safety";
+import type { FilterError, HasKind, IsKind, StatusRange, Term } from "./query-types";
+import type { Token } from "./query-lex";
+
+/** Bounds the worst case of wildcard matching. */
+const MAX_GLOB_CHARS = 128;
+const IS_KINDS: readonly IsKind[] = ["edited", "intercepted", "failed", "preflight"];
+const HAS_KINDS: readonly string[] = ["params", "body", "cookie"];
+
+type Built = { term: Term } | { error: string };
+
+const fail = (error: string): Built => ({ error });
+
+/** Validates one token and turns it into a typed term. */
+export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
+  if (tok.kind === "text") return { term: { t: "text", value: tok.value.toLowerCase() } };
+  if (tok.kind === "regex") return buildRegex(tok.value);
+  const v = tok.value;
+  if (v === "") return fail(`Missing value after "${tok.key}:"`);
+  if ((tok.key === "host" || tok.key === "path") && v.length > MAX_GLOB_CHARS) {
+    return fail(`Pattern is longer than ${MAX_GLOB_CHARS} characters`);
+  }
+  switch (tok.key) {
+    case "host":
+    case "path":
+      return { term: { t: tok.key, glob: v.toLowerCase() } };
+    case "domain":
+      return { term: { t: "domain", value: v.toLowerCase().replace(/^\.+/, "") } };
+    case "mime":
+      return { term: { t: "mime", value: v.toLowerCase() } };
+    case "method":
+      return { term: { t: "method", methods: v.toUpperCase().split(",").filter(Boolean) } };
+    case "status":
+      return buildStatus(v);
+    case "has":
+      return buildHas(v.toLowerCase());
+    case "is": {
+      const kind = v.toLowerCase();
+      return (IS_KINDS as readonly string[]).includes(kind)
+        ? { term: { t: "is", kind: kind as IsKind } }
+        : fail(`Unknown "is:" value "${clip(v)}". Use ${IS_KINDS.join(", ")}`);
+    }
+    default:
+      return v.toLowerCase() === "scope"
+        ? inScopeAvailable
+          ? { term: { t: "scope" } }
+          : fail("in:scope is not available here")
+        : fail(`Unknown "in:" value "${clip(v)}". Use scope`);
+  }
+}
+
+function buildRegex(source: string): Built {
+  const risk = regexRisk(source);
+  if (risk !== null) return fail(`Regex ${risk}`);
+  try {
+    return { term: { t: "regex", source, re: new RegExp(source, "i") } };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Invalid regex");
+  }
+}
+
+function buildHas(kind: string): Built {
+  if (kind === "params") return { term: { t: "has", kind: kind as HasKind } };
+  return fail(
+    HAS_KINDS.includes(kind)
+      ? `has:${kind} is not available on history rows`
+      : `Unknown "has:" value "${clip(kind)}". Use params`,
+  );
+}
+
+function buildStatus(v: string): Built {
+  const ranges: StatusRange[] = [];
+  for (const part of v.split(",")) {
+    const cls = /^([1-5])xx$/i.exec(part);
+    const range = /^(\d{3})(?:-(\d{3}))?$/.exec(part);
+    if (cls) ranges.push([Number(cls[1]) * 100, Number(cls[1]) * 100 + 99]);
+    else if (range) {
+      const lo = Number(range[1]);
+      const hi = range[2] === undefined ? lo : Number(range[2]);
+      if (lo > hi) return fail(`Status range "${part}" runs backwards`);
+      ranges.push([lo, hi]);
+    } else return fail(`Bad status "${clip(part)}". Use 404, 4xx or 200-299`);
+  }
+  return { term: { t: "status", ranges } };
+}
+
+const clip = (s: string): string => (s.length > 40 ? `${s.slice(0, 40)}...` : s);
+
+export const errorAt = (tok: Token, message: string): FilterError => ({
+  message,
+  start: tok.start,
+  end: tok.end,
+});
