@@ -9,7 +9,12 @@ import type { Cdp, CdpTarget } from "./session/cdp";
 type Sent = { target: CdpTarget; method: string; params?: Record<string, unknown> };
 type Handler = (t: CdpTarget, p: unknown) => void;
 
-function setup() {
+function setup(
+  secret: { peek(): string | null; get(): Promise<string> } = {
+    peek: () => "s3cret",
+    get: async () => "s3cret",
+  },
+) {
   const handlers = new Map<string, Set<Handler>>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
   const sent: Sent[] = [];
@@ -41,7 +46,11 @@ function setup() {
     { target: { tabId: 1, sessionId: "W1" }, type: "worker" },
   ];
 
-  const dispatcher = createFetchDispatcher({ cdp, sessions: () => sessions });
+  const dispatcher = createFetchDispatcher({
+    cdp,
+    sessions: () => sessions,
+    markerSecret: secret,
+  });
   const intercept = createInterceptEngine({
     cdp,
     tabId: () => 1,
@@ -310,5 +319,82 @@ describe("fetch dispatcher coordination", () => {
     const res = await sending;
     expect(res.status).toBe(200);
     expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(true);
+  });
+
+  it("fails an unclaimed marker pause (stale after a worker restart) instead of queueing or leaking it", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "orphan", url: "https://example.com/api?x=1&__darpan=s3cret.stale" });
+
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.failRequest",
+        params: { requestId: "orphan", errorReason: "BlockedByClient" },
+      },
+    ]);
+    expect(h.intercept.queue()).toHaveLength(0);
+  });
+
+  it("leaves a page URL with its own __darpan= param alone (queued, not failed)", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "page-1", url: "https://example.com/x?__darpan=1" });
+    h.emitPause({ requestId: "page-2", url: "https://example.com/x?__darpan=stale" });
+
+    expect(h.sent.filter((s) => s.method === "Fetch.failRequest")).toEqual([]);
+    expect(h.intercept.queue()).toHaveLength(2);
+  });
+
+  it("waits for an unloaded secret before classifying a pause, then fails the orphan", async () => {
+    let loaded: string | null = null;
+    let release: (s: string) => void = () => undefined;
+    const h = setup({
+      peek: () => loaded,
+      get: () =>
+        new Promise<string>((r) => {
+          release = (s) => {
+            loaded = s;
+            r(s);
+          };
+        }),
+    });
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "orphan", url: "https://example.com/api?__darpan=s3cret.stale" });
+    expect(h.sent).toEqual([]);
+    expect(h.intercept.queue()).toHaveLength(0);
+    release("s3cret");
+    await vi.waitFor(() => expect(h.sent.map((s) => s.method)).toEqual(["Fetch.failRequest"]));
+    expect(h.intercept.queue()).toHaveLength(0);
+  });
+
+  it("falls back to the normal path when the secret never loads", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = setup({ peek: () => null, get: () => new Promise<string>(() => undefined) });
+      await h.intercept.recover(1);
+      await h.intercept.setEnabled(true);
+      h.emitPause({ requestId: "p", url: "https://example.com/api?__darpan=whatever" });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(h.intercept.queue()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restore backstop: first recovery sends Fetch.disable even with no persisted records", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    const disables = h.sent.filter((s) => s.method === "Fetch.disable");
+    expect(disables.some((s) => s.target.sessionId === undefined)).toBe(true);
   });
 });

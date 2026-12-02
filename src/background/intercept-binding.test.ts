@@ -226,7 +226,7 @@ describe("attach lifecycle", () => {
     await h.binding.attach(4);
     await flush();
     expect(h.log).toEqual([
-      "setResponses off",
+      "setResponses marked",
       "setEnabled false",
       "releaseAll",
       "manager.attach 4",
@@ -402,7 +402,7 @@ describe("UI commands", () => {
     await h.binding.setResponses(true);
     await h.binding.setScope(SCOPE);
     expect(h.saved).toEqual([
-      ["toggles", { requests: true, responses: false, responseMode: "off" }],
+      ["toggles", { requests: true, responses: false, responseMode: "marked" }],
       ["toggles", { requests: true, responses: false, responseMode: "marked" }],
       ["toggles", { requests: true, responses: true, responseMode: "all" }],
       ["scope", SCOPE],
@@ -419,7 +419,7 @@ describe("UI commands", () => {
     expect(h.binding.getState().requests).toBe(false);
     expect(h.saved.at(-1)).toEqual([
       "toggles",
-      { requests: false, responses: false, responseMode: "off" },
+      { requests: false, responses: false, responseMode: "marked" },
     ]);
   });
 
@@ -441,7 +441,7 @@ describe("UI commands", () => {
     expect(h.binding.getState()).toEqual({
       requests: true,
       responses: false,
-      responseMode: "off",
+      responseMode: "marked",
       scope: SCOPE,
       overflow: 0,
     });

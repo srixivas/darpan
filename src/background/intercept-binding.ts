@@ -100,7 +100,7 @@ export function bindIntercept(deps: {
   /** Nothing may pause between here and the debugger going away (stuck reads, P3b Q7). */
   async function quiesce(): Promise<void> {
     const now = engine.getState();
-    if (now.responseMode !== "off") await engine.setResponses(false, "off");
+    if (now.responseMode === "all") await engine.setResponses(false, "marked");
     if (now.requests) await engine.setEnabled(false);
     await engine.releaseAll();
   }

@@ -137,7 +137,7 @@ describe("enable / disable", () => {
     expect(h.engine.getState()).toEqual({
       requests: true,
       responses: false,
-      responseMode: "off",
+      responseMode: "marked",
       scope: DEFAULT_SCOPE,
       overflow: 0,
     });
@@ -710,6 +710,8 @@ describe("response interception", () => {
 
   it("responseMode off ignores interceptResponse on forward and forgets pending flags", async () => {
     const h = await enabled();
+    await h.engine.setResponses(false, "off");
+    h.clearSent();
     h.pause({ requestId: "a" });
     await h.engine.forward("root:a", undefined, { interceptResponse: true });
     expect(h.sent).toEqual([

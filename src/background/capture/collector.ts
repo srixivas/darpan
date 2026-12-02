@@ -106,7 +106,10 @@ export function createCollector(deps: CollectorDeps): Collector {
     const id = nextId++;
     const queuedReq =
       redirect && skipsRequestExtra(redirect) ? undefined : claimRequestExtra(slot.hops, id);
-    const request = requestFromCdp(p.request, queuedReq?.headers);
+    const cdpRequest = deps.cleanUrl
+      ? { ...p.request, url: deps.cleanUrl(p.request.url) }
+      : p.request;
+    const request = requestFromCdp(cdpRequest, queuedReq?.headers);
     const body = inlineRequestBody(p.request);
     if (body) request.body = body;
     const entry: HistoryEntry = {
