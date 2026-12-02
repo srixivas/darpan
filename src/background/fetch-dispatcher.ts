@@ -1,8 +1,9 @@
 import type { Protocol } from "devtools-protocol";
-import { continueAt } from "./intercept/release";
+import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
 import { CHILD_FETCH_TYPES, fetchTargets } from "./intercept/targets";
 import type { FetchPauseHandler, InterceptFetchBridge } from "./intercept/types";
+import { MARKER_PARAM } from "./repeater/request";
 import type { Cdp, CdpTarget } from "./session/cdp";
 
 export type RepeaterPauseHandler = (
@@ -24,6 +25,15 @@ export interface FetchDispatcher {
     method: "Fetch.enable";
     params: object;
   }>;
+}
+
+/** True for a URL carrying Repeater's marker param, whatever its value. */
+function carriesMarker(url: string): boolean {
+  try {
+    return new URL(url).searchParams.has(MARKER_PARAM);
+  } catch {
+    return false;
+  }
 }
 
 function mergePatterns(
@@ -76,6 +86,14 @@ export function createFetchDispatcher(deps: {
 
   cdp.on("Fetch.requestPaused", (target, p) => {
     if (repeaterHandler?.(target, p)) return;
+    // No live job owns this marker (e.g. the worker restarted mid-send): it must neither reach
+    // the server with the marker nor enter the Intercept queue, so fail it at the request stage.
+    if (p.responseStatusCode === undefined && carriesMarker(p.request.url)) {
+      void terminate(cdp, target, p.requestId).catch((err: unknown) =>
+        log("orphan marker request fail failed", err),
+      );
+      return;
+    }
     if (interceptHandler) {
       interceptHandler(target, p);
       return;

@@ -20,7 +20,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const { cdp } = deps;
   const log = deps.log ?? defaultLog;
   let requests = false;
-  let responseMode: ResponseMode = "off";
+  let responseMode: ResponseMode = "marked";
   const responses = (): boolean => responseMode === "all";
   let scope: Scope = DEFAULT_SCOPE;
   // Records of the previous worker lifetime, read once; no save may land before this load.

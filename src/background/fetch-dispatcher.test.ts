@@ -311,4 +311,29 @@ describe("fetch dispatcher coordination", () => {
     expect(res.status).toBe(200);
     expect(h.sent.some((s) => s.method === "Fetch.disable")).toBe(true);
   });
+
+  it("fails an unclaimed marker pause (stale after a worker restart) instead of queueing or leaking it", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    await h.intercept.setEnabled(true);
+    h.sent.length = 0;
+
+    h.emitPause({ requestId: "orphan", url: "https://example.com/api?x=1&__darpan=stale" });
+
+    expect(h.sent).toEqual([
+      {
+        target: { tabId: 1 },
+        method: "Fetch.failRequest",
+        params: { requestId: "orphan", errorReason: "BlockedByClient" },
+      },
+    ]);
+    expect(h.intercept.queue()).toHaveLength(0);
+  });
+
+  it("restore backstop: first recovery sends Fetch.disable even with no persisted records", async () => {
+    const h = setup();
+    await h.intercept.recover(1);
+    const disables = h.sent.filter((s) => s.method === "Fetch.disable");
+    expect(disables.some((s) => s.target.sessionId === undefined)).toBe(true);
+  });
 });
