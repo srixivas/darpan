@@ -262,6 +262,31 @@ test("follow redirects toggle, error display, and Copy as cURL", async ({
   await expect(ui.getByTestId("repeater-error")).toContainText("not attached");
 });
 
+test("body read timeout shows an error and nothing hangs on subsequent sends", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+
+  await ui.getByTestId("tab-repeater").click();
+  await ui.getByTestId("repeater-new-tab").click();
+
+  const host = new URL(server.url).host;
+  await rewriteRepeaterEditor(ui, () => ["GET /hang-body HTTP/1.1", `Host: ${host}`, "", ""]);
+  await ui.getByTestId("repeater-send").click();
+
+  const response = ui.getByTestId("repeater-response");
+  await expect(response).toContainText("body read timed out", { timeout: 10_000 });
+  await expect(ui.getByTestId("repeater-sending-badge")).toHaveCount(0);
+
+  await rewriteRepeaterEditor(ui, () => ["GET /json HTTP/1.1", `Host: ${host}`, "", ""]);
+  await ui.getByTestId("repeater-send").click();
+  await expect(response).toContainText('"items"');
+});
+
 test("Intercept Send to Repeater keeps item paused; Popup Repeater opens side panel in narrow layout", async ({
   context,
   server,

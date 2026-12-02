@@ -673,13 +673,43 @@ describe("repeater", () => {
     expect(h.repeater.send).not.toHaveBeenCalled();
   });
 
-  it("reports an unexpected repeater rejection as an error on the asking port", async () => {
+  it("reports an unexpected repeater rejection as an error and a repeater.result on the asking port", async () => {
     const h = setup();
     h.repeater.send.mockRejectedValueOnce(new Error("boom"));
     const c = h.connect();
     c.send({ type: "repeater.send", id: "rep-1", raw: "GET /", followRedirects: true });
     await vi.advanceTimersByTimeAsync(0);
-    expect(c.sent).toEqual([{ type: "error", message: "boom" }]);
+    expect(c.sent).toEqual([
+      { type: "error", message: "boom" },
+      {
+        type: "repeater.result",
+        id: "rep-1",
+        result: {
+          status: 0,
+          statusText: "",
+          httpVersion: "",
+          headers: [],
+          timings: { sentAt: expect.any(Number), ms: 0 },
+          size: 0,
+          warnings: [],
+          error: "boom",
+        },
+      },
+    ]);
+  });
+
+  it("does not post repeater.result on rejection if the asking port disconnected while sending", async () => {
+    const h = setup();
+    let rejectSend!: (err: unknown) => void;
+    h.repeater.send.mockImplementationOnce(
+      () => new Promise<RepeaterResultDto>((_r, rej) => (rejectSend = rej)),
+    );
+    const c = h.connect();
+    c.send({ type: "repeater.send", id: "rep-1", raw: "GET /", followRedirects: true });
+    c.drop();
+    rejectSend(new Error("boom"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent.filter((m) => m.type === "repeater.result")).toEqual([]);
   });
 
   it("does not post repeater.result if the asking port disconnected while sending", async () => {

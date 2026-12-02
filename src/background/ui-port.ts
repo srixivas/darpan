@@ -201,9 +201,30 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
             followRedirects: msg.followRedirects,
             ...(msg.scheme !== undefined && { scheme: msg.scheme }),
           })
-          .then((result) => {
-            if (ports.has(port)) post(port, { type: "repeater.result", id: msg.id, result });
-          }, reportFailure(port));
+          .then(
+            (result) => {
+              if (ports.has(port)) post(port, { type: "repeater.result", id: msg.id, result });
+            },
+            (err: unknown) => {
+              reportFailure(port)(err);
+              if (!ports.has(port)) return;
+              const error = err instanceof Error ? err.message : String(err);
+              post(port, {
+                type: "repeater.result",
+                id: msg.id,
+                result: {
+                  status: 0,
+                  statusText: "",
+                  httpVersion: "",
+                  headers: [],
+                  timings: { sentAt: Date.now(), ms: 0 },
+                  size: 0,
+                  warnings: [],
+                  error,
+                },
+              });
+            },
+          );
         return;
     }
   }
