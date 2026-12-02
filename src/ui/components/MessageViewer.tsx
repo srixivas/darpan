@@ -6,6 +6,7 @@ import { EditorView, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import type { Language } from "../format/message-view";
 import { editorTheme, followTheme } from "./cm-theme";
+import { convertMenu } from "./convert-menu";
 
 const LANGS: Record<Language, () => Extension> = {
   json: json,
@@ -32,6 +33,7 @@ export function MessageViewer({ text, language, testId }: Props) {
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           EditorView.lineWrapping,
+          convertMenu,
           editorTheme(),
           lang.current.of(LANGS[language]()),
         ],

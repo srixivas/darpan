@@ -6,6 +6,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { editorTheme, followTheme } from "../../components/cm-theme";
 import { editorKeymap } from "../../format/raw-keys";
 import { rawLanguage } from "../../format/raw-lang";
+import { convertMenu } from "../../components/convert-menu";
 
 type Props = {
   /** Text the editor opens with (the draft, or the original). */
@@ -32,6 +33,7 @@ export function RawEditor({ initial, original, edited, onChange }: Props) {
           lineNumbers(),
           rawLanguage,
           EditorView.lineWrapping,
+          convertMenu,
           history(),
           highlightSelectionMatches(),
           // Enter is bound explicitly (plain newline, no auto-indent); the shared keymap has no Enter.
