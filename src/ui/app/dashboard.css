@@ -248,3 +248,13 @@ button.bd-row {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+.pattern-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.seg:focus-visible {
+  outline: 2px solid var(--focus);
+}

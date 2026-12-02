@@ -8,6 +8,7 @@ import {
   type Range,
 } from "../../state/dashboard-state";
 import { filterInput } from "../../state/history-filter";
+import { ClassPatterns } from "./classes";
 import { Breakdown } from "./Breakdown";
 import { ClassLegend, RateChart } from "./RateChart";
 import { SummaryCards } from "./SummaryCards";
@@ -18,6 +19,7 @@ export function DashboardTab() {
   const q = filterInput.value.trim();
   return (
     <section class="dash" aria-label="Dashboard" data-testid="dashboard">
+      <ClassPatterns />
       <div class="dash-bar">
         <div class="seg-group" role="group" aria-label="Time range">
           {RANGES.map((r: Range) => (
@@ -59,10 +61,26 @@ export function DashboardTab() {
           <RateChart bins={v.bins} minutes={range.value} />
           <ClassLegend byClass={v.stats.byClass} />
           <div class="breakdowns">
-            <Breakdown kind="code" title="Status codes" items={v.stats.codes} />
-            <Breakdown kind="host" title="Hosts" items={v.stats.hosts} />
-            <Breakdown kind="method" title="Methods" items={v.stats.methods} />
-            <Breakdown kind="mime" title="MIME types" items={v.stats.mimes} />
+            <Breakdown
+              kind="code"
+              title={`Status codes, last ${v.stats.window} requests`}
+              items={v.stats.codes}
+            />
+            <Breakdown
+              kind="host"
+              title={`Hosts, last ${v.stats.window} requests`}
+              items={v.stats.hosts}
+            />
+            <Breakdown
+              kind="method"
+              title={`Methods, last ${v.stats.window} requests`}
+              items={v.stats.methods}
+            />
+            <Breakdown
+              kind="mime"
+              title={`MIME types, last ${v.stats.window} requests`}
+              items={v.stats.mimes}
+            />
           </div>
         </>
       )}

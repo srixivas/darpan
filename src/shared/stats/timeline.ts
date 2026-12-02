@@ -24,7 +24,7 @@ export class Timeline {
   secondOf(startedAt: number, now: number): number {
     if (!Number.isFinite(startedAt) || !Number.isFinite(now)) return NO_SLOT;
     // A start in the future (skewed clock) lands in the current second instead of a future one.
-    const at = startedAt > now + SKEW_MS ? now : Math.min(startedAt, now + SKEW_MS);
+    const at = startedAt > now + SKEW_MS ? now : startedAt;
     const sec = Math.floor(at / 1000);
     return sec < Math.floor(now / 1000) - SLOTS + 1 ? NO_SLOT : sec;
   }

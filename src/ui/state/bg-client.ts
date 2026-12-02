@@ -68,11 +68,11 @@ function handle(msg: BgToUi): void {
       {
         const before = history.value;
         history.value = applyUpserts(before, msg.upserts);
-        emitHistoryChange({
-          kind: "upserts",
-          upserts: msg.upserts,
-          evicted: evictedIds(before, history.value),
-        });
+        const { byId } = history.value;
+        // Rows inserted and trimmed in one batch never reach the store; listeners must forget them too.
+        const evicted = evictedIds(before, history.value);
+        for (const u of msg.upserts) if (!byId.has(u.id)) evicted.push(u.id);
+        emitHistoryChange({ kind: "upserts", upserts: msg.upserts, evicted });
       }
       break;
     case "entry":

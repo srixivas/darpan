@@ -111,3 +111,40 @@ test("narrow dashboard shows the same counters at 360 px without horizontal scro
     .evaluate((el) => el.scrollWidth > el.clientWidth);
   expect(overflow).toBe(false);
 });
+
+test("chart segments filter History by click and by keyboard", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await context.newPage();
+  await target.goto(`${server.url}/json`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await hit(target, "/limited", 7);
+  await hit(target, "/error", 2);
+  await expect(ui.getByTestId("history-row")).toHaveCount(9);
+  await ui.getByTestId("tab-dashboard").click();
+
+  const seg4 = ui.getByTestId("seg-4xx").first();
+  await expect(seg4).toHaveAttribute("role", "button");
+  await expect(seg4).toHaveAttribute(
+    "aria-label",
+    /^4xx client error: \d+ requests, filter History$/,
+  );
+  await seg4.click();
+  await expect(ui.getByTestId("filter-input")).toHaveValue("status:4xx");
+  await expect(ui.getByTestId("history-row")).toHaveCount(2);
+
+  await ui.getByTestId("tab-dashboard").click();
+  const seg5 = ui.getByTestId("seg-5xx").first();
+  await seg5.focus();
+  await ui.keyboard.press("Enter");
+  await expect(ui.getByTestId("filter-input")).toHaveValue("status:5xx");
+  await expect(ui.getByTestId("history-row")).toHaveCount(2);
+
+  await ui.getByTestId("tab-dashboard").click();
+  await ui.getByTestId("seg-4xx").first().focus();
+  await ui.keyboard.press("Space");
+  await expect(ui.getByTestId("filter-input")).toHaveValue("status:4xx");
+});

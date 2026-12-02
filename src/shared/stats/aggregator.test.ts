@@ -80,14 +80,34 @@ describe("aggregator", () => {
     expect(a.series(5).reduce((n, b) => n + (b.counts[3] as number), 0)).toBe(1);
   });
 
-  it("removes evicted entries and forgets unknown ids", () => {
+  it("eviction shrinks the breakdowns but never lowers the session counters", () => {
     const a = fresh();
-    a.apply([mk(1), mk(2, { status: 404 })]);
-    a.remove([1, 99]);
+    a.apply([mk(1, { status: 429 }), mk(2, { status: 404 }), mk(3, { status: 500 })]);
+    a.remove([1, 2, 99]);
     const s = a.snapshot();
-    expect(s.total).toBe(1);
+    expect(s.total).toBe(3);
+    expect(s.window).toBe(1);
+    expect(s.count429).toBe(1);
+    expect(s.last429At).toBe(NOW);
+    expect(s.errors).toBe(3);
     expect(s.hosts).toEqual([{ key: "example.com", count: 1 }]);
-    expect(s.byClass[0]).toBe(0);
+    expect(a.series(5).reduce((n, b) => n + b.counts.reduce((x, y) => x + y, 0), 0)).toBe(3);
+  });
+
+  it("keeps a true 60 minute series and totals beyond 5000 rows", () => {
+    const a = fresh();
+    for (let m = 0; m < 50; m++) {
+      clock = NOW + m * 60_000;
+      const batch = Array.from({ length: 200 }, (_, i) => mk(m * 200 + i + 1));
+      a.apply(batch);
+      // The 5000-row History ring would hold only the newest rows.
+      if (m * 200 + 200 > 5000)
+        a.remove(Array.from({ length: 200 }, (_, i) => (m - 25) * 200 + i + 1));
+    }
+    const s = a.snapshot();
+    expect(s.total).toBe(10_000);
+    expect(s.window).toBeLessThanOrEqual(5000);
+    expect(a.series(60).reduce((n, b) => n + (b.counts[0] as number), 0)).toBe(10_000);
   });
 
   it("handles a burst of 5000 entries and big batches quickly", () => {
@@ -158,6 +178,7 @@ describe("aggregator", () => {
     // An entry that stops matching leaves the totals.
     a.apply([mk(2, { status: 200 })]);
     expect(a.snapshot().total).toBe(2);
+    expect(a.snapshot().window).toBe(2);
     a.rebuild(rows, null);
     expect(a.snapshot().total).toBe(3);
   });

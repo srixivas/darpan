@@ -20,7 +20,10 @@ export type TimeBin = {
 };
 
 export type StatsSnapshot = {
+  /** Requests seen this session (not lowered by History eviction). */
   total: number;
+  /** Rows still held, which the breakdowns describe. */
+  window: number;
   /** Mean requests per second over the last few seconds. */
   rate: number;
   /** 4xx, 5xx and failed requests. */

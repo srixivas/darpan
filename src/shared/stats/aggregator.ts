@@ -31,10 +31,10 @@ function top(map: ReadonlyMap<string, number>, n: number): Counted[] {
 }
 
 /**
- * Running totals over history rows. Each upsert or eviction costs O(1); nothing walks the whole
- * history on an event. A row's last contribution is remembered so a change (pending to complete)
- * swaps it instead of double counting. The 429 time is a high-water mark: removing the newest
- * 429 leaves it, because finding the next one would need a rescan.
+ * Session totals and the time series are cumulative: eviction from History never lowers them. The
+ * host, method, status-code and MIME breakdowns describe only the rows still held (`window`).
+ * Each upsert or eviction costs O(1); nothing walks the whole history on an event. A row's last contribution is remembered so a change (pending to complete)
+ * swaps it instead of double counting. The 429 time is a high-water mark.
  */
 export function createAggregator<E extends StatsEntry = StatsEntry>(
   options: AggregatorOptions = {},
@@ -48,17 +48,16 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
   const codes = new Map<string, number>();
   const mimes = new Map<string, number>();
   const latency = new Array<number>(LATENCY_BUCKETS).fill(0);
+  let total = 0;
   let count429 = 0;
   let last429At: number | null = null;
   let filter: StatsFilter<E> | null = null;
 
-  const change = (c: Contribution, by: 1 | -1): void => {
+  /** Session totals: fed by every upsert and never lowered when a row leaves the History ring. */
+  const cumulative = (c: Contribution, by: 1 | -1): void => {
+    total += by;
     timeline.add(c.sec, c.cls, by);
     byClass[c.cls] = (byClass[c.cls] as number) + by;
-    bump(hosts, c.host, by);
-    bump(methods, c.method, by);
-    if (c.code !== "") bump(codes, c.code, by);
-    bump(mimes, c.mime, by);
     if (c.lat >= 0) latency[c.lat] = (latency[c.lat] as number) + by;
     if (c.at429 !== null) {
       count429 += by;
@@ -66,11 +65,28 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     }
   };
 
-  const drop = (id: number): void => {
+  /** Breakdowns cover only the rows still in the ring, so they shrink on eviction. */
+  const inRing = (c: Contribution, by: 1 | -1): void => {
+    bump(hosts, c.host, by);
+    bump(methods, c.method, by);
+    if (c.code !== "") bump(codes, c.code, by);
+    bump(mimes, c.mime, by);
+  };
+
+  /** The row left History: the breakdowns forget it, the session totals keep it. */
+  const retire = (id: number): void => {
     const old = rows.get(id);
     if (old === undefined) return;
     rows.delete(id);
-    change(old, -1);
+    inRing(old, -1);
+  };
+
+  /** The row no longer counts at all (it stopped matching the filter). */
+  const drop = (id: number): void => {
+    const old = rows.get(id);
+    if (old === undefined) return;
+    cumulative(old, -1);
+    retire(id);
   };
 
   const upsert = (e: E, now: number): void => {
@@ -78,7 +94,8 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     if (filter !== null && !filter(e)) return;
     const c = contribution(e, timeline.secondOf(e.startedAt, now));
     rows.set(e.id, c);
-    change(c, 1);
+    cumulative(c, 1);
+    inRing(c, 1);
   };
 
   const reset = (): void => {
@@ -86,8 +103,10 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     for (const m of [hosts, methods, codes, mimes]) m.clear();
     byClass.fill(0);
     latency.fill(0);
+    total = 0;
     count429 = 0;
     last429At = null;
+    timeline.clear();
   };
 
   return {
@@ -96,13 +115,12 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
       for (const e of entries) upsert(e, now);
     },
     remove(ids: readonly number[]): void {
-      for (const id of ids) drop(id);
+      for (const id of ids) retire(id);
     },
     reset,
     /** Replaces the data with `all` (the one full pass, on opening or a filter change). */
     rebuild(all: Iterable<E>, next: StatsFilter<E> | null): void {
       reset();
-      timeline.clear();
       filter = next;
       const now = clock();
       for (const e of all) upsert(e, now);
@@ -113,7 +131,8 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     snapshot(n = DEFAULT_TOP): StatsSnapshot {
       const now = clock();
       return {
-        total: rows.size,
+        total,
+        window: rows.size,
         rate: timeline.sum(now, RATE_WINDOW_S) / RATE_WINDOW_S,
         errors: (byClass[2] as number) + (byClass[3] as number) + (byClass[4] as number),
         status5xx: byClass[3] as number,

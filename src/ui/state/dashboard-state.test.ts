@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   now = T0;
   history.value = emptyStore();
+  emitHistoryChange({ kind: "reset" });
   filterInput.value = "";
   followFilter.value = false;
   range.value = 5;
@@ -61,7 +62,8 @@ describe("dashboard state", () => {
     expect(view.value?.stats.status5xx).toBe(1);
     emitHistoryChange({ kind: "upserts", upserts: [], evicted: [1] });
     vi.advanceTimersByTime(TICK_MS);
-    expect(view.value?.stats.total).toBe(2);
+    expect(view.value?.stats.total).toBe(3);
+    expect(view.value?.stats.window).toBe(2);
     stop();
   });
 
@@ -105,12 +107,26 @@ describe("dashboard state", () => {
     stop();
   });
 
-  it("stops listening once closed", () => {
+  it("keeps counting while closed, so totals survive switching tabs", () => {
     const stop = startDashboard(() => now);
     stop();
     emitHistoryChange({ kind: "upserts", upserts: [row(9)], evicted: [] });
     vi.advanceTimersByTime(TICK_MS * 4);
     expect(view.value?.stats.total).toBe(0);
+    const again = startDashboard(() => now);
+    expect(view.value?.stats.total).toBe(1);
+    again();
+  });
+
+  it("eviction from History does not lower the counters", () => {
+    load([row(1, 429), row(2)]);
+    const stop = startDashboard(() => now);
+    emitHistoryChange({ kind: "upserts", upserts: [row(3)], evicted: [1] });
+    vi.advanceTimersByTime(TICK_MS);
+    expect(view.value?.stats.total).toBe(3);
+    expect(view.value?.stats.count429).toBe(1);
+    expect(view.value?.stats.window).toBe(2);
+    stop();
   });
 
   it("applyToHistory sets the query and opens History", () => {

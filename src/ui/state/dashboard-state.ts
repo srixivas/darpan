@@ -3,6 +3,7 @@ import type { HistorySummaryDto } from "../../shared/dto";
 import { createAggregator } from "../../shared/stats/aggregator";
 import type { StatsSnapshot, TimeBin } from "../../shared/stats/types";
 import { history } from "./bg-client";
+import type { Predicate } from "../../shared/filter/query";
 import { filterInput, activePredicate } from "./history-filter";
 import { onHistoryChange } from "./history-events";
 import { pickSection } from "./nav";
@@ -25,37 +26,41 @@ export function applyToHistory(query: string): void {
   pickSection("History");
 }
 
-/**
- * Feeds the aggregator from history changes while the dashboard is open and publishes a view at
- * most every TICK_MS, and only when something changed or the clock moved to a new second.
- */
+let clockFn: () => number = Date.now;
+const agg = createAggregator<HistorySummaryDto>({ clock: () => clockFn() });
+let dirty = true;
+let filterInUse: Predicate | null = null;
+
+const rebuild = (): void => {
+  agg.rebuild(history.peek().byId.values(), filterInUse);
+  dirty = true;
+};
+
+// Always listening, so the session totals keep counting while another tab is showing.
+onHistoryChange((change) => {
+  if (change.kind === "reset") return rebuild();
+  agg.apply(change.upserts);
+  agg.remove(change.evicted);
+  dirty = true;
+});
+
+// Only Follow filter makes the predicate matter, so a regex answer arriving does not trigger a pass otherwise.
+effect(() => {
+  const next = followFilter.value ? activePredicate.value : null;
+  if (next === filterInUse) return;
+  filterInUse = next;
+  rebuild();
+});
+effect(() => {
+  void range.value;
+  dirty = true;
+});
+
+/** Publishes a view at most every TICK_MS, and only when something changed or a new second began. */
 export function startDashboard(clock: () => number = Date.now): () => void {
-  const agg = createAggregator<HistorySummaryDto>({ clock });
-  let dirty = true;
+  clockFn = clock;
   let lastSecond = -1;
-
-  const rebuild = (): void => {
-    const p = followFilter.peek() ? activePredicate.peek() : null;
-    agg.rebuild(history.peek().byId.values(), p);
-    dirty = true;
-  };
-  const stopFeed = onHistoryChange((change) => {
-    if (change.kind === "reset") return rebuild();
-    agg.remove(change.evicted);
-    agg.apply(change.upserts);
-    dirty = true;
-  });
-  // Runs now and whenever the follow switch or the compiled filter changes.
-  const stopFilter = effect(() => {
-    void followFilter.value;
-    void activePredicate.value;
-    rebuild();
-  });
-  const stopRange = effect(() => {
-    void range.value;
-    dirty = true;
-  });
-
+  dirty = true;
   const tick = (): void => {
     const now = clock();
     const second = Math.floor(now / 1000);
@@ -68,8 +73,6 @@ export function startDashboard(clock: () => number = Date.now): () => void {
   const timer = setInterval(tick, TICK_MS);
   return () => {
     clearInterval(timer);
-    stopFeed();
-    stopFilter();
-    stopRange();
+    clockFn = Date.now;
   };
 }

@@ -13,26 +13,31 @@ export const CLASS_STYLE: Record<
   other: { token: "--s1xx", pattern: "dash-p-vert", label: "pending or other" },
 };
 
-/** SVG patterns drawn over a class colour, in the page background colour. */
+/**
+ * SVG patterns drawn over a class colour, in the page background colour. Rendered once per page,
+ * in a zero-size svg, so every chart and swatch references the same unique ids.
+ */
 export function ClassPatterns() {
   const mark = { stroke: "var(--bg)", "stroke-width": 1, opacity: 0.7 };
   return (
-    <defs>
-      <pattern id="dash-p-diag" width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M0 4 L4 0" {...mark} />
-      </pattern>
-      <pattern id="dash-p-dots" width="4" height="4" patternUnits="userSpaceOnUse">
-        <circle cx="2" cy="2" r="0.8" fill="var(--bg)" opacity="0.7" />
-      </pattern>
-      <pattern id="dash-p-cross" width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M0 0 L4 4 M4 0 L0 4" {...mark} />
-      </pattern>
-      <pattern id="dash-p-horiz" width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M0 2 H4" {...mark} />
-      </pattern>
-      <pattern id="dash-p-vert" width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M2 0 V4" {...mark} />
-      </pattern>
-    </defs>
+    <svg class="pattern-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="dash-p-diag" width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M0 4 L4 0" {...mark} />
+        </pattern>
+        <pattern id="dash-p-dots" width="4" height="4" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="0.8" fill="var(--bg)" opacity="0.7" />
+        </pattern>
+        <pattern id="dash-p-cross" width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M0 0 L4 4 M4 0 L0 4" {...mark} />
+        </pattern>
+        <pattern id="dash-p-horiz" width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M0 2 H4" {...mark} />
+        </pattern>
+        <pattern id="dash-p-vert" width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M2 0 V4" {...mark} />
+        </pattern>
+      </defs>
+    </svg>
   );
 }
