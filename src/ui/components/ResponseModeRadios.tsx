@@ -13,6 +13,12 @@ const LABELS: Record<ResponseMode, string> = {
   all: "All",
 };
 
+const HINTS: Record<ResponseMode, string> = {
+  off: "Off: never pause responses; the per-request response controls are disabled",
+  marked: "Marked only: pause the response only for requests you tick or forward with response",
+  all: "All: pause every response",
+};
+
 export type ResponseModeRadiosProps = {
   /** Called synchronously inside the user-gesture handler before sending the command. */
   onBeforeSend?: (mode: ResponseMode) => void;
@@ -35,7 +41,7 @@ export function ResponseModeRadios({ onBeforeSend }: ResponseModeRadiosProps) {
         Responses:
       </span>
       {RESPONSE_MODES.map((value) => (
-        <label key={value}>
+        <label key={value} title={HINTS[value]}>
           <input
             type="radio"
             name="intercept-responses"

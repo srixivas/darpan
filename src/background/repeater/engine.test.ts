@@ -12,6 +12,7 @@ function harness(
   opts: {
     tabId?: number | null;
     tabUrl?: string | null;
+    tabUrlThrows?: boolean;
     maxBodyBytes?: number;
     readTimeoutMs?: number;
   } = {},
@@ -52,7 +53,10 @@ function harness(
   const engine = createRepeaterEngine({
     cdp,
     tabId: () => tabId,
-    tabUrl: () => tabUrl,
+    tabUrl: () => {
+      if (opts.tabUrlThrows) throw new Error("No tab with id: 1");
+      return tabUrl;
+    },
     now: () => clock,
     makeToken: () => `tok${seq++}`,
     ...(opts.maxBodyBytes !== undefined && { maxBodyBytes: opts.maxBodyBytes }),
@@ -104,6 +108,15 @@ describe("repeater engine validation and errors", () => {
       followRedirects: false,
     });
     expect(res).toMatchObject({ status: 0, size: 0, error: "not attached to a tab" });
+    expect(h.sent).toEqual([]);
+  });
+
+  it("resolves with an error result (never rejects) when the tab URL lookup throws", async () => {
+    const h = harness({ tabUrlThrows: true });
+    const res = await h.engine.send("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", {
+      followRedirects: false,
+    });
+    expect(res).toMatchObject({ status: 0, error: "No tab with id: 1" });
     expect(h.sent).toEqual([]);
   });
 

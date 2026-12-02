@@ -40,7 +40,7 @@ const isToggles = (v: unknown): v is Toggles =>
   ((v as Toggles).responseMode === undefined || isResponseMode((v as Toggles).responseMode));
 
 function normalize(t: Toggles): ResolvedToggles {
-  const responseMode = t.responseMode ?? (t.responses ? "all" : "off");
+  const responseMode = t.responseMode ?? (t.responses ? "all" : "marked");
   return { requests: t.requests, responses: responseMode === "all", responseMode };
 }
 
@@ -48,7 +48,7 @@ export function createWish(
   settings: InterceptSettings,
   log: (msg: string, err: unknown) => void,
 ): Wish {
-  let wanted: ResolvedToggles = { requests: false, responses: false, responseMode: "off" };
+  let wanted: ResolvedToggles = { requests: false, responses: false, responseMode: "marked" };
   // A UI choice made before the load must not be overwritten by it.
   const touched = { toggles: false, scope: false };
   const listeners = new Set<() => void>();

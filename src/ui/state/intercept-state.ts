@@ -29,7 +29,7 @@ export const intercept = signal<InterceptSnapshotDto>({
   state: {
     requests: false,
     responses: false,
-    responseMode: "off",
+    responseMode: "marked",
     scope: DEFAULT_SCOPE,
     overflow: 0,
   },

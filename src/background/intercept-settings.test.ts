@@ -28,7 +28,8 @@ describe("createWish", () => {
     wish.onChange(l);
     await wish.load(applyScope);
     expect(applyScope).toHaveBeenCalledWith(SCOPE);
-    expect(wish.get()).toEqual({ requests: true, responses: false, responseMode: "off" });
+    // Legacy `responses:false` meant "per-item only", which is now "marked", not "off".
+    expect(wish.get()).toEqual({ requests: true, responses: false, responseMode: "marked" });
     expect(l).toHaveBeenCalledTimes(1);
   });
 
@@ -56,8 +57,8 @@ describe("createWish", () => {
     const log = vi.fn();
     await createWish(settings({}, true), log).load(applyScope);
     expect(applyScope).not.toHaveBeenCalled();
-    expect(bad.get()).toEqual({ requests: false, responses: false, responseMode: "off" });
-    expect(badMode.get()).toEqual({ requests: false, responses: false, responseMode: "off" });
+    expect(bad.get()).toEqual({ requests: false, responses: false, responseMode: "marked" });
+    expect(badMode.get()).toEqual({ requests: false, responses: false, responseMode: "marked" });
     expect(log).toHaveBeenCalledWith("loading settings failed", expect.any(Error));
   });
 

@@ -9,6 +9,12 @@ export const MAX_TAB_NAME_CHARS = 100;
 export const MAX_WARNING_CHARS = 500;
 export const MAX_PERSIST_BODY_BYTES = 256 * 1024;
 export const PERSIST_DEBOUNCE_MS = 400;
+/** Total size of the single storage key, in serialized characters (about bytes). */
+export const MAX_PERSIST_BYTES = 5 * 1024 * 1024;
+export const MAX_PERSIST_HEADERS = 100;
+export const MAX_PERSIST_HEADER_VALUE_CHARS = 4096;
+/** A history entry's request is a record of what was sent; the editable current one may be larger. */
+export const MAX_HISTORY_RAW_CHARS = 256 * 1024;
 
 export type RepeaterHistoryEntry = {
   raw: string;
@@ -58,7 +64,24 @@ export function base64ByteLength(b64: string): number {
   return Math.floor((len * 3) / 4) - pad;
 }
 
-export function sanitizeResultForStorage(result: RepeaterResultDto): RepeaterResultDto {
+function capHeaders(headers: RepeaterResultDto["headers"]): RepeaterResultDto["headers"] {
+  if (
+    headers.length <= MAX_PERSIST_HEADERS &&
+    headers.every((h) => h.value.length <= MAX_PERSIST_HEADER_VALUE_CHARS)
+  ) {
+    return headers;
+  }
+  return headers.slice(0, MAX_PERSIST_HEADERS).map((h) => ({
+    ...h,
+    value: h.value.slice(0, MAX_PERSIST_HEADER_VALUE_CHARS),
+  }));
+}
+
+export function sanitizeResultForStorage(input: RepeaterResultDto): RepeaterResultDto {
+  const result =
+    capHeaders(input.headers) === input.headers
+      ? input
+      : { ...input, headers: capHeaders(input.headers) };
   const body = result.body;
   if (!body) return result;
   if (body.unavailable !== undefined) {
@@ -75,6 +98,73 @@ export function sanitizeResultForStorage(result: RepeaterResultDto): RepeaterRes
   return result;
 }
 
+const encoder = new TextEncoder();
+/** Size as chrome.storage sees it: UTF-8 bytes of the serialized value. */
+const sizeOf = (v: unknown): number => encoder.encode(JSON.stringify(v)).length;
+
+/** Cuts at a code-point boundary so a surrogate pair is never split. */
+function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
+const SHORTENED = "Request was shortened to fit browser storage.";
+
+function shortenRaws(tabs: RepeaterTab[], max: number): RepeaterTab[] {
+  return tabs.map((t) =>
+    t.raw.length <= max
+      ? t
+      : {
+          ...t,
+          raw: cutText(t.raw, max),
+          warning: [t.warning, SHORTENED].filter(Boolean).join(" ").slice(0, MAX_WARNING_CHARS),
+        },
+  );
+}
+
+/**
+ * Keeps the persisted state under MAX_PERSIST_BYTES: oldest history entries (by send time) go
+ * first; if the current requests alone are still too big they are shortened, re-measuring until
+ * the serialized state fits, and the user is told via the tab warning.
+ */
+function fitBudget(
+  input: RepeaterTab[],
+  wrap: (tabs: RepeaterTab[]) => PersistedRepeater,
+): RepeaterTab[] {
+  let tabs = input;
+  // The whole stored object counts, not just the tabs.
+  let total = sizeOf(wrap(tabs));
+  while (total > MAX_PERSIST_BYTES) {
+    let victim = -1;
+    let oldest = Infinity;
+    tabs.forEach((t, i) => {
+      const first = t.history[0]?.result.timings.sentAt;
+      if (first !== undefined && first < oldest) {
+        oldest = first;
+        victim = i;
+      }
+    });
+    if (victim < 0) break;
+    const dropped = tabs[victim]?.history[0];
+    tabs = tabs.map((t, i) =>
+      i === victim ? { ...t, history: t.history.slice(1), cursor: t.cursor - 1 } : t,
+    );
+    total -= sizeOf(dropped) + 1;
+  }
+  let share = Math.floor(MAX_PERSIST_BYTES / Math.max(1, tabs.length));
+  let fitted = tabs;
+  while (total > MAX_PERSIST_BYTES && share > 0) {
+    fitted = shortenRaws(tabs, share);
+    total = sizeOf(wrap(fitted));
+    share = Math.floor(share / 2);
+  }
+  return fitted.map((t) => ({
+    ...t,
+    cursor: t.history.length === 0 ? -1 : Math.max(0, Math.min(t.history.length - 1, t.cursor)),
+  }));
+}
+
 export function sanitizePersisted(
   snapshot: PersistedRepeater,
   writerId: string,
@@ -85,14 +175,14 @@ export function sanitizePersisted(
     raw: capRaw(tab.raw),
     ...(tab.warning !== undefined && { warning: tab.warning.slice(0, MAX_WARNING_CHARS) }),
     history: capHistory(tab.history).map((entry) => ({
-      raw: capRaw(entry.raw),
+      raw: entry.raw.slice(0, MAX_HISTORY_RAW_CHARS),
       result: sanitizeResultForStorage(entry.result),
     })),
   }));
-  const fixedTabs = tabs.map((tab) => ({
-    ...tab,
-    cursor:
-      tab.history.length === 0 ? -1 : Math.max(0, Math.min(tab.history.length - 1, tab.cursor)),
+  const fixedTabs = fitBudget(tabs, (ts) => ({
+    tabs: ts,
+    activeTabId: snapshot.activeTabId,
+    writer: writerId,
   }));
   const activeValid =
     snapshot.activeTabId !== null && fixedTabs.some((t) => t.id === snapshot.activeTabId);
