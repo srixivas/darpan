@@ -52,7 +52,7 @@ const pausedBase = {
   url: "https://example.com/",
   resourceType: "Fetch",
   pausedAt: 1,
-  raw: "GET / HTTP/1.1\r\n\r\n",
+  rev: 0,
   redirect: false,
   streaming: false,
   hasDraft: false,
