@@ -1,5 +1,5 @@
 import { activeTab } from "../state/active-tab";
-import { online, send, session } from "../state/bg-client";
+import { online, requestAttach, send, session } from "../state/bg-client";
 import { hostOf, tabRelation } from "../state/layout";
 import { describeSession } from "./attach-state";
 import { BgError } from "./BgError";
@@ -33,7 +33,7 @@ export function CurrentTab() {
             class="primary"
             data-testid="attach-this-tab"
             disabled={off}
-            onClick={() => send({ type: "attach", tabId: tab.id })}
+            onClick={() => requestAttach(tab.id)}
           >
             Attach to this tab
           </button>
@@ -60,7 +60,7 @@ export function CurrentTab() {
             class="primary"
             data-testid="switch-tab-button"
             disabled={off}
-            onClick={() => send({ type: "attach", tabId: tab.id })}
+            onClick={() => requestAttach(tab.id)}
           >
             Switch
           </button>

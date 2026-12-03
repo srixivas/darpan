@@ -193,4 +193,4 @@ export type IconAction = (typeof ICON_ACTIONS)[number];
 export const SURFACES = ["dashboard", "sidepanel", "popup"] as const;
 export type Surface = (typeof SURFACES)[number];
 
-export type UiSettingsDto = { iconAction: IconAction };
+export type UiSettingsDto = { iconAction: IconAction; responsibleUseAcked: boolean };

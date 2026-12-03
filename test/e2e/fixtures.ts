@@ -1,5 +1,13 @@
-import { test as base, expect, chromium, type BrowserContext, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  chromium,
+  type BrowserContext,
+  type Page,
+  type Worker,
+} from "@playwright/test";
 import path from "node:path";
+import { ACK_STORAGE_KEY, CURRENT_ACK_VERSION } from "../../src/shared/responsible-use/ack";
 import { startTestServer } from "../server/server";
 
 const DIST = path.resolve(import.meta.dirname, "../../dist");
@@ -34,12 +42,25 @@ export const test = base.extend<Fixtures>({
   },
   openUi: async ({ context, extensionId }, use) => {
     await use(async () => {
+      const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+      await preAckResponsibleUse(sw);
       const page = await context.newPage();
       await page.goto(`chrome-extension://${extensionId}/src/ui/index.html`);
       return page;
     });
   },
 });
+
+export async function preAckResponsibleUse(sw: Worker): Promise<void> {
+  await sw.evaluate(
+    async ({ key, version }) => {
+      await chrome.storage.local.set({
+        [key]: { ackVersion: version, ackedAt: Date.now() },
+      });
+    },
+    { key: ACK_STORAGE_KEY, version: CURRENT_ACK_VERSION },
+  );
+}
 /** Select the given tab in the attach bar, click Attach and wait for the attached state. */
 export async function attachTo(ui: Page, target: Page): Promise<void> {
   const option = ui.getByTestId("attach-select").locator("option", { hasText: target.url() });

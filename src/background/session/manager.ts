@@ -47,15 +47,19 @@ export interface SessionManager {
   onState(l: (s: SessionState) => void): () => void;
 }
 
-export function createSessionManager(deps: {
+export interface SessionManagerDeps {
   cdp: Cdp;
   attachApi: AttachApi;
   store: SessionStore;
   tabs: TabInfo;
   tabEvents?: TabEvents;
   childSetupExtras?: ChildSetupExtras;
-}): SessionManager {
+  canAttach?: () => boolean;
+}
+
+export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const { cdp, attachApi, store, tabs, tabEvents, childSetupExtras } = deps;
+  const canAttach = deps.canAttach ?? (() => true);
   let state: SessionState = { kind: "detached" };
   let tabId: number | null = null;
   // Keyed by sessionId: contextOf runs for every captured request.
@@ -151,6 +155,11 @@ export function createSessionManager(deps: {
     });
 
   function attach(id: number): Promise<void> {
+    if (!canAttach()) {
+      return Promise.reject(
+        new Error("Authorized testing acknowledgement required before attaching."),
+      );
+    }
     if (state.kind === "attached" && tabId === id) return Promise.resolve();
     if (state.kind === "attaching" && tabId === id && inflight?.id === id) return inflight.promise;
     const promise = runAttach(id);
@@ -198,6 +207,7 @@ export function createSessionManager(deps: {
   }
 
   async function restore(): Promise<void> {
+    if (!canAttach()) return;
     // Load first: an epoch taken with nothing to restore would strand an attach already in flight.
     const e0 = epoch;
     const rec = await store.load();

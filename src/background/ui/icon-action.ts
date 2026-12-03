@@ -1,4 +1,4 @@
-import { ICON_ACTIONS, type IconAction, type UiSettingsDto } from "../../shared/dto";
+import { ICON_ACTIONS, type IconAction } from "../../shared/dto";
 
 /** Built page path, relative to the extension root. */
 export const POPUP_PATH = "src/ui/popup.html";
@@ -28,7 +28,7 @@ export interface IconActionController {
   start(): Promise<void>;
   /** Resolves once applied; get() then shows the mode actually in effect (see `effective`). */
   set(mode: IconAction): Promise<void>;
-  get(): UiSettingsDto;
+  get(): { iconAction: IconAction };
   /** The mode once the stored value has been read. */
   current(): Promise<IconAction>;
 }

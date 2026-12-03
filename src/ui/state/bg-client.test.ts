@@ -82,12 +82,51 @@ describe("bg-client", () => {
   it("keeps the icon action from snapshots and ui.state", async () => {
     const c = await load();
     const stop = c.startClient();
-    ports[0]?.receive({ ...snapshot([]), ui: { iconAction: "dashboard" } });
+    ports[0]?.receive({
+      ...snapshot([]),
+      ui: { iconAction: "dashboard", responsibleUseAcked: true },
+    });
     expect(c.uiSettings.value.iconAction).toBe("dashboard");
-    ports[0]?.receive({ type: "ui.state", ui: { iconAction: "sidepanel" } });
+    ports[0]?.receive({
+      type: "ui.state",
+      ui: { iconAction: "sidepanel", responsibleUseAcked: true },
+    });
     expect(c.uiSettings.value.iconAction).toBe("sidepanel");
     c.setIconAction("popup");
     expect(ports[0]?.sent.at(-1)).toEqual({ type: "ui.setIconAction", mode: "popup" });
+    stop();
+  });
+
+  it("gates attach behind responsible use acknowledgement", async () => {
+    const c = await load();
+    const stop = c.startClient();
+    ports[0]?.receive({
+      ...snapshot([]),
+      ui: { iconAction: "popup", responsibleUseAcked: false },
+    });
+    expect(c.responsibleUsePromptOpen.value).toBe(true);
+
+    c.declineResponsibleUse();
+    expect(c.responsibleUsePromptOpen.value).toBe(false);
+    expect(c.uiSettings.value.responsibleUseAcked).toBe(false);
+
+    const sentBefore = ports[0]?.sent.length ?? 0;
+    c.requestAttach(42);
+    expect(c.responsibleUsePromptOpen.value).toBe(true);
+    expect(ports[0]?.sent.length).toBe(sentBefore);
+
+    c.acceptResponsibleUse();
+    expect(ports[0]?.sent.at(-1)).toEqual({ type: "ui.ackResponsibleUse", version: 1 });
+
+    ports[0]?.receive({
+      type: "ui.state",
+      ui: { iconAction: "popup", responsibleUseAcked: true },
+    });
+    expect(c.uiSettings.value.responsibleUseAcked).toBe(true);
+    expect(c.responsibleUsePromptOpen.value).toBe(false);
+
+    c.requestAttach(42);
+    expect(ports[0]?.sent.at(-1)).toEqual({ type: "attach", tabId: 42 });
     stop();
   });
 

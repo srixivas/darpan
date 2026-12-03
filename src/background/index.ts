@@ -22,10 +22,13 @@ import { createUiPortHub } from "./ui-port";
 import { chromeIconApi, chromeIconStore } from "./ui/chrome-icon";
 import { createIconAction } from "./ui/icon-action";
 import { dashboardOpen, openDashboard } from "./ui/open-dashboard";
+import { createResponsibleUse } from "./ui/responsible-use";
+import { ACK_STORAGE_KEY } from "../shared/responsible-use/ack";
 
 // Everything below runs synchronously at top level so every chrome.* listener (including the
 // dispatcher's Fetch.requestPaused) exists before the service worker's first event is dispatched.
 const cdp = createCdp(chromeDebuggerApi());
+const responsibleUse = createResponsibleUse();
 const markerSecret = createMarkerSecret(chromeMarkerSecretStore());
 void markerSecret.get().catch(() => undefined);
 const dispatcher = createFetchDispatcher({
@@ -41,6 +44,7 @@ const manager = createSessionManager({
   tabEvents: chromeTabEvents(),
   // Only called for child targets, which arrive after the engines below exist.
   childSetupExtras: (child) => dispatcher.childExtras(child),
+  canAttach: () => responsibleUse.isAcked(),
 });
 const collector = createCollector({
   cdp,
@@ -89,7 +93,12 @@ manager.onState((s) => {
 const intercept = bindIntercept({ manager, engine, cdp, settings: chromeInterceptSettings() });
 
 // Started before the hub, so a restored session is in flight before any UI attach can arrive.
-void intercept.start();
+void responsibleUse.load().then(() => intercept.start());
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && ACK_STORAGE_KEY in changes) {
+    void responsibleUse.load();
+  }
+});
 
 const icon = createIconAction({
   api: chromeIconApi(),
@@ -116,7 +125,11 @@ createUiPortHub({
   intercept,
   repeater,
   dashboardOpen,
-  ui: { get: () => icon.get(), setIconAction: (mode) => icon.set(mode) },
+  ui: {
+    get: () => ({ ...icon.get(), responsibleUseAcked: responsibleUse.isAcked() }),
+    setIconAction: (mode) => icon.set(mode),
+    acceptResponsibleUse: (version) => responsibleUse.accept(version),
+  },
 });
 
 chrome.action.onClicked.addListener(() => {

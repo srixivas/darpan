@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { online, send, session } from "../state/bg-client";
+import { online, requestAttach, send, session } from "../state/bg-client";
 import {
   selectedTab as selected,
   tabOptions as options,
@@ -43,7 +43,7 @@ export function AttachBar() {
           type="button"
           data-testid="attach-button"
           disabled={selected.value === null || !online.value}
-          onClick={() => selected.value !== null && send({ type: "attach", tabId: selected.value })}
+          onClick={() => selected.value !== null && requestAttach(selected.value)}
         >
           Attach
         </button>
