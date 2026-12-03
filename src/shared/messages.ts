@@ -12,6 +12,7 @@ import {
   type ResponseMode,
   type SessionStateDto,
   type IconAction,
+  type PluginErrorDto,
   type Surface,
   type UiSettingsDto,
 } from "./dto";
@@ -21,6 +22,7 @@ import {
   isInt,
   isIntercept,
   isInterceptDelta,
+  isPluginError,
   isRawText,
   isObject,
   isRepeaterResult,
@@ -51,6 +53,7 @@ export type UiToBg =
   | { type: "detach" }
   /** The user closed the "interception paused" notice. */
   | { type: "notice.dismiss" }
+  | { type: "plugins.dismissErrors" }
   | { type: "getSnapshot" }
   | { type: "getEntry"; id: number }
   | { type: "clearHistory" }
@@ -85,8 +88,10 @@ export type BgToUi =
       entries: HistorySummaryDto[];
       intercept: InterceptSnapshotDto & { v: number };
       ui?: UiSettingsDto;
+      pluginErrors?: PluginErrorDto[];
     }
   | { type: "ui.state"; ui: UiSettingsDto }
+  | { type: "plugins.errors"; errors: PluginErrorDto[] }
   | { type: "history"; upserts: HistorySummaryDto[] }
   | { type: "history.cleared" }
   | { type: "entry"; entry: HistoryEntryDto | null; id: number }
@@ -126,6 +131,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "ping":
     case "detach":
     case "notice.dismiss":
+    case "plugins.dismissErrors":
     case "getSnapshot":
     case "clearHistory":
     case "intercept.forwardAll":
@@ -175,6 +181,8 @@ export function isUiToBg(value: unknown): value is UiToBg {
 
 const isUiSettings = (v: unknown): boolean => isObject(v) && isIconAction(v["iconAction"]);
 
+const isPluginErrors = (v: unknown): boolean => Array.isArray(v) && v.every(isPluginError);
+
 const isVersionedIntercept = (v: unknown): boolean =>
   isObject(v) && isInt(v["v"]) && isIntercept(v);
 
@@ -192,10 +200,13 @@ export function isBgToUi(value: unknown): value is BgToUi {
         value["entries"].every(isSummary) &&
         // Checked only when present: the history part of a snapshot stays usable on its own.
         isOptional(value["intercept"], isVersionedIntercept) &&
-        isOptional(value["ui"], isUiSettings)
+        isOptional(value["ui"], isUiSettings) &&
+        isOptional(value["pluginErrors"], isPluginErrors)
       );
     case "ui.state":
       return isUiSettings(value["ui"]);
+    case "plugins.errors":
+      return isPluginErrors(value["errors"]);
     case "history":
       return Array.isArray(value["upserts"]) && value["upserts"].every(isSummary);
     case "history.cleared":

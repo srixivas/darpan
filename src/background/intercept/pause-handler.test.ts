@@ -198,3 +198,112 @@ describe("pause-handler initiator correlation", () => {
     expect(s.queue.get("c1:f-child-2")?.initiator).toBeUndefined();
   });
 });
+
+describe("pause-handler plugin async races", () => {
+  function setupAsync(opts?: { cap?: number; responses?: boolean; live?: () => boolean }) {
+    const queue = createPausedQueue({
+      store: { load: async () => [], save: async () => undefined },
+      badge: () => undefined,
+      ready: Promise.resolve(),
+      ...(opts?.cap !== undefined && { cap: opts.cap }),
+    });
+    let resolvePlugin!: () => void;
+    const pluginDone = new Promise<void>((r) => {
+      resolvePlugin = r;
+    });
+    const send = vi.fn(async () => undefined);
+    let responses = opts?.responses ?? false;
+    const handler = createPauseHandler({
+      cdp: { send },
+      queue,
+      collector: {
+        markIntercept: vi.fn(),
+        pendingResponseExtra: vi.fn(() => undefined),
+        initiatorFor: vi.fn(() => undefined),
+        onInitiator: () => () => undefined,
+      },
+      log: vi.fn(),
+      now: () => 1000,
+      tabId: () => TAB,
+      state: () => ({ requests: true, responses, scope: DEFAULT_SCOPE }),
+      ...(opts?.live && { isLiveTarget: opts.live }),
+      plugins: {
+        hasPlugins: true,
+        transformPause: async () => {
+          await pluginDone;
+          return { headers: [{ name: "X-Plugin", value: "1" }] };
+        },
+      },
+    });
+    const pauseEvent = (id: string): Protocol.Fetch.RequestPausedEvent => ({
+      requestId: id,
+      networkId: `n-${id}`,
+      frameId: "fr1",
+      resourceType: "Fetch",
+      request: {
+        url: `https://example.com/${id}`,
+        method: "GET",
+        headers: {},
+        initialPriority: "High",
+        referrerPolicy: "no-referrer",
+      },
+    });
+    return {
+      queue,
+      handler,
+      send,
+      pauseEvent,
+      resolvePlugin,
+      setResponses: (v: boolean) => (responses = v),
+    };
+  }
+
+  it("overflows and continues if queue fills while plugin is running", async () => {
+    const s = setupAsync({ cap: 1 });
+    s.handler.onPaused({ tabId: TAB }, s.pauseEvent("f1"));
+    s.handler.onPaused({ tabId: TAB }, s.pauseEvent("f2"));
+    s.resolvePlugin();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(s.queue.items()).toHaveLength(1);
+    expect(s.queue.overflow()).toBe(1);
+    expect(s.send).toHaveBeenCalledWith({ tabId: TAB }, "Fetch.continueRequest", {
+      requestId: "f2",
+    });
+  });
+
+  it("continues without queueing if target session detaches while plugin is running", async () => {
+    let live = true;
+    const s = setupAsync({ live: () => live });
+    const child: CdpTarget = { tabId: TAB, sessionId: "child-1" };
+    s.handler.onPaused(child, s.pauseEvent("f1"));
+    live = false;
+    s.handler.forget("child-1");
+    s.resolvePlugin();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(s.queue.items()).toHaveLength(0);
+    expect(s.send).toHaveBeenCalledWith(child, "Fetch.continueRequest", { requestId: "f1" });
+  });
+
+  it("continues a flagged response if forget() is called while plugin is running", async () => {
+    const s = setupAsync({ responses: false });
+    s.handler.flags.add("root:f1");
+    s.handler.onPaused(
+      { tabId: TAB },
+      {
+        ...s.pauseEvent("f1"),
+        responseStatusCode: 302,
+        responseHeaders: [{ name: "Location", value: "https://example.com/next" }],
+      },
+    );
+    s.handler.forget();
+    s.resolvePlugin();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(s.queue.items()).toHaveLength(0);
+    expect(s.send).toHaveBeenCalledWith({ tabId: TAB }, "Fetch.continueResponse", {
+      requestId: "f1",
+    });
+  });
+});

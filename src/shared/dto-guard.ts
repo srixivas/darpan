@@ -259,3 +259,6 @@ export const isRepeaterResult = (v: unknown): boolean =>
   v["size"] >= 0 &&
   isStrs(v["warnings"]) &&
   opt(v["error"], isStr);
+
+export const isPluginError = (v: unknown): boolean =>
+  isObject(v) && isStr(v["pluginId"]) && isStr(v["message"]) && isNum(v["at"]);

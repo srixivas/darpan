@@ -13,6 +13,7 @@ import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
 import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
+import { pluginErrors } from "../plugins";
 
 export const connection = signal("connecting…");
 export const session = signal<SessionStateDto>({ kind: "detached" });
@@ -68,6 +69,7 @@ function handle(msg: BgToUi): void {
         synced.value = true;
         if (msg.intercept) applyQueueState(msg.intercept.v, msg.intercept, true);
         if (msg.ui) uiSettings.value = msg.ui;
+        pluginErrors.value = msg.pluginErrors ?? [];
       });
       emitHistoryChange({ kind: "reset" });
       resyncing = false;
@@ -78,6 +80,9 @@ function handle(msg: BgToUi): void {
       break;
     case "ui.state":
       uiSettings.value = msg.ui;
+      break;
+    case "plugins.errors":
+      pluginErrors.value = msg.errors;
       break;
     case "history":
       {

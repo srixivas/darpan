@@ -1,3 +1,4 @@
+import { PLUGINS } from "../extensions";
 import { bindCapture } from "./capture-binding";
 import { createCollector } from "./capture/collector";
 import { createFetchDispatcher } from "./fetch-dispatcher";
@@ -5,6 +6,7 @@ import { bindIntercept } from "./intercept-binding";
 import { chromeBadge } from "./intercept/badge";
 import { createInterceptEngine } from "./intercept/engine";
 import { chromePausedStore } from "./intercept/store";
+import { createPluginHost } from "./plugins/host";
 import { createRepeaterEngine } from "./repeater/engine";
 import { chromeMarkerSecretStore, createMarkerSecret } from "./repeater/marker-secret";
 import { createCdp } from "./session/cdp";
@@ -49,6 +51,8 @@ const collector = createCollector({
 });
 bindCapture(manager, collector);
 
+const pluginHost = createPluginHost(PLUGINS);
+
 const engine = createInterceptEngine({
   cdp,
   tabId: () => {
@@ -61,6 +65,7 @@ const engine = createInterceptEngine({
   badge: chromeBadge(),
   now: () => Date.now(),
   fetch: dispatcher.interceptPort,
+  plugins: pluginHost,
 });
 const repeater = createRepeaterEngine({
   cdp,
@@ -117,6 +122,7 @@ createUiPortHub({
   repeater,
   dashboardOpen,
   ui: { get: () => icon.get(), setIconAction: (mode) => icon.set(mode) },
+  plugins: pluginHost,
 });
 
 chrome.action.onClicked.addListener(() => {
