@@ -10,6 +10,7 @@ const { inflight } = await import("./inflight");
 const { bulkConfirm, drafts, elsewhereConfirm, intercept, results, wantResponse } =
   await import("./intercept-state");
 const actions = await import("./intercept-actions");
+const { noteUserSelection } = await import("./action-guard");
 const { setDraft } = await import("./intercept-store");
 
 const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => ({
@@ -50,6 +51,7 @@ const edit = (i: PausedItemDto) =>
 
 beforeEach(() => {
   inflight.value = new Set();
+  noteUserSelection();
   sent.length = 0;
   drafts.value = new Map();
   wantResponse.value = new Set();
@@ -65,6 +67,7 @@ describe("forward", () => {
     setQueue([a, b]);
     edit(b);
     actions.forward(a);
+    noteUserSelection(); // a deliberate pick of b, not a repeated press
     actions.forward(b);
     expect(sent[0]).toEqual({ type: "intercept.forward", id: "a" });
     expect(sent[1]).toMatchObject({ id: "b", raw: `${rawOf(b)}X` });

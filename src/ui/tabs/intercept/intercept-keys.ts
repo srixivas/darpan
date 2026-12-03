@@ -67,7 +67,7 @@ export function onShortcut(e: KeyboardEvent): void {
     // The selection may have moved by itself: act on what is selected once it has settled.
     runWhenQuiet(Date.now(), autoSelectedAt.value, () => {
       const current = selectedItem();
-      if (current?.stage === "request") openInRepeater(current);
+      if (current?.id === item.id) openInRepeater(current);
     });
     return;
   }
@@ -76,9 +76,10 @@ export function onShortcut(e: KeyboardEvent): void {
   e.preventDefault();
   // The selection just moved by itself: this key was meant for the item the user was looking at,
   // so it waits for the selection to settle rather than hitting an item the user has not seen.
+  // The item is fixed now: it acts on this item or on nothing, never on a later selection.
   runWhenQuiet(Date.now(), autoSelectedAt.value, () => {
     const current = selectedItem();
-    if (!current) return;
+    if (current?.id !== item.id) return;
     if (action === "drop") drop(current);
     else forward(current, action === "forwardIntercept");
   });

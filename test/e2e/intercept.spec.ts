@@ -888,3 +888,28 @@ test("a request fired the moment the toggle settles is paused, and the box never
   await drainQueue(ui);
   expect((await pageResult(target, "now")).ok).toBe(true);
 });
+
+test("a double-click on Forward sends one request and leaves the next item paused", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  await enableIntercept(ui, target);
+  server.reset();
+
+  await startFetch(target, "first", "/echo?dbl=first");
+  await startFetch(target, "second", "/echo?dbl=second");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(2);
+  await selectItem(ui, "dbl=first");
+
+  await ui.getByTestId("forward-button").dblclick();
+  await pageResult(target, "first");
+  await expect(ui.getByTestId("queue-item")).toHaveCount(1);
+  // Give a wrongly sent second request time to arrive before asserting it did not.
+  await ui.waitForTimeout(500);
+  expect(server.received.filter((r) => r.path.startsWith("/echo?dbl="))).toHaveLength(1);
+  expect(await isPending(target, "second")).toBe(true);
+});

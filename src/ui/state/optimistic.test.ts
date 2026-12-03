@@ -11,6 +11,7 @@ const { NO_REPLY, acceptResult, rollbackInflight } = await import("./inflight-ac
 const { drafts, filterText, intercept, results, selectedId } = await import("./intercept-state");
 const { shownIds } = await import("./queue-view");
 const actions = await import("./intercept-actions");
+const { noteUserSelection } = await import("./action-guard");
 
 const item = (id: string): PausedItemDto => ({
   id,
@@ -45,6 +46,7 @@ function setQueue(ids: string[]): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  noteUserSelection();
   sent.length = 0;
   drafts.value = new Map();
   results.value = [];
@@ -61,6 +63,35 @@ describe("optimistic forward and drop", () => {
     expect(shownIds.value).toEqual(["a", "c"]);
     expect(selectedId.value).toBe("c");
     expect(sent).toEqual([{ type: "intercept.forward", id: "b" }]);
+  });
+
+  it("a double-click forwards exactly one item, not the next one", () => {
+    const first = item("b");
+    actions.forward(first);
+    // The second click lands on the panel now showing the next item.
+    actions.forward(item("c"));
+    expect(sent).toEqual([{ type: "intercept.forward", id: "b" }]);
+    expect(shownIds.value).toEqual(["a", "c"]);
+  });
+
+  it("a double Drop drops exactly one item", () => {
+    actions.drop(item("b"));
+    actions.drop(item("c"));
+    expect(sent).toEqual([{ type: "intercept.drop", id: "b" }]);
+  });
+
+  it("acts on the next item at once after a deliberate selection", () => {
+    actions.forward(item("b"));
+    noteUserSelection();
+    actions.forward(item("c"));
+    expect(sent.map((m) => (m.type === "intercept.forward" ? m.id : ""))).toEqual(["b", "c"]);
+  });
+
+  it("allows the next action once the double-press window has passed", () => {
+    actions.forward(item("b"));
+    vi.advanceTimersByTime(301);
+    actions.forward(item("c"));
+    expect(sent).toHaveLength(2);
   });
 
   it("hides every id of a bulk drop", () => {

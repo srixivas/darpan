@@ -1,3 +1,4 @@
+import { noteUserSelection } from "../state/action-guard";
 import { Pill } from "../components/Pill";
 import { drop, forward } from "../state/intercept-actions";
 import { openSurface } from "../state/open-surface";
@@ -14,6 +15,7 @@ export function PopupQueue() {
   const visible = popupRows.value;
   const total = popupTotal.value;
   function selectRow(id: string): void {
+    noteUserSelection();
     selectedId.value = id;
     autoSelectedAt.value = 0;
   }

@@ -1,5 +1,6 @@
 import type { PausedItemDto } from "../../shared/dto";
 import { MAX_IDS, MAX_RAW_CHARS } from "../../shared/messages";
+import { isAccidentalRepeat, noteAction } from "./action-guard";
 import { send } from "./bg-client";
 import { markInflight } from "./inflight-actions";
 import { liveQueue } from "./queue-view";
@@ -61,18 +62,24 @@ function askFirst(item: PausedItemDto, action: "forward" | "drop", interceptResp
 }
 
 export function forward(item: PausedItemDto, interceptResponse = false): void {
+  if (isAccidentalRepeat()) return;
   flushPendingEdit();
   if (askFirst(item, "forward", interceptResponse)) return;
   beginAction([item]);
-  if (sendForward(item, interceptResponse)) markInflight([item.id]);
+  if (sendForward(item, interceptResponse)) {
+    markInflight([item.id]);
+    noteAction();
+  }
 }
 
 export function drop(item: PausedItemDto): void {
+  if (isAccidentalRepeat()) return;
   flushPendingEdit();
   if (askFirst(item, "drop")) return;
   beginAction([item]);
   send({ type: "intercept.drop", id: item.id });
   markInflight([item.id]);
+  noteAction();
 }
 
 /** The user's answer to "the edit in another window will be lost". */

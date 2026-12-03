@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
 import { nextView, type ViewState } from "../../components/virtual-window";
+import { noteUserSelection } from "../../state/action-guard";
 import { dropMany, forwardMany } from "../../state/intercept-actions";
 import { checkedIds, filterText, selectedId, setFilter } from "../../state/intercept-state";
 import { rangeIds, toggleId } from "../../state/intercept-store";
@@ -16,6 +17,7 @@ function onKeyDown(e: KeyboardEvent): void {
   e.preventDefault();
   const at = selectedId.value === null ? -1 : ids.indexOf(selectedId.value);
   const next = e.key === "ArrowDown" ? Math.min(ids.length - 1, at + 1) : Math.max(0, at - 1);
+  noteUserSelection();
   selectedId.value = ids[next] ?? null;
 }
 
@@ -74,6 +76,7 @@ export function QueueList() {
       checkedIds.value = toggleId(checkedIds.value, item.id);
     }
     anchor.current = item.id;
+    noteUserSelection();
     selectedId.value = item.id;
     // Single-key shortcuts act on the focused list.
     list.current?.focus();
