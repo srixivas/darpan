@@ -50,9 +50,21 @@
 .layout-narrow .intercept-bar,
 .layout-narrow .results,
 .layout-narrow .bulk-confirm {
-  flex-wrap: wrap;
   gap: 4px 8px;
   padding: 4px 12px;
+}
+
+.layout-narrow .intercept-bar {
+  flex-wrap: wrap;
+}
+
+.layout-narrow .intercept-settings {
+  flex: 1 1 100%;
+  gap: 4px 8px;
+}
+
+.layout-narrow .intercept-notices {
+  flex-basis: 56px;
 }
 
 .layout-narrow .intercept-body {
@@ -64,6 +76,10 @@
   border-right: 0;
   border-bottom: 1px solid var(--border);
   overflow: auto;
+}
+
+.layout-narrow .queue-actions {
+  max-width: 100%;
 }
 
 .layout-narrow .item-panel {
