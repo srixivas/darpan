@@ -4,7 +4,7 @@ import { activeTab, trackActiveTab } from "./active-tab";
 type Tab = { id?: number; title?: string; url?: string };
 type Listener = (...a: never[]) => void;
 
-function stub(query: (q: unknown) => Promise<Tab[]>) {
+function stub(query: (q: unknown) => Promise<Tab[]>, windowId?: number) {
   const listeners = {
     activated: new Set<Listener>(),
     updated: new Set<Listener>(),
@@ -14,6 +14,7 @@ function stub(query: (q: unknown) => Promise<Tab[]>) {
     removeListener: (l: Listener) => set.delete(l),
   });
   vi.stubGlobal("chrome", {
+    windows: { getCurrent: vi.fn(() => Promise.resolve({ id: windowId })) },
     tabs: {
       query: vi.fn(query),
       onActivated: evt(listeners.activated),
@@ -81,6 +82,19 @@ describe("trackActiveTab", () => {
     activeTab.value = null;
     s.fire(s.listeners.updated, 9, { url: "https://other.example/" });
     expect(query).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("ignores tab switches in other windows", async () => {
+    const s = stub(async () => [page(1)], 7);
+    const stop = trackActiveTab();
+    await flush();
+    const query = chrome.tabs.query as ReturnType<typeof vi.fn>;
+    query.mockClear();
+    s.fire(s.listeners.activated, { tabId: 3, windowId: 8 });
+    expect(query).not.toHaveBeenCalled();
+    s.fire(s.listeners.activated, { tabId: 3, windowId: 7 });
+    expect(query).toHaveBeenCalledTimes(1);
     stop();
   });
 

@@ -25,12 +25,22 @@ export function trackActiveTab(): () => void {
     if (id !== activeTab.value?.id && activeTab.value !== null) return;
     if (change.url !== undefined || change.title !== undefined) void refresh();
   };
+  // Only this window's tab switches matter; another window activating a tab says nothing here.
+  let myWindowId: number | undefined;
+  void Promise.resolve(chrome.windows?.getCurrent?.())
+    .then((w) => (myWindowId = w?.id))
+    .catch(() => undefined);
+  const onActivated = (info?: { windowId?: number }) => {
+    if (myWindowId !== undefined && info?.windowId !== undefined && info.windowId !== myWindowId)
+      return;
+    void refresh();
+  };
   void refresh();
-  chrome.tabs.onActivated.addListener(refresh);
+  chrome.tabs.onActivated.addListener(onActivated);
   chrome.tabs.onUpdated.addListener(onUpdated);
   window.addEventListener("focus", refresh);
   return () => {
-    chrome.tabs.onActivated.removeListener(refresh);
+    chrome.tabs.onActivated.removeListener(onActivated);
     chrome.tabs.onUpdated.removeListener(onUpdated);
     window.removeEventListener("focus", refresh);
   };
