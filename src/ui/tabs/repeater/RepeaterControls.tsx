@@ -84,7 +84,7 @@ export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
       <button type="button" data-testid="repeater-paste-curl" onClick={onOpenPasteCurl}>
         Paste cURL
       </button>
-      <CopyCurlButton source={() => curlRequestFromRaw(tab.raw, inferScheme(tab))} />
+      <CopyCurlButton key={tab.id} source={() => curlRequestFromRaw(tab.raw, inferScheme(tab))} />
     </div>
   );
 }

@@ -63,7 +63,7 @@ export function DetailPane({
         <span class="detail-url" data-testid="detail-url">
           {entry.request.url}
         </span>
-        <CopyCurlButton source={() => ({ ok: true, request: entry.request })} />
+        <CopyCurlButton key={entry.id} source={() => ({ ok: true, request: entry.request })} />
       </div>
       <AuthLine request={entry.request} />
       <KindLine request={entry.request} response={entry.response} />

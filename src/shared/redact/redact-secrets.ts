@@ -1,0 +1,120 @@
+import type { CredentialRules } from "../credentials";
+import type { Header, HttpRequest } from "../http/types";
+import { isSecretKey } from "./key-match";
+import { redactBody } from "./redact-body";
+
+export const REDACTED = "<redacted>";
+
+// Only these schemes are kept in an Authorization value; anything else could itself be the secret.
+const AUTH_SCHEMES: ReadonlySet<string> = new Set([
+  "bearer",
+  "basic",
+  "digest",
+  "negotiate",
+  "ntlm",
+  "token",
+  "hoba",
+  "mutual",
+  "aws4-hmac-sha256",
+]);
+
+/** `a=1; b=2` -> `a=<redacted>; b=<redacted>`: names stay, values go; nameless pairs go entirely. */
+function redactCookiePairs(value: string): string {
+  return value
+    .split(";")
+    .map((pair) => {
+      if (pair.trim() === "") return pair;
+      const eq = pair.indexOf("=");
+      if (eq === -1) return pair.replace(/\S.*$/, REDACTED);
+      return `${pair.slice(0, eq + 1)}${REDACTED}`;
+    })
+    .join(";");
+}
+
+/** Only the cookie pair is secret; attributes such as Path and Expires stay. */
+function redactSetCookie(value: string): string {
+  const semi = value.indexOf(";");
+  const pair = semi === -1 ? value : value.slice(0, semi);
+  const rest = semi === -1 ? "" : value.slice(semi);
+  return `${redactCookiePairs(pair)}${rest}`;
+}
+
+function redactAuthorization(value: string): string {
+  const m = /^\s*(\S+)\s+\S/.exec(value);
+  const scheme = m?.[1];
+  return scheme && AUTH_SCHEMES.has(scheme.toLowerCase()) ? `${scheme} ${REDACTED}` : REDACTED;
+}
+
+function redactHeaderValue(lowerName: string, value: string): string {
+  if (lowerName === "cookie") return redactCookiePairs(value);
+  if (lowerName === "set-cookie") return redactSetCookie(value);
+  if (lowerName === "authorization" || lowerName === "proxy-authorization") {
+    return redactAuthorization(value);
+  }
+  return REDACTED;
+}
+
+export function redactHeaders(headers: readonly Header[], rules?: CredentialRules): Header[] {
+  return headers.map((h) => {
+    if (!isSecretKey(h.name, rules, "header")) return h;
+    return { name: h.name, value: redactHeaderValue(h.name.trim().toLowerCase(), h.value) };
+  });
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s.replaceAll("+", " "));
+  } catch {
+    return s;
+  }
+}
+
+/** Redacts the value of credential-named `k=v` pairs separated by `&`. */
+function redactPairs(part: string, rules?: CredentialRules): string {
+  return part
+    .split("&")
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      if (eq === -1) return pair;
+      if (!isSecretKey(safeDecode(pair.slice(0, eq)), rules)) return pair;
+      return `${pair.slice(0, eq + 1)}${REDACTED}`;
+    })
+    .join("&");
+}
+
+/** Hides URL userinfo, and credential values in the query and in a `k=v` fragment. */
+export function redactUrl(url: string, rules?: CredentialRules): string {
+  let out = url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, `$1${REDACTED}@`);
+  const hash = out.indexOf("#");
+  let fragment = "";
+  if (hash !== -1) {
+    const raw = out.slice(hash + 1);
+    fragment = `#${raw.includes("=") ? redactPairs(raw, rules) : raw}`;
+    out = out.slice(0, hash);
+  }
+  const q = out.indexOf("?");
+  if (q !== -1) out = `${out.slice(0, q + 1)}${redactPairs(out.slice(q + 1), rules)}`;
+  return out + fragment;
+}
+
+export type RedactedRequest = {
+  request: HttpRequest;
+  /** The body could not be checked and was replaced by a placeholder. */
+  bodyOmitted: boolean;
+};
+
+/** Credential headers, URL parts and body fields become `<redacted>`; unknown bodies are omitted. */
+export function redactRequest(req: HttpRequest, rules?: CredentialRules): RedactedRequest {
+  const { body, omitted } = redactBody(req.body, req.headers, rules);
+  const request: HttpRequest = {
+    ...req,
+    url: redactUrl(req.url, rules),
+    headers: redactHeaders(req.headers, rules),
+  };
+  if (body) request.body = body;
+  return { request, bodyOmitted: omitted };
+}
+
+export function redactSecrets(req: HttpRequest, rules?: CredentialRules): HttpRequest {
+  return redactRequest(req, rules).request;
+}

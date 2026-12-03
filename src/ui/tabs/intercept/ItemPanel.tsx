@@ -230,7 +230,11 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
               Forward + intercept response <Kbd action="forwardIntercept" />
             </button>
           )}
-          <CopyCurlButton source={() => curlSource(item, original)} disabled={!isRequest} />
+          <CopyCurlButton
+            key={item.id}
+            source={() => curlSource(item, original)}
+            disabled={!isRequest}
+          />
           <button
             type="button"
             class="secondary"

@@ -18,7 +18,7 @@
 - **Intercept requests** before they leave Chrome: edit the raw message, then forward or drop.
 - **Intercept responses** and rewrite status, headers and body before the page sees them.
 - **Scope rules** (methods, resource types, URL patterns) decide what gets paused.
-- **Copy as curl** from History or the Intercept editor.
+- **Copy as curl** from History, Intercept or Repeater. Credentials (Authorization, cookies, token headers and query params) are redacted unless you tick "include secrets".
 - **Three surfaces**: toolbar popup, side panel and a full dashboard tab, all in sync.
 
 The workflow takes inspiration from Postman's request workbench and the traffic inspection tools in Burp Suite and Caido. Darpan has its own interface and uses Chrome's network stack directly.
@@ -107,7 +107,7 @@ Turn on **Intercept requests** and matching requests pause in a queue.
 - Tick **Intercept response to this request** (or use **Forward + intercept response**) to also catch that request's response and edit it.
 - Turn on **Intercept responses** to pause every matching response.
 - The queue has bulk actions: forward or drop the selected items, or everything matching the filter. Bulk actions ask for confirmation and let you choose between your edits and the originals.
-- **Copy as curl** gives you the current message as a curl command, with or without cookies.
+- **Copy as curl** gives you the current message as a curl command, with credentials redacted by default; tick "include secrets" to keep them for that one copy.
 - Open **Scope** to limit interception by method, type and URL.
 
 <p align="center"><img src="docs/assets/screenshot-intercept.png" alt="Darpan intercept tab with one paused POST request selected for editing" width="960"></p>

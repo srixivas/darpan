@@ -25,7 +25,7 @@ describe("parseCurl", () => {
     { ...base, method: "POST", body: { base64: bytesToBase64(new Uint8Array([1, 255])) } },
     { ...base, headers: [{ name: "Cookie", value: "s=1" }] },
   ])("round trips $method request", (req) =>
-    expect(parseCurl(toCurl(req))).toEqual({ ok: true, value: req }),
+    expect(parseCurl(toCurl(req, { includeSecrets: true }))).toEqual({ ok: true, value: req }),
   );
 
   it("parses common options and joins data", () => {
@@ -83,7 +83,7 @@ describe("parseCurl", () => {
       method: "POST",
       body: { base64: bytesToBase64(new Uint8Array([0, 1, 255])) },
     };
-    expect(parseCurl(toCurl(req))).toEqual({ ok: true, value: req });
+    expect(parseCurl(toCurl(req, { includeSecrets: true }))).toEqual({ ok: true, value: req });
   });
 
   it("rejects unsupported flags and malformed or oversized input", () => {
@@ -162,7 +162,7 @@ describe("parseCurl", () => {
       ...base,
       headers: [{ name: "X-C1", value: "\u0080" }],
     };
-    expect(parseCurl(toCurl(c1Req))).toEqual({ ok: true, value: c1Req });
+    expect(parseCurl(toCurl(c1Req, { includeSecrets: true }))).toEqual({ ok: true, value: c1Req });
   });
 
   it("rejects CRLF, NUL, and non-token header, method, and URL injection", () => {
@@ -357,7 +357,7 @@ describe("parseCurl", () => {
   it("round trips a 200 KB binary body and rejects a 5 MB command", () => {
     const bin = new Uint8Array(200 * 1024).map((_, i) => (i % 7 === 0 ? 0 : i & 255));
     const req = { ...base, method: "POST", body: { base64: bytesToBase64(bin) } };
-    expect(parseCurl(toCurl(req))).toEqual({ ok: true, value: req });
+    expect(parseCurl(toCurl(req, { includeSecrets: true }))).toEqual({ ok: true, value: req });
     expect(parseCurl(`curl -d '${"a".repeat(5 * 1024 * 1024)}' https://example.com/`)).toEqual({
       ok: false,
       error: "command is too large",
