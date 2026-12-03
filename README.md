@@ -23,9 +23,11 @@
 
 The workflow takes inspiration from Postman's request workbench and the traffic inspection tools in Burp Suite and Caido. Darpan has its own interface and uses Chrome's network stack directly.
 
+Darpan is not affiliated with or endorsed by Postman, PortSwigger (Burp Suite), Caido or Google. Product names are used only to describe compatibility and inspiration; Chrome is a trademark of Google LLC.
+
 ## 🪞 The name
 
-[Darpan](https://www.rekhtadictionary.com/meaning-of-darpan?lang=hi) (दर्पण, also written دَرْپَن in Urdu) is a Sanskrit-rooted word for **mirror**. It can also suggest a reflection or true portrayal in [Hindi usage](https://www.hindwidictionary.com/meaning-of-darpan). The name even appears on a [character in _Far Cry 4_](https://primagames.com/eguides/far-cry-4-eguide/introduction/ajaay-and-friends). For this tool, it means a mirror for browser traffic: see each exchange as Chrome sees it, then pause or edit it while testing.
+[Darpan](https://www.rekhtadictionary.com/meaning-of-darpan?lang=hi) (दर्पण, also written دَرْپَن in Urdu) is a Sanskrit-rooted word for **mirror**. It can also suggest a reflection or true portrayal in [Hindi usage](https://www.hindwidictionary.com/meaning-of-darpan). For this tool, it means a mirror for browser traffic: see each exchange as Chrome sees it, then pause or edit it while testing.
 
 ## 🪞 Why no proxy, no certificates
 
@@ -223,7 +225,7 @@ No host permissions, and Darpan makes no network calls of its own.
 - **Some headers can't be overridden.** CDP rejects edits to `Host` and `Content-Length`, and ignores `Sec-Fetch-Site`.
 - **HTTP/2 framing and connection behaviour are Chrome's own**, by design; Darpan edits messages, not frames.
 - **WebSockets aren't covered yet.**
-- **The "started debugging this browser" bar** shows while attached. Launching Chrome with `--silent-debugger-extension-api` hides it.
+- **The "started debugging this browser" bar** shows while attached. Chrome's `--silent-debugger-extension-api` flag hides it; that flag is intended for automated test environments.
 - **Pages with anti-debugger checks** may notice the debugger or behave differently.
 - **Streaming responses can't be held.** Forwarding an unedited held stream drops it.
 - **`Location` edits on 3xx responses are ignored** unless the status code changes too.
@@ -252,4 +254,15 @@ See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including one call
 
 ## ⚖️ Responsible use
 
-Use Darpan only on systems and applications you own or have explicit permission to test. You are responsible for following the law and the rules of any engagement.
+Darpan is for authorized security testing and debugging only.
+
+- Use it only on systems you own, or where you have written permission and an agreed scope. You are responsible for following the law and the rules of any engagement.
+- Captured traffic can contain credentials and personal data. Treat it as sensitive: the Credentials panel masks values by default, and you should redact secrets before sharing anything you copy or export.
+- Darpan makes no network calls of its own and has no telemetry. History lives in memory in your browser.
+- Do not use Darpan to target systems you are not authorized to test. Issues and pull requests that ask for help doing so will be closed.
+
+Report vulnerabilities in Darpan itself through the process in [SECURITY.md](SECURITY.md).
+
+## 📄 License
+
+Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and `THIRD_PARTY_NOTICES.txt` (bundled in every build). The logo and icons are original project artwork generated with an AI image tool and released under the project license. Contributions need a DCO sign-off; see [CONTRIBUTING.md](CONTRIBUTING.md).

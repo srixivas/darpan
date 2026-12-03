@@ -23,6 +23,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: node scripts/check-public-hygiene.mjs
       - run: npm run check
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

@@ -15,6 +15,9 @@ const { version } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8
 
 const distManifest = resolve(root, "dist", "manifest.json");
 if (!existsSync(distManifest)) fail("dist/manifest.json is missing; run npm run build first");
+if (!existsSync(resolve(root, "dist", "THIRD_PARTY_NOTICES.txt"))) {
+  fail("dist/THIRD_PARTY_NOTICES.txt is missing; run npm run build first");
+}
 const distVersion = JSON.parse(readFileSync(distManifest, "utf8")).version;
 if (distVersion !== version) {
   fail(`dist manifest version ${distVersion} does not match package.json ${version}; rebuild`);
