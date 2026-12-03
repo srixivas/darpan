@@ -836,3 +836,51 @@ test("single keys do nothing outside the queue list, and ? opens the shortcut sh
 // Playwright's persistent context cannot be launched incognito with an extension loaded, and the
 // extension needs "Allow in Incognito" set by hand, so this stays a manual check.
 test.skip("incognito windows: attach and intercept work when allowed in incognito", () => {});
+
+test("a request fired the moment the toggle settles is paused, and the box never bounces", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachAndOpenIntercept(ui, target);
+  const box = ui.getByTestId("intercept-toggle");
+  await expect(box).not.toBeChecked();
+
+  // Sample the box on every frame from the click until the toggle settles.
+  await ui.evaluate(() => {
+    const w = window as unknown as { __samples: boolean[]; __sampling: boolean };
+    w.__samples = [];
+    w.__sampling = true;
+    const el = document.querySelector<HTMLInputElement>('[data-testid="intercept-toggle"]');
+    const tick = (): void => {
+      if (!w.__sampling) return;
+      w.__samples.push(el?.checked ?? false);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await box.click();
+  // The control is disabled while Fetch.enable is in flight; enabled and ticked means enforced.
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
+  await expect(ui.getByTestId("intercept-busy")).toHaveCount(0);
+  await startFetch(target, "now", "/echo?immediate=1");
+
+  await expect(queueItem(ui, "immediate=1")).toHaveCount(1);
+  expect(await isPending(target, "now")).toBe(true);
+  expect(server.received.filter((r) => r.path === "/echo?immediate=1")).toHaveLength(0);
+
+  const samples = await ui.evaluate(() => {
+    const w = window as unknown as { __samples: boolean[]; __sampling: boolean };
+    w.__sampling = false;
+    return w.__samples;
+  });
+  const firstOn = samples.indexOf(true);
+  expect(firstOn).toBeGreaterThanOrEqual(0);
+  expect(samples.slice(firstOn)).not.toContain(false);
+
+  await drainQueue(ui);
+  expect((await pageResult(target, "now")).ok).toBe(true);
+});
