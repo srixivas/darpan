@@ -124,6 +124,8 @@ export type CollectorDeps = {
   autoFetchBodyBytes?: number;
   /** Total body bytes kept in history; the oldest bodies are evicted beyond it. Default 64 MB. */
   bodyBudgetBytes?: number;
+  /** Request bodies cannot be re-fetched, so they have a separate cap. Default 32 MB. */
+  requestBodyBudgetBytes?: number;
   /** Clock for sweeping stale request state (tests). */
   now?: () => number;
   /** Hides Repeater's own marker from recorded URLs. */

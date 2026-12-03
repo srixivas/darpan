@@ -33,23 +33,27 @@ const DEFAULT_CAPACITY = 5000;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
 const DEFAULT_AUTO_FETCH = 1024 * 1024;
 const DEFAULT_BODY_BUDGET = 64 * 1024 * 1024;
+const DEFAULT_REQUEST_BUDGET = 32 * 1024 * 1024;
 // Slots whose request never completed (or whose ExtraInfo never came) are dropped after this.
 const STALE_SLOT_MS = 2 * 60_000;
 const SWEEP_EVERY = 128;
 const LAZY_BODY_REASONS = new Set(["not loaded", "evicted"]);
 const EVICTED: Body = { base64: "", unavailable: "evicted" };
 
-const bodyBytes = (e: HistoryEntry): number =>
-  (e.request.body?.base64.length ?? 0) + (e.response?.body?.base64.length ?? 0);
+const responseBytes = (e: HistoryEntry): number => e.response?.body?.base64.length ?? 0;
+const requestBytes = (e: HistoryEntry): number => e.request.body?.base64.length ?? 0;
 
-/** Drops the body bytes of an entry, keeping its metadata. */
-const evictBodies = (e: HistoryEntry): HistoryEntry => ({
+/** Drops the response body of an entry, keeping its metadata; it can be fetched again. */
+const evictResponse = (e: HistoryEntry): HistoryEntry => ({
   ...e,
-  request: e.request.body?.base64 ? { ...e.request, body: EVICTED } : e.request,
   ...(e.response && {
     response: e.response.body?.base64 ? { ...e.response, body: EVICTED } : e.response,
   }),
 });
+
+/** Last resort: a request body cannot be fetched again, so it has its own, separate cap. */
+const evictRequest = (e: HistoryEntry): HistoryEntry =>
+  e.request.body?.base64 ? { ...e, request: { ...e.request, body: EVICTED } } : e;
 
 type Events = ProtocolMapping.Events;
 
@@ -72,7 +76,9 @@ export function createCollector(deps: CollectorDeps): Collector {
   const autoFetchBytes = Math.min(deps.autoFetchBodyBytes ?? DEFAULT_AUTO_FETCH, maxBody);
   const now = deps.now ?? Date.now;
   const ring: Ring<HistoryEntry> = createRing(capacity);
+  // Response bodies are evicted first and reloadable; request bodies only under their own cap.
   const budget = createBodyBudget(deps.bodyBudgetBytes ?? DEFAULT_BODY_BUDGET);
+  const requestBudget = createBodyBudget(deps.requestBodyBudgetBytes ?? DEFAULT_REQUEST_BUDGET);
   // requestId -> id of its latest entry; outlives the slot, which is released once a response settles.
   const latest = new Map<string, number>();
   let tabId: number | undefined;
@@ -121,10 +127,15 @@ export function createCollector(deps: CollectorDeps): Collector {
 
   /** Tracks the entry's body bytes and strips the oldest bodies while history is over budget. */
   function account(e: HistoryEntry): void {
-    budget.set(e.id, bodyBytes(e));
+    budget.set(e.id, responseBytes(e));
+    requestBudget.set(e.id, requestBytes(e));
     const changed: HistoryEntry[] = [];
     for (const id of budget.evict()) {
-      const next = ring.update(id, evictBodies);
+      const next = ring.update(id, evictResponse);
+      if (next) changed.push(next);
+    }
+    for (const id of requestBudget.evict()) {
+      const next = ring.update(id, evictRequest);
       if (next) changed.push(next);
     }
     emit(changed);
@@ -191,6 +202,7 @@ export function createCollector(deps: CollectorDeps): Collector {
       if (s?.id === old.id) slots.delete(old.requestId);
       if (latest.get(old.requestId) === old.id) latest.delete(old.requestId);
       budget.set(old.id, 0);
+      requestBudget.set(old.id, 0);
     }
     latest.set(p.requestId, id);
     changed.push(entry);
@@ -420,6 +432,7 @@ export function createCollector(deps: CollectorDeps): Collector {
       ring.clear();
       latest.clear();
       budget.clear();
+      requestBudget.clear();
       slots = new Map();
       earlyMarks.clear();
     },

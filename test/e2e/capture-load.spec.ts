@@ -2,9 +2,9 @@ import { test, expect, attachTo, historyRow } from "./fixtures";
 
 const REQUESTS = 2000;
 const BODY_BYTES = 200 * 1024;
-const BATCH = 20;
+const BATCH = 50;
 
-test("a 2000-request burst of large bodies keeps history complete while old bodies are evicted", async ({
+test("a 2000-request burst of large bodies keeps history complete and every row stays openable", async ({
   context,
   server,
   openUi,
@@ -35,8 +35,8 @@ test("a 2000-request burst of large bodies keeps history complete while old bodi
   await expect(ui.getByTestId("filter-count")).toContainText(`of ${REQUESTS}`, {
     timeout: 60_000,
   });
-  // Old entries lost their bodies to the byte budget but stay listed and open.
+  // Bodies are bounded by the limiter and byte budget, but the oldest row still opens.
   await ui.getByTestId("filter-input").fill("n=0");
   await historyRow(ui, "/echo?n=0").first().click();
-  await expect(ui.getByTestId("detail-response")).toContainText("evicted");
+  await expect(ui.getByTestId("detail-response")).toContainText("HTTP/1.1 200");
 });

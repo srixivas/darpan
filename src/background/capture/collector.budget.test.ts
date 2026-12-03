@@ -89,6 +89,38 @@ describe("history byte budget", () => {
   });
 });
 
+describe("request bodies", () => {
+  const post = (s: ReturnType<typeof setup>, id: string, bytes: number) =>
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({ requestId: id, method: "POST", postData: "A".repeat(bytes) }),
+    );
+
+  it("survive response eviction, because they cannot be fetched again", async () => {
+    const s = setup({ bodyBudgetBytes: 1_500 });
+    s.setBody("A".repeat(1_000));
+    s.collector.start(TAB);
+    for (const id of ["a", "b", "c"]) {
+      post(s, id, 100);
+      s.emit("responseReceived", fx.responseReceived(id));
+      s.emit("loadingFinished", fx.loadingFinished(id));
+      await s.flush();
+    }
+    const [first] = s.collector.entries();
+    expect(first?.response?.body?.unavailable).toBe("evicted");
+    expect(first?.request.body?.base64).toBeTruthy();
+    expect(first?.request.body?.unavailable).toBeUndefined();
+  });
+
+  it("are evicted oldest-first only under their own cap", () => {
+    const s = setup({ requestBodyBudgetBytes: 420 });
+    s.collector.start(TAB);
+    for (const id of ["a", "b", "c", "d"]) post(s, id, 100);
+    const bodies = s.collector.entries().map((e) => e.request.body?.unavailable ?? "kept");
+    expect(bodies).toEqual(["evicted", "kept", "kept", "kept"]);
+  });
+});
+
 describe("lazy bodies", () => {
   it("does not auto-fetch images and marks them not loaded", async () => {
     const s = setup();

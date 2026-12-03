@@ -43,6 +43,7 @@ export interface Cdp {
 }
 
 const DEFAULT_TIMEOUT_MS = 5000;
+const MIN_BODY_CONCURRENCY = 2;
 
 function isMessageObject(err: unknown): err is { message: string; code?: unknown } {
   return (
@@ -76,7 +77,7 @@ export interface CdpOptions {
   timeoutMs?: number;
   /** Called when an event handler throws; the remaining handlers still run. */
   onHandlerError?: (err: unknown, method: string) => void;
-  /** Max body-fetch commands in flight per target (default 12). */
+  /** Ceiling for body-fetch commands in flight per target (default 4); it adapts below that. */
   bodyConcurrency?: number;
   /** Body fetches queued beyond this are rejected instead of piling up (default 400). */
   bodyBacklog?: number;
@@ -93,7 +94,7 @@ const targetKey = (t: CdpTarget): string =>
 
 export function createCdp(api: DebuggerApi, opts: CdpOptions = {}): Cdp {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const bodyConcurrency = opts.bodyConcurrency ?? 12;
+  const bodyConcurrency = opts.bodyConcurrency ?? 4;
   const bodyBacklog = opts.bodyBacklog ?? 400;
   const onHandlerError =
     opts.onHandlerError ??
@@ -101,6 +102,9 @@ export function createCdp(api: DebuggerApi, opts: CdpOptions = {}): Cdp {
       console.error("[darpan] CDP handler error", method, err);
     });
 
+  // AIMD: a timeout means Chrome is saturated, so halve the limit; creep back up on successes.
+  let limit = bodyConcurrency;
+  let successes = 0;
   const limiters = new Map<string, Limiter>();
   const handlers = new Map<string, Set<(target: CdpTarget, params: never) => void>>();
   let offEvents: (() => void) | undefined;
@@ -119,22 +123,28 @@ export function createCdp(api: DebuggerApi, opts: CdpOptions = {}): Cdp {
     }
   };
 
-  function sendNow(target: CdpTarget, method: string, arg: object | undefined): Promise<unknown> {
+  function sendNow(
+    target: CdpTarget,
+    method: string,
+    arg: object | undefined,
+    hold?: (p: Promise<unknown>) => void,
+  ): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new CdpTimeoutError(method, timeoutMs)), timeoutMs);
       // Deferring the call folds a synchronous throw from sendCommand into the same rejection path.
-      Promise.resolve()
-        .then(() => api.sendCommand(target, method, arg))
-        .then(
-          (result) => {
-            clearTimeout(timer);
-            resolve(result);
-          },
-          (err: unknown) => {
-            clearTimeout(timer);
-            reject(toCdpError(method, err));
-          },
-        );
+      const raw = Promise.resolve().then(() => api.sendCommand(target, method, arg));
+      // CDP cannot cancel: a timed-out call still occupies Chrome until it answers.
+      hold?.(raw);
+      raw.then(
+        (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+        (err: unknown) => {
+          clearTimeout(timer);
+          reject(toCdpError(method, err));
+        },
+      );
     });
   }
 
@@ -147,26 +157,42 @@ export function createCdp(api: DebuggerApi, opts: CdpOptions = {}): Cdp {
     const key = targetKey(target);
     let limiter = limiters.get(key);
     if (!limiter) {
-      limiter = createLimiter({ limit: bodyConcurrency, maxQueue: bodyBacklog });
+      // Idle limiters are dropped so closed tabs and detached children leave nothing behind.
+      const created = createLimiter({
+        limit,
+        maxQueue: bodyBacklog,
+        onIdle: () => {
+          if (limiters.get(key) === created) limiters.delete(key);
+        },
+      });
+      limiter = created;
       limiters.set(key, limiter);
     }
     const mine = limiter;
     return mine
-      .run(() => sendNow(target, method, arg), priority)
+      .run((hold) => sendNow(target, method, arg, hold), priority)
       .then(
-        (r) => (prune(key, mine), r),
+        (r) => {
+          adapt(true);
+          return r;
+        },
         (err: unknown) => {
-          prune(key, mine);
+          if (err instanceof CdpTimeoutError) adapt(false);
           throw err instanceof LimiterOverflowError ? new CdpError(method, err.message) : err;
         },
       );
   }
 
-  // Idle limiters are dropped so closed tabs and detached children leave nothing behind.
-  function prune(key: string, limiter: Limiter): void {
-    if (limiter.inFlight === 0 && limiter.queued === 0 && limiters.get(key) === limiter) {
-      limiters.delete(key);
+  function adapt(ok: boolean): void {
+    const before = limit;
+    if (!ok) {
+      limit = Math.max(MIN_BODY_CONCURRENCY, Math.floor(limit / 2));
+      successes = 0;
+    } else if (limit < bodyConcurrency && ++successes >= limit * 4) {
+      limit++;
+      successes = 0;
     }
+    if (limit !== before) for (const l of limiters.values()) l.setLimit(limit);
   }
 
   return {

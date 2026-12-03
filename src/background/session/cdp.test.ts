@@ -299,10 +299,11 @@ describe("body fetch limiting", () => {
     await Promise.resolve();
     await expect(cdp.send(tab, "Fetch.continueRequest", { requestId: "p" })).resolves.toEqual({});
     expect(peak).toBe(4);
-    while (release.length > 0 || inFlight > 0) {
+    let settled = 0;
+    bodies.forEach((b) => void b.then(() => settled++));
+    while (settled < bodies.length) {
       release.shift()?.();
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
     }
     await Promise.all(bodies);
     expect(peak).toBe(4);
@@ -327,5 +328,60 @@ describe("body fetch limiting", () => {
       .catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
     expect(api.sendCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a timed-out call counted as in flight until Chrome answers", async () => {
+    const answers: (() => void)[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    const { api } = fakeApi(() => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      return new Promise((r) =>
+        answers.push(() => {
+          inFlight--;
+          r({ body: "", base64Encoded: false });
+        }),
+      );
+    });
+    const cdp = createCdp(api, { bodyConcurrency: 4, timeoutMs: 1000, bodyBacklog: 1000 });
+    const calls = Array.from({ length: 12 }, (_, i) =>
+      cdp.send(tab, "Network.getResponseBody", { requestId: `r${i}` }).catch((e: unknown) => e),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    // Callers gave up, but Chrome has not answered: nothing new may start, and the limit halved.
+    expect(await Promise.all(calls.slice(0, 4))).toEqual(
+      Array(4).fill(expect.any(CdpTimeoutError)),
+    );
+    expect(inFlight).toBe(4);
+    expect(api.sendCommand).toHaveBeenCalledTimes(4);
+    answers.splice(0).forEach((a) => a());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(inFlight).toBeLessThanOrEqual(2);
+  });
+
+  it("halves the limit on a timeout and creeps back up on successes", async () => {
+    let hang = true;
+    let inFlight = 0;
+    let peak = 0;
+    const { api } = fakeApi(() => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      const done = <T>(v: T) => (inFlight--, v);
+      return hang
+        ? new Promise(() => {})
+        : Promise.resolve({ body: "", base64Encoded: false }).then(done);
+    });
+    const cdp = createCdp(api, { bodyConcurrency: 8, timeoutMs: 100, bodyBacklog: 1000 });
+    const body = () => cdp.send(tab, "Network.getResponseBody", { requestId: "r" }).catch(() => {});
+    void body();
+    await vi.advanceTimersByTimeAsync(100);
+    // 8 -> 4: with one call stuck, three more can run.
+    hang = false;
+    inFlight = 0;
+    peak = 0;
+    await Promise.all(Array.from({ length: 20 }, body));
+    expect(peak).toBeLessThanOrEqual(3);
   });
 });

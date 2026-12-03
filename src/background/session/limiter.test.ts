@@ -74,4 +74,35 @@ describe("limiter", () => {
     ).rejects.toThrow("sync");
     expect(limiter.inFlight).toBe(0);
   });
+
+  it("keeps the slot until held work settles, even after the job itself finished", async () => {
+    const limiter = createLimiter({ limit: 1, maxQueue: 5 });
+    const late = deferred();
+    await limiter.run(async (hold) => {
+      hold(late.promise);
+    });
+    expect(limiter.inFlight).toBe(1);
+    let started = false;
+    const second = limiter.run(async () => void (started = true));
+    await Promise.resolve();
+    expect(started).toBe(false);
+    late.resolve();
+    await second;
+    expect(started).toBe(true);
+    expect(limiter.inFlight).toBe(0);
+  });
+
+  it("lowering and raising the limit applies to later starts", async () => {
+    const limiter = createLimiter({ limit: 4, maxQueue: 50 });
+    limiter.setLimit(1);
+    const gates = Array.from({ length: 3 }, deferred);
+    const jobs = gates.map((g) => limiter.run(() => g.promise));
+    await Promise.resolve();
+    expect(limiter.inFlight).toBe(1);
+    limiter.setLimit(3);
+    await Promise.resolve();
+    expect(limiter.inFlight).toBe(3);
+    gates.forEach((g) => g.resolve());
+    await Promise.all(jobs);
+  });
 });
