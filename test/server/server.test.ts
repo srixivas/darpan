@@ -124,6 +124,14 @@ describe("test server", () => {
     expect(await js.text()).toContain("/json?from=sw");
   });
 
+  it("serves a JSON body declared as HTML and a GraphQL endpoint", async () => {
+    const m = await fetch(`${srv.url}/mislabeled`);
+    expect(m.headers.get("content-type")).toContain("text/html");
+    expect(await m.json()).toEqual({ ok: true });
+    const g = await fetch(`${srv.url}/graphql`, { method: "POST", body: "{}" });
+    expect(await g.json()).toEqual({ data: { ok: true } });
+  });
+
   it("404s unknown routes", async () => {
     expect((await fetch(`${srv.url}/nope`)).status).toBe(404);
   });
