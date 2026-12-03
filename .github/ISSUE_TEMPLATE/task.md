@@ -1,4 +1,3 @@
-````markdown
 ---
 name: Task (feature, fix, stability)
 about: Work item for any contributor or agent
@@ -39,4 +38,3 @@ Risks, never-hang and CDP constraints, back-compat, files this work owns.
 ## References
 
 Related issues and PRs; real public docs only (e.g. developer.chrome.com, chromedevtools.github.io/devtools-protocol, web.dev, preactjs.com).
-````
