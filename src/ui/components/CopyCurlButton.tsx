@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { toCurl } from "../../shared/curl";
 import type { HttpRequest } from "../../shared/http";
+import { credentialRules } from "../state/credential-rules";
 import { copyText } from "./clipboard";
 import { CurlModal } from "./CurlModal";
 
@@ -24,7 +25,7 @@ export function CopyCurlButton({ source, disabled }: Props) {
       setStatus(`Cannot copy: ${src.error}`);
       return;
     }
-    const text = toCurl(src.request, { includeSecrets: secrets });
+    const text = toCurl(src.request, { includeSecrets: secrets, rules: credentialRules.value });
     const label = secrets ? "Copied with secrets" : "Copied";
     setSecrets(false);
     if (await copyText(text)) setStatus(src.note ? `${label}; ${src.note}` : label);

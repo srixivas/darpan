@@ -68,3 +68,58 @@ test("copy as curl redacts secrets by default and only includes them on opt-in",
   expect(again).not.toContain("cookieval123");
   expect(again).toContain("<redacted>");
 });
+
+test("copy as curl redacts text/plain JSON bodies, camelCase keys, token headers and userinfo", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+
+  await target.evaluate(async () => {
+    await fetch("/echo?body=json", {
+      method: "POST",
+      headers: { "X-CSRFToken": "csrfval555" },
+      body: '{"user":"bob","accessToken":"jsontok888","big":12345678901234567890}',
+    });
+    const { protocol, host } = window.location;
+    await new Promise<void>((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", `${protocol}//ruser:rpass999@${host}/echo?body=userinfo`);
+      xhr.onloadend = () => resolve();
+      xhr.send();
+    });
+  });
+
+  const read = async (): Promise<string> => {
+    await ui.bringToFront();
+    return ui.evaluate(() => navigator.clipboard.readText());
+  };
+
+  await historyRow(ui, "/echo?body=json").click();
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
+  const safe = await read();
+  expect(safe).not.toContain("jsontok888");
+  expect(safe).not.toContain("csrfval555");
+  expect(safe).toContain('"accessToken":"<redacted>"');
+  expect(safe).toContain("12345678901234567890");
+  expect(safe).toContain("X-CSRFToken: <redacted>");
+
+  await ui.getByTestId("curl-secrets").check();
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied with secrets");
+  const full = await read();
+  expect(full).toContain("jsontok888");
+  expect(full).toContain("csrfval555");
+
+  await historyRow(ui, "/echo?body=userinfo").click();
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
+  const info = await read();
+  expect(info).not.toContain("rpass999");
+  expect(info).toContain("<redacted>@");
+});

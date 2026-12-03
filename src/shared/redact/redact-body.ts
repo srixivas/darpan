@@ -1,38 +1,22 @@
+import type { CredentialRules } from "../credentials";
 import { base64ToBytes, bytesToBase64, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Body, Header } from "../http/types";
+import { scanJsonSecrets, type Span } from "./json-scan";
+import { hasSecretWord, isSecretKey } from "./key-match";
 
-export const BODY_PLACEHOLDER = "<redacted>";
+const BOM = String.fromCharCode(0xfeff);
+
+export const PLACEHOLDER = "<redacted>";
 
 const MAX_BODY_BYTES = 1_000_000;
-const MAX_DEPTH = 20;
-
-// Whole key names only: a value merely resembling a secret, or a key like "pwd2", stays visible.
-const SECRET_KEYS: ReadonlySet<string> = new Set([
-  "password",
-  "passwd",
-  "pwd",
-  "secret",
-  "client_secret",
-  "token",
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "api_key",
-  "apikey",
-  "session",
-  "otp",
-]);
+// `k=v&k2=v2` with no whitespace; the key charset keeps prose and XML out.
+const FORM_SHAPE = /^[\w.%+~[\]-]*=[^\s&]*(?:&[\w.%+~[\]-]*(?:=[^\s&]*)?)*$/;
 
 export type RedactedBody = {
   body: Body | undefined;
-  /** False when the body could carry secrets this module could not look into. */
-  complete: boolean;
+  /** True when the body was replaced by a placeholder because it could not be checked. */
+  omitted: boolean;
 };
-
-function contentType(headers: readonly Header[]): string {
-  const h = headers.find((x) => x.name.toLowerCase() === "content-type");
-  return (h?.value ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-}
 
 function safeDecode(s: string): string {
   try {
@@ -42,76 +26,76 @@ function safeDecode(s: string): string {
   }
 }
 
-function redactForm(source: string): string {
-  return source
-    .split("&")
-    .map((pair) => {
-      const eq = pair.indexOf("=");
-      const name = safeDecode(eq === -1 ? pair : pair.slice(0, eq)).toLowerCase();
-      if (!SECRET_KEYS.has(name)) return pair;
-      return eq === -1 ? pair : `${pair.slice(0, eq + 1)}${BODY_PLACEHOLDER}`;
-    })
-    .join("&");
+function formSpans(src: string, rules?: CredentialRules): Span[] {
+  const spans: Span[] = [];
+  let pos = 0;
+  for (const pair of src.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq !== -1 && isSecretKey(safeDecode(pair.slice(0, eq)), rules)) {
+      spans.push({ start: pos + eq + 1, end: pos + pair.length });
+    }
+    pos += pair.length + 1;
+  }
+  return spans;
 }
 
-/** Returns null when the structure is deeper than the cap. */
-function redactJson(value: unknown, depth: number): unknown {
-  if (depth > MAX_DEPTH) return null;
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    for (const item of value) {
-      const r = redactJson(item, depth + 1);
-      if (r === null && item !== null && typeof item === "object") return null;
-      out.push(r);
-    }
-    return out;
+function replaceSpans(src: string, spans: readonly Span[], json: boolean): string {
+  const mask = json ? `"${PLACEHOLDER}"` : PLACEHOLDER;
+  let out = "";
+  let at = 0;
+  for (const s of spans) {
+    out += src.slice(at, s.start) + mask;
+    at = s.end;
   }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (SECRET_KEYS.has(k.toLowerCase())) {
-        out[k] = BODY_PLACEHOLDER;
-        continue;
-      }
-      const r = redactJson(v, depth + 1);
-      if (r === null && v !== null && typeof v === "object") return null;
-      out[k] = r;
-    }
-    return out;
-  }
-  return value;
+  return out + src.slice(at);
 }
 
-const withText = (body: Body, s: string): Body => ({
-  ...body,
-  base64: bytesToBase64(utf8Encode(s)),
-});
+const isMultipart = (headers: readonly Header[]): boolean =>
+  headers.some(
+    (h) =>
+      h.name.toLowerCase() === "content-type" &&
+      h.value.trim().toLowerCase().startsWith("multipart/"),
+  );
 
 /**
- * Redacts known credential fields in form and JSON bodies. Multipart, binary, oversized, too deep
- * or unparseable bodies come back unchanged with `complete: false` so the caller can say so.
+ * Redacts credential fields in a request body and fails closed: anything that cannot be checked
+ * (multipart, binary, invalid/too deep/huge JSON, free text naming a credential) is replaced by a
+ * placeholder. Plain text with no credential-looking word stays as is. Nothing is re-serialised: a
+ * body with no match is returned untouched and matches are replaced in the original text.
  */
-export function redactBody(body: Body | undefined, headers: readonly Header[]): RedactedBody {
+export function redactBody(
+  body: Body | undefined,
+  headers: readonly Header[],
+  rules?: CredentialRules,
+): RedactedBody {
   if (!body || body.unavailable !== undefined || body.base64 === "") {
-    return { body, complete: true };
+    return { body, omitted: false };
   }
-  const type = contentType(headers);
   const bytes = base64ToBytes(body.base64);
-  const source = bytes.includes(0) ? null : utf8Decode(bytes);
-  if (source === null || type.startsWith("multipart/")) return { body, complete: false };
-  if (bytes.length > MAX_BODY_BYTES) return { body, complete: false };
+  const omit = (): RedactedBody => ({
+    body: {
+      ...body,
+      base64: bytesToBase64(utf8Encode(`<body redacted: ${bytes.length} bytes, not parsed>`)),
+    },
+    omitted: true,
+  });
+  const src = bytes.includes(0) ? null : utf8Decode(bytes);
+  if (src === null || isMultipart(headers) || bytes.length > MAX_BODY_BYTES) return omit();
 
-  if (type === "application/x-www-form-urlencoded") {
-    return { body: withText(body, redactForm(source)), complete: true };
+  const probe = src.replace(/^\uFEFF/, "").trim();
+  let spans: Span[] | null;
+  let json = false;
+  if (/^[{[]/.test(probe)) {
+    spans = scanJsonSecrets(src.replace(/^\uFEFF/, ""), rules);
+    json = true;
+  } else if (FORM_SHAPE.test(probe)) {
+    spans = formSpans(src, rules);
+  } else {
+    return hasSecretWord(src) ? omit() : { body, omitted: false };
   }
-  const jsonLike = type === "application/json" || type.endsWith("+json");
-  const sniffed = type === "" && /^\s*[{[]/.test(source);
-  if (!jsonLike && !sniffed) return { body, complete: true };
-  try {
-    const out = redactJson(JSON.parse(source), 0);
-    if (out === null && source.trim() !== "null") return { body, complete: false };
-    return { body: withText(body, JSON.stringify(out)), complete: true };
-  } catch {
-    return { body, complete: false };
-  }
+  if (spans === null) return omit();
+  if (spans.length === 0) return { body, omitted: false };
+  const bom = json && src.startsWith(BOM) ? BOM : "";
+  const text = replaceSpans(src.slice(bom.length), spans, json);
+  return { body: { ...body, base64: bytesToBase64(utf8Encode(bom + text)) }, omitted: false };
 }

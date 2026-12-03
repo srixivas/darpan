@@ -1,6 +1,7 @@
 import { base64ToBytes, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Header, HttpRequest } from "../http/types";
-import { hasUnredactedBody, redactSecrets } from "../redact";
+import type { CredentialRules } from "../credentials";
+import { redactRequest } from "../redact";
 
 // RFC 9110 token. Anything else in a method or header name is not safe to show as a plain word.
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -65,12 +66,20 @@ function bodyOf(req: HttpRequest): Body | null {
     : { kind: "binary", bytes };
 }
 
-/** Secrets (credential headers, token query params) are redacted unless `includeSecrets` is set. */
-export function toCurl(source: HttpRequest, opts: { includeSecrets?: boolean } = {}): string {
-  const req = opts.includeSecrets === true ? source : redactSecrets(source);
+/**
+ * Secrets (credential headers, URL parts and body fields) are redacted unless `includeSecrets` is
+ * set. A body that cannot be checked is replaced by a placeholder, with a note saying so.
+ */
+export function toCurl(
+  source: HttpRequest,
+  opts: { includeSecrets?: boolean; rules?: CredentialRules } = {},
+): string {
   const notes: string[] = [];
-  if (opts.includeSecrets !== true && hasUnredactedBody(source)) {
-    notes.push("# body not redacted (binary/multipart/unparseable)");
+  let req = source;
+  if (opts.includeSecrets !== true) {
+    const r = redactRequest(source, opts.rules);
+    req = r.request;
+    if (r.bodyOmitted) notes.push("# body omitted: it could not be checked for secrets");
   }
   if (!TOKEN.test(req.method)) notes.push("# WARNING: unusual method");
 

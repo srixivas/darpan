@@ -1,53 +1,32 @@
-import {
-  classifyHeaderCredential,
-  classifyParamCredential,
-  DEFAULT_CREDENTIAL_RULES,
-} from "../credentials";
+import type { CredentialRules } from "../credentials";
 import type { Header, HttpRequest } from "../http/types";
+import { isSecretKey } from "./key-match";
 import { redactBody } from "./redact-body";
 
 export const REDACTED = "<redacted>";
 
-const ALWAYS_SECRET_HEADERS: ReadonlySet<string> = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-]);
-
-// The credential rules also match any header containing "key" or "auth" as a substring, which would
-// hide harmless names like X-API-Keyboard. A copy should stay readable, so a header is redacted only
-// when a whole dash/underscore-separated word of its name is a credential word.
-const SECRET_WORDS: ReadonlySet<string> = new Set([
-  "key",
-  "apikey",
+// Only these schemes are kept in an Authorization value; anything else could itself be the secret.
+const AUTH_SCHEMES: ReadonlySet<string> = new Set([
+  "bearer",
+  "basic",
+  "digest",
+  "negotiate",
+  "ntlm",
   "token",
-  "secret",
-  "session",
-  "sessionid",
-  "auth",
-  "jwt",
-  "csrf",
-  "xsrf",
-  "credential",
-  "credentials",
-  "password",
+  "hoba",
+  "mutual",
+  "aws4-hmac-sha256",
 ]);
 
-function isSecretHeader(name: string): boolean {
-  const lower = name.trim().toLowerCase();
-  if (classifyHeaderCredential(lower, DEFAULT_CREDENTIAL_RULES) === null) return false;
-  if (ALWAYS_SECRET_HEADERS.has(lower)) return true;
-  return lower.split(/[-_]/).some((word) => SECRET_WORDS.has(word));
-}
-
-/** `a=1; b=2` -> `a=<redacted>; b=<redacted>`: names stay, values go. */
+/** `a=1; b=2` -> `a=<redacted>; b=<redacted>`: names stay, values go; nameless pairs go entirely. */
 function redactCookiePairs(value: string): string {
   return value
     .split(";")
     .map((pair) => {
+      if (pair.trim() === "") return pair;
       const eq = pair.indexOf("=");
-      return eq === -1 ? pair : `${pair.slice(0, eq + 1)}${REDACTED}`;
+      if (eq === -1) return pair.replace(/\S.*$/, REDACTED);
+      return `${pair.slice(0, eq + 1)}${REDACTED}`;
     })
     .join(";");
 }
@@ -60,20 +39,24 @@ function redactSetCookie(value: string): string {
   return `${redactCookiePairs(pair)}${rest}`;
 }
 
+function redactAuthorization(value: string): string {
+  const m = /^\s*(\S+)\s+\S/.exec(value);
+  const scheme = m?.[1];
+  return scheme && AUTH_SCHEMES.has(scheme.toLowerCase()) ? `${scheme} ${REDACTED}` : REDACTED;
+}
+
 function redactHeaderValue(lowerName: string, value: string): string {
   if (lowerName === "cookie") return redactCookiePairs(value);
   if (lowerName === "set-cookie") return redactSetCookie(value);
   if (lowerName === "authorization" || lowerName === "proxy-authorization") {
-    // Keep the scheme (Bearer, Basic) so the copy still shows what kind of credential was sent.
-    const m = /^(\S+)\s+\S/.exec(value);
-    return m ? `${m[1]} ${REDACTED}` : REDACTED;
+    return redactAuthorization(value);
   }
   return REDACTED;
 }
 
-export function redactHeaders(headers: readonly Header[]): Header[] {
+export function redactHeaders(headers: readonly Header[], rules?: CredentialRules): Header[] {
   return headers.map((h) => {
-    if (!isSecretHeader(h.name)) return h;
+    if (!isSecretKey(h.name, rules, "header")) return h;
     return { name: h.name, value: redactHeaderValue(h.name.trim().toLowerCase(), h.value) };
   });
 }
@@ -86,35 +69,52 @@ function safeDecode(s: string): string {
   }
 }
 
-/** Replaces the value of token-like query parameters; the fragment and other params are untouched. */
-export function redactUrl(url: string): string {
-  const q = url.indexOf("?");
-  if (q === -1) return url;
-  const hash = url.indexOf("#", q);
-  const end = hash === -1 ? url.length : hash;
-  const query = url.slice(q + 1, end);
-  const redacted = query
+/** Redacts the value of credential-named `k=v` pairs separated by `&`. */
+function redactPairs(part: string, rules?: CredentialRules): string {
+  return part
     .split("&")
     .map((pair) => {
       const eq = pair.indexOf("=");
       if (eq === -1) return pair;
-      const name = safeDecode(pair.slice(0, eq)).toLowerCase();
-      if (classifyParamCredential(name, DEFAULT_CREDENTIAL_RULES) === null) return pair;
+      if (!isSecretKey(safeDecode(pair.slice(0, eq)), rules)) return pair;
       return `${pair.slice(0, eq + 1)}${REDACTED}`;
     })
     .join("&");
-  return `${url.slice(0, q + 1)}${redacted}${url.slice(end)}`;
 }
 
-/** Returns a copy of the request with credential headers and query params replaced by `<redacted>`. */
-export function redactSecrets(req: HttpRequest): HttpRequest {
-  const { body } = redactBody(req.body, req.headers);
-  const out: HttpRequest = { ...req, url: redactUrl(req.url), headers: redactHeaders(req.headers) };
-  if (body) out.body = body;
-  return out;
+/** Hides URL userinfo, and credential values in the query and in a `k=v` fragment. */
+export function redactUrl(url: string, rules?: CredentialRules): string {
+  let out = url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, `$1${REDACTED}@`);
+  const hash = out.indexOf("#");
+  let fragment = "";
+  if (hash !== -1) {
+    const raw = out.slice(hash + 1);
+    fragment = `#${raw.includes("=") ? redactPairs(raw, rules) : raw}`;
+    out = out.slice(0, hash);
+  }
+  const q = out.indexOf("?");
+  if (q !== -1) out = `${out.slice(0, q + 1)}${redactPairs(out.slice(q + 1), rules)}`;
+  return out + fragment;
 }
 
-/** True when redaction could not look into the body (multipart, binary, too big or malformed). */
-export function hasUnredactedBody(req: HttpRequest): boolean {
-  return !redactBody(req.body, req.headers).complete;
+export type RedactedRequest = {
+  request: HttpRequest;
+  /** The body could not be checked and was replaced by a placeholder. */
+  bodyOmitted: boolean;
+};
+
+/** Credential headers, URL parts and body fields become `<redacted>`; unknown bodies are omitted. */
+export function redactRequest(req: HttpRequest, rules?: CredentialRules): RedactedRequest {
+  const { body, omitted } = redactBody(req.body, req.headers, rules);
+  const request: HttpRequest = {
+    ...req,
+    url: redactUrl(req.url, rules),
+    headers: redactHeaders(req.headers, rules),
+  };
+  if (body) request.body = body;
+  return { request, bodyOmitted: omitted };
+}
+
+export function redactSecrets(req: HttpRequest, rules?: CredentialRules): HttpRequest {
+  return redactRequest(req, rules).request;
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "../http/bytes";
 import type { Header, HttpRequest } from "../http/types";
-import { redactHeaders, redactSecrets, redactUrl } from "./redact-secrets";
+import { DEFAULT_CREDENTIAL_RULES } from "../credentials";
+import { redactHeaders, redactRequest, redactSecrets, redactUrl } from "./redact-secrets";
 
 const base: HttpRequest = {
   method: "GET",
@@ -26,7 +27,7 @@ describe("redactHeaders", () => {
   });
 
   it("redacts every cookie value but keeps names", () => {
-    expect(one("Cookie", "a=1; b=2; flag").value).toBe("a=<redacted>; b=<redacted>; flag");
+    expect(one("Cookie", "a=1; b=2; flag").value).toBe("a=<redacted>; b=<redacted>; <redacted>");
   });
 
   it("redacts the Set-Cookie pair and keeps attributes", () => {
@@ -83,7 +84,7 @@ describe("redactUrl", () => {
     );
     expect(redactUrl("https://example.com/p")).toBe("https://example.com/p");
     expect(redactUrl("https://example.com/p#access_token=abc")).toBe(
-      "https://example.com/p#access_token=abc",
+      "https://example.com/p#access_token=<redacted>",
     );
   });
 
@@ -95,7 +96,7 @@ describe("redactUrl", () => {
 });
 
 describe("redactSecrets", () => {
-  it("leaves binary bodies and other fields untouched", () => {
+  it("omits binary bodies instead of copying them", () => {
     const body = { base64: bytesToBase64(new Uint8Array([0, 255, 128, 7])) };
     const req: HttpRequest = {
       ...base,
@@ -104,7 +105,8 @@ describe("redactSecrets", () => {
       body,
     };
     const out = redactSecrets(req);
-    expect(out.body).toBe(body);
+    expect(out.body).not.toBe(body);
+    expect(redactRequest(req).bodyOmitted).toBe(true);
     expect(out.method).toBe("POST");
     expect(out.headers[0]?.value).toBe("a=<redacted>");
   });
@@ -119,5 +121,47 @@ describe("redactSecrets", () => {
       { name: "Authorization", value: `Bearer ${"a".repeat(1_000_000)}` },
     ]);
     expect(big[0]?.value).toBe("Bearer <redacted>");
+  });
+});
+
+describe("review scenarios", () => {
+  it.each(["X-CSRFToken", "X-AccessToken", "X-AuthToken", "X-SessionToken", "X-Authorization"])(
+    "redacts %s",
+    (name) => expect(one(name, "v").value).toBe("<redacted>"),
+  );
+
+  it("applies custom credential rules to headers and params", () => {
+    const rules = {
+      ...DEFAULT_CREDENTIAL_RULES,
+      extraHeaders: ["x-internal"],
+      extraParams: ["ticket"],
+    };
+    expect(redactHeaders([{ name: "X-Internal", value: "v" }], rules)[0]?.value).toBe("<redacted>");
+    expect(redactUrl("https://example.com/?ticket=1&a=2", rules)).toBe(
+      "https://example.com/?ticket=<redacted>&a=2",
+    );
+  });
+
+  it("redacts URL userinfo, camelCase params and fragment params", () => {
+    expect(
+      redactUrl("https://user:pass@example.com/p?accessToken=1&sig=2#access_token=3&x=4"),
+    ).toBe(
+      "https://<redacted>@example.com/p?accessToken=<redacted>&sig=<redacted>#access_token=<redacted>&x=4",
+    );
+    expect(redactUrl("https://example.com/a@b?x=1")).toBe("https://example.com/a@b?x=1");
+    expect(redactUrl("https://example.com/p#section")).toBe("https://example.com/p#section");
+  });
+
+  it("redacts nameless cookies and unknown authorization schemes", () => {
+    expect(one("Cookie", "abcdef123").value).toBe("<redacted>");
+    expect(one("Cookie", "a=1; rawvalue").value).toBe("a=<redacted>; <redacted>");
+    expect(one("Authorization", "secrettoken extra").value).toBe("<redacted>");
+    expect(one("Authorization", "Basic abc").value).toBe("Basic <redacted>");
+  });
+
+  it("redacts a JSON body sent as text/plain", () => {
+    const body = { base64: bytesToBase64(new TextEncoder().encode('{"password":"x"}')) };
+    const out = redactSecrets({ ...base, method: "POST", body }, undefined);
+    expect(atob(out.body?.base64 ?? "")).toBe('{"password":"<redacted>"}');
   });
 });
