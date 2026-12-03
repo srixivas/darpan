@@ -34,6 +34,7 @@ function harness() {
     collector: { markIntercept: () => undefined, pendingResponseExtra: () => undefined },
     badge: () => undefined,
     now: () => 1,
+    writeIntervalMs: 0,
     log: () => undefined,
   });
   const pause = (o: Partial<Protocol.Fetch.RequestPausedEvent>, postData?: string) =>

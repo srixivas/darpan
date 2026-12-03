@@ -74,6 +74,8 @@ export interface InterceptEngine {
   getState(): InterceptState;
   queue(): readonly PausedItem[];
   setEnabled(requests: boolean): Promise<void>;
+  /** Synchronously stops queuing new request pauses (they are continued) until the next setEnabled(true). */
+  stopQueuing(): void;
   /** Configure response interception (`true` -> "all", `false` -> "off", or explicit `mode`). */
   setResponses(enabled: boolean, mode?: ResponseMode): Promise<void>;
   setScope(scope: Scope): Promise<void>;
@@ -143,6 +145,8 @@ export type InterceptDeps = {
   fetch?: InterceptFetchBridge;
   /** Most pauses held at once (default 500); past it new pauses are continued at once. */
   maxQueue?: number;
+  /** Shortest time between two writes of the paused queue to the store (tests use 0). */
+  writeIntervalMs?: number;
   /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */
   log?: (msg: string, err: unknown) => void;
 };

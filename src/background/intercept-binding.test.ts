@@ -94,6 +94,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     }),
     forward: vi.fn(),
     drop: vi.fn(),
+    stopQueuing: vi.fn(),
     forwardMany: vi.fn(),
     dropMany: vi.fn(),
     setDraft: vi.fn(),
