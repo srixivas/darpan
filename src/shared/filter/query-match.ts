@@ -103,6 +103,9 @@ function term(t: Term, env: MatchEnv): RowTest {
         : t.kind === "body"
           ? (r) => r.e.hasBody === true
           : (r) => r.e.hasCookie === true;
+    case "auth":
+      // Rows without a classification (older data) count as unauthn.
+      return (r) => (r.e.auth?.state ?? "unauthn") === t.state;
     case "is":
       return isTest(t.kind);
     case "scope":

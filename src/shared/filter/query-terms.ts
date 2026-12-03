@@ -37,6 +37,8 @@ export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
       return buildStatus(v);
     case "has":
       return buildHas(v.toLowerCase());
+    case "auth":
+      return buildAuth(v.toLowerCase());
     case "is": {
       const kind = v.toLowerCase();
       return (IS_KINDS as readonly string[]).includes(kind)
@@ -60,6 +62,21 @@ function buildRegex(source: string): Built {
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Invalid regex");
   }
+}
+
+const AUTH_VALUES: Readonly<Record<string, "authn" | "unauthn">> = {
+  yes: "authn",
+  authn: "authn",
+  no: "unauthn",
+  unauthn: "unauthn",
+};
+export const AUTH_FILTER_VALUES: readonly string[] = Object.keys(AUTH_VALUES);
+
+function buildAuth(value: string): Built {
+  const state = AUTH_VALUES[value];
+  return state === undefined
+    ? fail(`Unknown "auth:" value "${clip(value)}". Use ${AUTH_FILTER_VALUES.join(", ")}`)
+    : { term: { t: "auth", state } };
 }
 
 function buildHas(kind: string): Built {

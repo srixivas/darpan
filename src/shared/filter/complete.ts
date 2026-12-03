@@ -1,5 +1,5 @@
 import { FIELD_KEYS } from "./query-lex";
-import { HAS_KINDS } from "./query-terms";
+import { AUTH_FILTER_VALUES, HAS_KINDS } from "./query-terms";
 
 export type TokenSpan = { start: number; end: number; text: string };
 
@@ -8,6 +8,7 @@ const VALUES: Readonly<Record<string, readonly string[]>> = {
   method: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
   is: ["edited", "intercepted", "failed", "preflight"],
   has: HAS_KINDS,
+  auth: AUTH_FILTER_VALUES,
   in: ["scope"],
 };
 

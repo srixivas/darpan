@@ -12,6 +12,7 @@ export type FilterEntry = Pick<
   | "resourceType"
   | "hasBody"
   | "hasCookie"
+  | "auth"
 >;
 
 export type HasKind = "params" | "body" | "cookie";
@@ -29,6 +30,7 @@ export type Term =
   | { t: "status"; ranges: StatusRange[] }
   | { t: "has"; kind: HasKind }
   | { t: "is"; kind: IsKind }
+  | { t: "auth"; state: "authn" | "unauthn" }
   | { t: "scope" };
 
 export type Node =

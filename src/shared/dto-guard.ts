@@ -64,6 +64,16 @@ const isEntryBase = (v: Obj): boolean =>
   opt(v["encodedBytes"], isNum) &&
   opt(v["error"], isStr);
 
+const isAuth = (v: unknown): boolean =>
+  isObject(v) &&
+  oneOf("authn", "unauthn")(v["state"]) &&
+  Array.isArray(v["signals"]) &&
+  v["signals"].every(
+    (s) =>
+      isObject(s) &&
+      oneOf("authorization", "proxy-authorization", "cookie", "header", "query")(s["kind"]),
+  );
+
 export const isSummary = (v: unknown): boolean =>
   isObject(v) &&
   isEntryBase(v) &&
@@ -72,7 +82,8 @@ export const isSummary = (v: unknown): boolean =>
   opt(v["status"], isInt) &&
   opt(v["responseBytes"], isNum) &&
   opt(v["hasBody"], isBool) &&
-  opt(v["hasCookie"], isBool);
+  opt(v["hasCookie"], isBool) &&
+  opt(v["auth"], isAuth);
 
 const isHeaders = (v: unknown): boolean =>
   Array.isArray(v) && v.every((h) => isObject(h) && isStr(h["name"]) && isStr(h["value"]));
