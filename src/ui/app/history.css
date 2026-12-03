@@ -51,7 +51,7 @@
 
 .hrow {
   /* Fixed widths except Path, which absorbs the remaining space; the row never exceeds its container. */
-  --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 64px 100px 80px;
+  --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px 64px 100px 80px;
   display: grid;
   box-sizing: border-box;
   grid-template-columns: var(--cols);
@@ -92,44 +92,52 @@
   outline-offset: -2px;
 }
 
-/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, then host, then the auth label. */
-@container (max-width: 1137px) {
+/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, host, kind, then the auth label. */
+@container (max-width: 1293px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 64px 100px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px 64px 100px;
   }
   .hrow .c-dur {
     display: none;
   }
 }
-@container (max-width: 1049px) {
+@container (max-width: 1205px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 100px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px 100px;
   }
   .hrow .c-mime {
     display: none;
   }
 }
-@container (max-width: 901px) {
+@container (max-width: 1057px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px;
   }
   .hrow .c-time {
     display: none;
   }
 }
-@container (max-width: 793px) {
+@container (max-width: 949px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px;
   }
   .hrow .c-len {
     display: none;
   }
 }
-@container (max-width: 705px) {
+@container (max-width: 861px) {
+  .hrow {
+    --cols: 56px 64px minmax(0, 1fr) 90px 84px 148px;
+  }
+  .hrow .c-host {
+    display: none;
+  }
+}
+@container (max-width: 769px) {
   .hrow {
     --cols: 56px 64px minmax(0, 1fr) 90px 84px;
   }
-  .hrow .c-host {
+  .hrow .c-kind {
     display: none;
   }
 }

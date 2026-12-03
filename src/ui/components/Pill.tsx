@@ -1,5 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { authSummary, type AuthResult } from "../../shared/auth";
+import { kindLabel, type KindSummary } from "../../shared/kind";
+import { kindToken, mismatchText } from "./kind-pill";
 import { methodKind, mimeKind, mimeLabel, statusKind } from "./pill-kind";
 
 type Props =
@@ -10,9 +12,11 @@ type Props =
       text: ComponentChildren;
     }
   | { kind: "mime"; value: string | undefined }
-  | { kind: "auth"; value: AuthResult };
+  | { kind: "auth"; value: AuthResult }
+  | { kind: "kind"; value: KindSummary }
+  | { kind: "mismatch"; value: NonNullable<KindSummary["mismatch"]> };
 
-/** A coloured chip for a method, status, MIME type or auth state. The text is always visible, so colour is never the only signal. */
+/** A coloured chip for a method, status, MIME type, auth state or request/response kind. The text is always visible, so colour is never the only signal. */
 export function Pill(props: Props) {
   if (props.kind === "method") {
     return (
@@ -41,6 +45,36 @@ export function Pill(props: Props) {
         data-auth={state}
       >
         <span aria-hidden="true">{icon}</span> {text}
+      </span>
+    );
+  }
+  if (props.kind === "kind") {
+    const label = kindLabel(props.value);
+    const { req, res } = props.value;
+    const title = `Request: ${req}${res === undefined ? "" : `, response: ${res}`}`;
+    return (
+      <span
+        class={`pill pill-kind pill-${kindToken(label.tone)}`}
+        title={title}
+        data-testid="kind-pill"
+        data-kind={label.key}
+        data-tone={label.tone}
+      >
+        {label.text}
+      </span>
+    );
+  }
+  if (props.kind === "mismatch") {
+    const text = mismatchText(props.value);
+    return (
+      <span
+        class="pill pill-mismatch"
+        title={`Type mismatch: ${text}`}
+        role="img"
+        aria-label={`Type mismatch: ${text}`}
+        data-testid="mismatch-pill"
+      >
+        <span aria-hidden="true">{"\u26A0"}</span>
       </span>
     );
   }

@@ -1,6 +1,7 @@
 import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { AuthLine } from "../../components/AuthLine";
+import { KindLine } from "../../components/KindLine";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
 import {
@@ -64,6 +65,7 @@ export function DetailPane({
         <CopyCurlButton source={() => ({ ok: true, request: entry.request })} />
       </div>
       <AuthLine request={entry.request} />
+      <KindLine request={entry.request} response={entry.response} />
       {request && (
         <MessagePane
           key={`${entry.id}-request`}

@@ -1,4 +1,4 @@
-import type { FilterEntry, MatchEnv, Node, Predicate, Term } from "./query-types";
+import type { FilterEntry, HasKind, MatchEnv, Node, Predicate, Term } from "./query-types";
 
 /**
  * How much of the URL a `re:` term tests. Regexes can backtrack, so their input is bounded; every
@@ -98,11 +98,13 @@ function term(t: Term, env: MatchEnv): RowTest {
         return s !== undefined && t.ranges.some(([lo, hi]) => s >= lo && s <= hi);
       };
     case "has":
-      return t.kind === "params"
-        ? (r) => r.u.query
-        : t.kind === "body"
-          ? (r) => r.e.hasBody === true
-          : (r) => r.e.hasCookie === true;
+      return hasTest(t.kind);
+    case "kind":
+      return (r) => r.e.kind?.req === t.key || r.e.kind?.res === t.key;
+    case "op":
+      return (r) => r.e.kind?.gql?.op === t.op;
+    case "gql":
+      return (r) => r.e.kind?.gql?.name?.toLowerCase().includes(t.value) === true;
     case "auth":
       // Rows without a classification (older data) count as unauthn.
       return (r) => (r.e.auth?.state ?? "unauthn") === t.state;
@@ -110,6 +112,21 @@ function term(t: Term, env: MatchEnv): RowTest {
       return isTest(t.kind);
     case "scope":
       return (r) => env.inScope?.(r.e) ?? false;
+  }
+}
+
+function hasTest(kind: HasKind): RowTest {
+  switch (kind) {
+    case "params":
+      return (r) => r.u.query;
+    case "body":
+      return (r) => r.e.hasBody === true;
+    case "cookie":
+      return (r) => r.e.hasCookie === true;
+    case "mismatch":
+      return (r) => r.e.kind?.mismatch !== undefined;
+    case "introspection":
+      return (r) => r.e.kind?.gql?.introspection === true;
   }
 }
 
