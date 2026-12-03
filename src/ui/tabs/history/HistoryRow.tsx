@@ -95,6 +95,10 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect, onContext
       <span role="gridcell" class="c-auth" tabIndex={cellTabIndex}>
         <Pill kind="auth" value={e.auth ?? UNKNOWN_AUTH} />
       </span>
+      <span role="gridcell" class="c-kind" tabIndex={cellTabIndex}>
+        {e.kind && <Pill kind="kind" value={e.kind} />}
+        {e.kind?.mismatch && <Pill kind="mismatch" value={e.kind.mismatch} />}
+      </span>
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
@@ -131,6 +135,9 @@ export function HistoryHeader() {
       </span>
       <span role="columnheader" class="c-auth">
         Auth
+      </span>
+      <span role="columnheader" class="c-kind">
+        Kind
       </span>
       <span role="columnheader" class="c-len">
         Length

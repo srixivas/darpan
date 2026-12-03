@@ -17,6 +17,7 @@ import "./app/popup.css";
 import "./app/settings.css";
 import "./app/dashboard.css";
 import "./app/auth.css";
+import "./app/kinds.css";
 import { detectSurface } from "./state/surface";
 import { initTheme } from "./theme/theme-state";
 
