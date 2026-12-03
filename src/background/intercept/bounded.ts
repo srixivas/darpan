@@ -1,3 +1,6 @@
+/** A hung iframe or service-worker child must not hold a lock for a whole CDP timeout. */
+export const CHILD_SEND_TIMEOUT_MS = 1500;
+
 /** Rejects after `ms` when `work` has not settled; the work itself keeps running unobserved. */
 export function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,4 +45,40 @@ export async function mapLimit<T, R>(
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
+}
+
+/**
+ * Like `mapLimit`, with an independent limit per lane: a lane whose calls hang (a stuck child
+ * session) holds only its own slots and never delays the others.
+ */
+export async function mapLanes<T, R>(
+  items: readonly T[],
+  laneOf: (item: T) => string,
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const lanes = new Map<string, number[]>();
+  items.forEach((item, i) => {
+    const lane = laneOf(item);
+    const list = lanes.get(lane);
+    if (list) list.push(i);
+    else lanes.set(lane, [i]);
+  });
+  const out = new Array<PromiseSettledResult<R>>(items.length);
+  await Promise.all(
+    [...lanes.values()].map(async (indexes) => {
+      const settled = await mapLimit(indexes, limit, (i) => fn(items[i] as T));
+      settled.forEach((r, k) => (out[indexes[k] as number] = r));
+    }),
+  );
+  return out;
+}
+
+/** Sends Fetch.enable/disable to a session; a child that does not answer in time is given up on. */
+export function boundedFetchSend<T>(
+  isChild: boolean,
+  sent: Promise<T>,
+  method: string,
+): Promise<T> {
+  return isChild ? within(sent, CHILD_SEND_TIMEOUT_MS, method) : sent;
 }

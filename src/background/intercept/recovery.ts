@@ -1,6 +1,6 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { mapLimit } from "./bounded";
+import { mapLanes } from "./bounded";
 import { continueAt, RELEASE_CONCURRENCY, terminate } from "./release";
 import type { PausedRecord } from "./types";
 
@@ -30,10 +30,14 @@ export async function releasePersisted(deps: {
 }): Promise<RecoveryResult> {
   const { cdp, tabId } = deps;
   const mine = deps.records.filter((r) => r.tabId === tabId);
-  const outcomes = await mapLimit(mine, RELEASE_CONCURRENCY, (r) =>
-    r.terminate
-      ? terminate(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId)
-      : continueAt(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId, r.stage ?? "request"),
+  const outcomes = await mapLanes(
+    mine,
+    (r) => r.sessionId ?? "",
+    RELEASE_CONCURRENCY,
+    (r) =>
+      r.terminate
+        ? terminate(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId)
+        : continueAt(cdp, targetOf(tabId, r.sessionId), r.fetchRequestId, r.stage ?? "request"),
   );
   const result: RecoveryResult = { released: 0, failed: [] };
   outcomes.forEach((o, i) => {

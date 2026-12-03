@@ -271,20 +271,42 @@ describe("paused queue under load", () => {
     }
   });
 
-  it("does not write when only a body arrives, but does when terminate changes", async () => {
+  it("writes nothing for a change the store does not keep, one coalesced write when a read ends", async () => {
     const s = withInterval(0);
-    s.queue.add({ ...item("a"), stage: "response" });
+    s.queue.add({ ...item("a"), stage: "response", readPending: true });
     await flush();
     const before = s.store.save.mock.calls.length;
-    s.queue.update("a", (i) => ({
-      ...i,
-      response: { status: 200, statusText: "", httpVersion: "HTTP/1.1", headers: [] },
-    }));
+    const response = { status: 200, statusText: "", httpVersion: "HTTP/1.1", headers: [] };
+    s.queue.update("a", (i) => ({ ...i, response }));
     await flush();
     expect(s.store.save.mock.calls.length).toBe(before);
-    s.queue.update("a", (i) => ({ ...i, mustTerminate: true }));
+    // The read ends: the stale terminate record is cleared, once.
+    s.queue.update("a", (i) => {
+      const next = { ...i };
+      delete next.readPending;
+      return next;
+    });
     await flush();
     expect(s.store.save.mock.calls.length).toBe(before + 1);
+  });
+
+  it("persists a response awaiting its body read within 50 ms, plain pauses at the interval", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = withInterval(250);
+      s.queue.add(item("first"));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.saves).toHaveLength(1);
+      s.queue.add(item("plain"));
+      await vi.advanceTimersByTimeAsync(19);
+      s.queue.add({ ...item("resp"), stage: "response", readPending: true });
+      await vi.advanceTimersByTimeAsync(20);
+      expect(s.saves).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(15);
+      expect(s.saves).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resolves a saved() waiter by version while changes keep coming", async () => {
@@ -308,7 +330,7 @@ describe("paused queue under load", () => {
     }
   });
 
-  it("gives up waiting after the bound and lets the caller read anyway", async () => {
+  it("gives up waiting after the bound and tells the caller it was not saved", async () => {
     vi.useFakeTimers();
     try {
       const store = {
@@ -324,7 +346,7 @@ describe("paused queue under load", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(done).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      await expect(waiter).resolves.toBe(true);
+      await expect(waiter).resolves.toBe(false);
     } finally {
       vi.useRealTimers();
     }

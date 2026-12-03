@@ -7,6 +7,12 @@ export const DEFAULT_MAX_QUEUE = 500;
 
 /** Shortest time between two storage writes: a flood costs a few writes a second, not one each. */
 export const WRITE_INTERVAL_MS = 250;
+/**
+ * Shortest time between writes while a body read waits for its record: the read must not start
+ * before its `terminate` record is stored (a stuck read can only be failed, never continued, by a
+ * restarted worker), so such an item is persisted on a short leading edge.
+ */
+export const URGENT_WRITE_INTERVAL_MS = 50;
 /** How soon the overflow count is announced again while a flood keeps adding to it. */
 const OVERFLOW_NOTIFY_MS = 100;
 
@@ -16,8 +22,8 @@ export interface PausedQueue {
   get(id: string): PausedItem | undefined;
   ids(): string[];
   items(): PausedItem[];
-  /** The cap is reached: a new pause must be continued, not added. */
-  full(): boolean;
+  /** The cap (plus `reserve` extra places) is reached: a new pause must be continued, not added. */
+  full(reserve?: number): boolean;
   add(item: PausedItem): void;
   /**
    * Replaces a queued item in place (same position); a no-op once it has left the queue. Only a
@@ -39,9 +45,9 @@ export interface PausedQueue {
   /** Persists, badges and notifies the current queue. */
   changed(): void;
   /**
-   * Whether all queue changes made before this call reached the pause store. A write that does not
-   * land within `maxWaitMs` resolves true: the caller goes on, and the store catches up (a record
-   * missed by a worker kill in that window is released by recovery's Fetch.disable).
+   * Whether all queue changes made before this call reached the pause store. False when the write
+   * failed or did not land within `maxWaitMs`: the caller must not start work (a body read) that
+   * recovery could not undo without the record.
    */
   saved(maxWaitMs?: number): Promise<boolean>;
   /** Notifies listeners without touching the store (state changes). */
@@ -70,6 +76,7 @@ export function createPausedQueue(deps: {
   const drafts = createDraftMarks();
   const ready = deps.ready.then(noop, noop);
   let dirty = false;
+  let urgent = false;
   let writing = false;
   let writeTimer: ReturnType<typeof setTimeout> | undefined;
   let lastWriteAt = -Infinity;
@@ -124,6 +131,7 @@ export function createPausedQueue(deps: {
     // Also lets a synchronous burst of changes land before the snapshot is taken.
     await ready;
     dirty = false;
+    urgent = false;
     const savingVersion = version;
     lastWriteAt = Date.now();
     const ok = await deps.store.save(records()).then(
@@ -137,8 +145,11 @@ export function createPausedQueue(deps: {
   }
 
   function schedule(): void {
-    if (writing || writeTimer !== undefined) return;
-    const wait = lastWriteAt + interval - Date.now();
+    if (writing) return;
+    const wait =
+      lastWriteAt + (urgent ? Math.min(interval, URGENT_WRITE_INTERVAL_MS) : interval) - Date.now();
+    clearTimeout(writeTimer);
+    writeTimer = undefined;
     if (wait <= 0) {
       writing = true;
       void write();
@@ -150,14 +161,15 @@ export function createPausedQueue(deps: {
     }, wait);
   }
 
-  function persist(): void {
+  function persist(soon: boolean): void {
     version++;
     dirty = true;
+    if (soon) urgent = true;
     schedule();
   }
 
-  function changed(): void {
-    persist();
+  function changed(soon = false): void {
+    persist(soon);
     notify();
     badge();
   }
@@ -171,17 +183,17 @@ export function createPausedQueue(deps: {
     get: (id) => queue.get(id),
     ids: () => [...queue.keys()],
     items: () => [...queue.values()],
-    full: () => queue.size >= cap,
+    full: (reserve = 0) => queue.size >= cap + reserve,
     add(item) {
       queue.set(item.id, item);
-      changed();
+      changed(item.readPending === true);
     },
     update(id, fn) {
       const item = queue.get(id);
       if (!item) return;
       const next = fn(item);
       queue.set(id, next);
-      if (stored(item) !== stored(next)) changed();
+      if (stored(item) !== stored(next)) changed(next.readPending === true);
       else notify();
     },
     removeId(id) {
@@ -218,7 +230,7 @@ export function createPausedQueue(deps: {
     forgetDrafts(owner) {
       if (drafts.forget(owner)) notify();
     },
-    changed,
+    changed: () => changed(),
     saved(maxWaitMs = 1000) {
       const target = version;
       if (!writing && !dirty) return Promise.resolve(persistedVersion >= target);
@@ -232,7 +244,7 @@ export function createPausedQueue(deps: {
         };
         const timer = setTimeout(() => {
           saveWaiters.delete(waiter);
-          resolve(true);
+          resolve(false);
         }, maxWaitMs);
         saveWaiters.add(waiter);
       });

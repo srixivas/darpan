@@ -3,7 +3,7 @@ import type { RequestsPhase, ResponseMode } from "../../shared/dto";
 import { DEFAULT_SCOPE, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
-import { settleWithin, within } from "./bounded";
+import { boundedFetchSend, settleWithin } from "./bounded";
 import { createForwarders } from "./forward";
 import { createPauseHandler } from "./pause-handler";
 import { createPausedQueue } from "./queue";
@@ -24,8 +24,6 @@ export type * from "./types";
 
 /** Pause before the single retry of children whose Fetch.enable failed. */
 const UNCOVERED_RETRY_MS = 1000;
-/** A child that does not answer Fetch.enable/disable in this time counts as uncovered (and is retried). */
-const CHILD_SEND_TIMEOUT_MS = 1500;
 /** The most a bulk release waits for releases already running (a stuck body read can take 5 s). */
 const DRAIN_MS = 1500;
 
@@ -37,6 +35,9 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   // What the user asked for; patterns and the pause handler follow it at once. The phase says
   // how far the wire has got: "on" is reported only after Fetch.enable succeeded everywhere.
   let requests = false;
+  // Set the moment the user turns requests off or forwards all, before the lock is reached, so
+  // pauses arriving behind a slow step are continued at once instead of refilling the queue.
+  let stopped = false;
   let phase: RequestsPhase = "off";
   let requestsError: string | undefined;
   let seq = 0;
@@ -70,8 +71,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
 
   /** A hung iframe or service-worker child must not hold the lock for a whole CDP timeout. */
   const sendBounded = (t: CdpTarget, method: "Fetch.enable" | "Fetch.disable", params?: object) => {
-    const sent = cdp.send(t, method, params as never);
-    return t.sessionId ? within(sent, CHILD_SEND_TIMEOUT_MS, method) : sent;
+    return boundedFetchSend(Boolean(t.sessionId), cdp.send(t, method, params as never), method);
   };
 
   /** Sends to every Fetch session; a mandatory-root failure throws, children are best effort. */
@@ -187,7 +187,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     log,
     now: deps.now,
     tabId: deps.tabId,
-    state: () => ({ requests, responses: responses(), scope }),
+    state: () => ({ requests: requests && !stopped, responses: responses(), scope }),
   });
 
   const forwarders = createForwarders({
@@ -214,14 +214,17 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   /** Continues every queued item (both stages), forgets response flags, waits for every release. */
   async function releaseAll(): Promise<void> {
     handler.forget();
-    await eachId(queue.ids(), (id) => forward(id));
+    await eachId(queue.ids(), (id) => forward(id), laneOf);
     await drain();
   }
+
+  const laneOf = (id: string): string => queue.get(id)?.target.sessionId ?? "";
 
   async function releaseStage(stage: T.Stage): Promise<void> {
     await eachId(
       queue.items().flatMap((i) => (i.stage === stage ? [i.id] : [])),
       (id) => forward(id),
+      laneOf,
     );
     await drain();
   }
@@ -340,7 +343,11 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       overflow: queue.overflow(),
     }),
     queue: () => queue.items(),
+    stopQueuing() {
+      stopped = true;
+    },
     setEnabled(on) {
+      stopped = !on;
       // Joins the lock in call order, but turning off frees the queued requests at once rather
       // than behind a toggle that is waiting on a slow child.
       const turn = serial(() => toggle(on, "request"));
@@ -358,6 +365,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     forwardMany: (ids) => eachId(ids, (id) => forward(id)),
     dropMany: (ids) => eachId(ids, drop),
     forwardAll() {
+      stopped = true;
       const turn = serial(() => toggle(false, "request"));
       return Promise.all([releaseAll(), turn]).then(() => undefined);
     },

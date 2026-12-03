@@ -11,7 +11,14 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const ROOT: CdpTarget = { tabId: 1 };
 const CHILD: CdpTarget = { tabId: 1, sessionId: "child" };
 
-function harness(opts: { saveMs?: number; childHangs?: () => boolean; withChild?: boolean } = {}) {
+function harness(
+  opts: {
+    stored?: PausedRecord[];
+    saveMs?: number;
+    childHangs?: () => boolean;
+    withChild?: boolean;
+  } = {},
+) {
   const handlers = new Map<string, (t: CdpTarget, p: unknown) => void>();
   const sent: Array<{ method: string; at: number; requestId?: unknown }> = [];
   let active = 0;
@@ -37,13 +44,15 @@ function harness(opts: { saveMs?: number; childHangs?: () => boolean; withChild?
     onDetach: () => () => undefined,
   } as unknown as Cdp;
   const store = {
-    load: () => Promise.resolve([] as PausedRecord[]),
-    save: async () => {
+    load: () => Promise.resolve(opts.stored ?? ([] as PausedRecord[])),
+    save: async (records: PausedRecord[]) => {
       saves.push(performance.now());
       if (opts.saveMs) await sleep(opts.saveMs);
+      durable = records;
     },
   };
   const saves: number[] = [];
+  let durable: PausedRecord[] = [];
   const engine = createInterceptEngine({
     cdp,
     tabId: () => 1,
@@ -74,7 +83,7 @@ function harness(opts: { saveMs?: number; childHangs?: () => boolean; withChild?
         responseHeaders: [{ name: "Content-Type", value: "text/plain" }],
       }),
     } satisfies Protocol.Fetch.RequestPausedEvent);
-  return { engine, sent, saves, pause, peak: () => peak };
+  return { engine, sent, saves, pause, peak: () => peak, durable: () => durable };
 }
 
 describe("intercept engine under load", () => {
@@ -174,5 +183,58 @@ describe("intercept engine under load", () => {
     await sleep(600);
     expect(h.saves.length).toBeLessThanOrEqual(5);
     expect(h.engine.queue()).toHaveLength(500);
+  });
+
+  it("never starts a body read before its terminate record is durable, at every kill point", async () => {
+    for (const killAfterMs of [0, 5, 20, 45, 60, 80, 120, 300]) {
+      const h = harness({ saveMs: 20 });
+      await h.engine.recover(1);
+      await h.engine.setResponses(true);
+      h.pause("a", true);
+      h.pause("b");
+      await sleep(killAfterMs);
+      // The worker dies here: only what the store holds and what was sent survives.
+      const stored = h.durable();
+      const readStarted = h.sent.some((s) => s.method === "Fetch.getResponseBody");
+      if (readStarted) {
+        expect(stored.some((r) => r.fetchRequestId === "a" && r.terminate === true)).toBe(true);
+      }
+      const restarted = harness({ stored });
+      await restarted.engine.recover(1);
+      const failed = restarted.sent.filter((s) => s.method === "Fetch.failRequest");
+      const continued = restarted.sent.filter((s) => s.method.startsWith("Fetch.continue"));
+      for (const r of stored) {
+        const hit = [...failed, ...continued].filter((s) => s.requestId === r.fetchRequestId);
+        expect(hit).toHaveLength(1);
+        if (r.terminate) expect(failed.some((s) => s.requestId === r.fetchRequestId)).toBe(true);
+      }
+      expect(restarted.sent.some((s) => s.method === "Fetch.disable")).toBe(true);
+    }
+  });
+
+  it("continues pauses arriving behind a slow lock as soon as Forward all is clicked", async () => {
+    let hang = false;
+    const h = harness({ withChild: true, childHangs: () => hang });
+    await h.engine.recover(1);
+    await h.engine.setEnabled(true);
+    for (let i = 0; i < 20; i++) h.pause(`q${i}`);
+    hang = true;
+    void h.engine.setScope({ ...h.engine.getState().scope });
+    const done = h.engine.forwardAll();
+    await sleep(20);
+    for (let i = 0; i < 20; i++) h.pause(`late${i}`);
+    expect(h.engine.queue()).toEqual([]);
+    expect(h.sent.filter((s) => String(s.requestId).startsWith("late"))).toHaveLength(20);
+    await done;
+  }, 15_000);
+
+  it("keeps room for flagged responses past the cap", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    await h.engine.setEnabled(true);
+    for (let i = 0; i < 500; i++) h.pause(`q${i}`);
+    h.pause("extra");
+    expect(h.engine.queue()).toHaveLength(500);
+    expect(h.engine.getState().overflow).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import type { Protocol } from "devtools-protocol";
-import { within } from "./intercept/bounded";
+import { boundedFetchSend } from "./intercept/bounded";
 import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
 import { CHILD_FETCH_TYPES, fetchTargets, enableOutcome } from "./intercept/targets";
@@ -30,8 +30,6 @@ export interface FetchDispatcher {
 }
 
 const SECRET_WAIT_MS = 2000;
-/** A hung iframe or service-worker child must not hold the dispatcher lock for a whole CDP timeout. */
-const CHILD_SEND_TIMEOUT_MS = 1500;
 
 type FetchMethod = "Fetch.enable" | "Fetch.disable";
 
@@ -79,8 +77,7 @@ export function createFetchDispatcher(deps: {
   let repeaterPatterns: Protocol.Fetch.RequestPattern[] = [];
 
   const sendBounded = (t: CdpTarget, method: FetchMethod, params?: object) => {
-    const sent = cdp.send(t, method, params as never);
-    return t.sessionId ? within(sent, CHILD_SEND_TIMEOUT_MS, method) : sent;
+    return boundedFetchSend(Boolean(t.sessionId), cdp.send(t, method, params as never), method);
   };
 
   /** Returns the ids of attached children whose Fetch.enable failed (strict mode only). */
