@@ -115,6 +115,7 @@ export function toLightItemDto(
   if (item.response) dto.status = item.response.status;
   const unavailable = (item.response ?? item.request).body?.unavailable;
   if (unavailable !== undefined) dto.bodyUnavailable = unavailable;
+  if (item.initiator !== undefined) dto.initiator = structuredClone(item.initiator);
   return dto;
 }
 

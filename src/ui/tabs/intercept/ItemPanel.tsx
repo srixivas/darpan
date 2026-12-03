@@ -4,6 +4,7 @@ import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
+import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { send } from "../../state/bg-client";
 import { drop, forward } from "../../state/intercept-actions";
@@ -104,6 +105,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           </button>
         </span>
       </div>
+      <InitiatorLine key={item.id} initiator={item.initiator} />
       {editedElsewhere(drafts.value, item) && (
         <p class="note warn" data-testid="edited-elsewhere-note">
           ✎ Edited in another Darpan window. Forwarding here sends this version, not that edit.

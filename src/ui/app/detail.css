@@ -1,7 +1,7 @@
 .detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -123,4 +123,70 @@
   grid-row: 1;
   padding: 4px 16px;
   background: var(--panel);
+}
+
+.initiator-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 12px;
+  font-size: 12px;
+}
+
+.initiator-label {
+  color: var(--muted);
+}
+
+.initiator-primary {
+  font-weight: 500;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.initiator-loc,
+.initiator-frame-loc {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.initiator-copy {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.initiator-badge {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.initiator-stack {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.initiator-stack summary {
+  cursor: pointer;
+}
+
+.initiator-frames {
+  margin: 4px 0 2px;
+  padding-left: 20px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.initiator-fn {
+  color: var(--text);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
 }

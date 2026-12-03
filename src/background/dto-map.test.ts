@@ -306,4 +306,31 @@ describe("bounded rows and cache", () => {
     for (let i = 0; i < 6; i++) toRawText(requestItem(`other${i}`), 1);
     expect(toRawText(first, 1).raw).not.toBe(cached.raw);
   });
+
+  it("deep-clones initiator into PausedItemDto", () => {
+    const state = {
+      requests: true,
+      requestsPhase: "on" as const,
+      seq: 0,
+      uncovered: 0,
+      responses: false,
+      responseMode: "off" as const,
+      scope: DEFAULT_SCOPE,
+      overflow: 0,
+    };
+    const item: PausedItem = {
+      ...requestItem("x"),
+      initiator: {
+        type: "script",
+        hasUserGesture: true,
+        frames: [
+          { functionName: "go", url: "https://example.com/app.js", lineNumber: 1, columnNumber: 2 },
+        ],
+      },
+    };
+    const dto = toInterceptDto(state, [item]);
+    expect(dto.queue[0]?.initiator).toEqual(item.initiator);
+    expect(dto.queue[0]?.initiator).not.toBe(item.initiator);
+    expect(dto.queue[0]?.initiator?.frames).not.toBe(item.initiator?.frames);
+  });
 });

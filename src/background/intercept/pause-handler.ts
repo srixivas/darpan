@@ -19,7 +19,10 @@ const FLAGGED_RESERVE = 50;
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
   queue: PausedQueue;
-  collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
+  collector: Pick<
+    Collector,
+    "markIntercept" | "pendingResponseExtra" | "initiatorFor" | "onInitiator"
+  >;
   log: (msg: string, err: unknown) => void;
   now(): number;
   tabId(): number | null;
@@ -57,6 +60,23 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
   // Flags spent on a redirect, waiting for the follow-up hop (`redirectedRequestId`, P3b Q9).
   const carried = new BoundedSet<string>(MAX_FLAGS);
   const reads = new Map<string, Promise<void>>();
+
+  ctx.collector.onInitiator((ev, initiator) => {
+    const items = queue.items().filter((i) => i.networkId === ev.requestId && isOurs(i.target));
+    if (items.length === 0) return;
+    const exact = items.filter((i) => i.target.sessionId === ev.sessionId);
+    if (exact.length > 0) {
+      for (const item of exact) {
+        queue.update(item.id, (cur) => ({ ...cur, initiator }));
+      }
+      return;
+    }
+    if (ev.sessionId === undefined) return;
+    for (const item of items) {
+      if (item.target.sessionId !== undefined) continue;
+      queue.update(item.id, (cur) => (cur.initiator ? cur : { ...cur, initiator }));
+    }
+  });
 
   function continueNow(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void {
     // Network-error pauses have no response to continue, so they take continueRequest.
@@ -155,7 +175,11 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
       const item = response
         ? toResponseItem(target, p, ctx.now(), cookies)
         : toPausedItem(target, p, ctx.now());
-      if (item.networkId) ctx.collector.markIntercept(item.networkId, {});
+      if (item.networkId) {
+        ctx.collector.markIntercept(item.networkId, {});
+        const initiator = ctx.collector.initiatorFor(item.networkId, target.sessionId);
+        if (initiator) item.initiator = initiator;
+      }
       const skip = item.response?.body ? skipReadReason(item) : null;
       if (skip !== null && item.response) {
         item.response.body = { base64: "", unavailable: skip };

@@ -31,7 +31,12 @@ function harness() {
     tabId: () => 1,
     sessions: () => [{ target: { tabId: 1 }, type: "page" }],
     store: { load: () => Promise.resolve([]), save: () => Promise.resolve() },
-    collector: { markIntercept: () => undefined, pendingResponseExtra: () => undefined },
+    collector: {
+      markIntercept: () => undefined,
+      pendingResponseExtra: () => undefined,
+      initiatorFor: () => undefined,
+      onInitiator: () => () => undefined,
+    },
     badge: () => undefined,
     now: () => 1,
     writeIntervalMs: 0,

@@ -788,3 +788,213 @@ it("an explicit responseEdited:false un-marks a failed response edit", () => {
   expect(e?.flags).toMatchObject({ intercepted: true, responseEdited: false });
   expect(e?.response?.headers).toEqual([{ name: "x-orig", value: "1" }]);
 });
+
+describe("initiator capture and correlation", () => {
+  it("normalizes and stores initiator on HistoryEntry and notifies onInitiator", () => {
+    const s = setup();
+    const seen: Array<{ target: { requestId: string; sessionId?: string }; type: string }> = [];
+    const off = s.collector.onInitiator((target, initiator) => {
+      seen.push({ target, type: initiator.type });
+    });
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r1",
+        hasUserGesture: true,
+        initiator: {
+          type: "script",
+          stack: {
+            callFrames: [
+              {
+                functionName: "doFetch",
+                scriptId: "1",
+                url: "https://example.com/app.js",
+                lineNumber: 3,
+                columnNumber: 8,
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    const entry = s.collector.entries()[0];
+    expect(entry?.initiator).toEqual({
+      type: "script",
+      hasUserGesture: true,
+      frames: [
+        {
+          functionName: "doFetch",
+          url: "https://example.com/app.js",
+          lineNumber: 3,
+          columnNumber: 8,
+        },
+      ],
+    });
+    expect(s.collector.initiatorFor("r1")).toEqual(entry?.initiator);
+    expect(seen).toEqual([{ target: { requestId: "r1" }, type: "script" }]);
+
+    off();
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "r2" }));
+    expect(seen).toHaveLength(1);
+  });
+
+  it("inherits previous hop initiator on redirect when new hop is bare other", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r1",
+        hasUserGesture: true,
+        initiator: {
+          type: "parser",
+          url: "https://example.com/index.html",
+          lineNumber: 10,
+        },
+      }),
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r1",
+        hasUserGesture: false,
+        initiator: { type: "other" },
+        redirectResponse: fx.responseReceived("r1", { status: 302 }).response,
+      }),
+    );
+
+    const entries = s.collector.entries();
+    expect(entries).toHaveLength(2);
+    expect(entries[1]?.initiator).toEqual({
+      type: "parser",
+      url: "https://example.com/index.html",
+      lineNumber: 10,
+      hasUserGesture: true,
+      inheritedFromRedirect: true,
+    });
+  });
+
+  it("correlates initiator by sessionId first and falls back within the same tab only", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r1",
+        initiator: { type: "parser", url: "https://example.com/root.html" },
+      }),
+      { tabId: TAB },
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r1",
+        initiator: { type: "script", url: "https://example.com/worker.js" },
+      }),
+      { tabId: TAB, sessionId: "w1" },
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "rw",
+        initiator: { type: "script", url: "https://example.com/worker-only.js" },
+      }),
+      { tabId: TAB, sessionId: "w1" },
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "rf",
+        initiator: { type: "script", url: "https://example.com/frame-only.js" },
+      }),
+      { tabId: TAB, sessionId: "frame-1" },
+    );
+
+    expect(s.collector.initiatorFor("r1")).toMatchObject({
+      type: "parser",
+      url: "https://example.com/root.html",
+    });
+    expect(s.collector.initiatorFor("r1", "w1")).toMatchObject({
+      type: "script",
+      url: "https://example.com/worker.js",
+    });
+    // Worker Fetch on root session falls back to worker's initiator within the same tab.
+    expect(s.collector.initiatorFor("rw")).toMatchObject({
+      type: "script",
+      url: "https://example.com/worker-only.js",
+    });
+    // Non-root session does not fall back across sessions, and root does not fall back to non-worker.
+    expect(s.collector.initiatorFor("rw", "other-session")).toBeUndefined();
+    expect(s.collector.initiatorFor("rf")).toBeUndefined();
+
+    // Stopping / switching tabs clears initiator correlation so previous tab never leaks.
+    const stop = s.collector.start(TAB + 1);
+    expect(s.collector.initiatorFor("rw")).toBeUndefined();
+    stop();
+  });
+
+  it("does not tag inheritedFromRedirect when previous hop was bare other without gesture", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r-bare",
+        hasUserGesture: false,
+        initiator: { type: "other" },
+      }),
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "r-bare",
+        hasUserGesture: false,
+        initiator: { type: "other" },
+        redirectResponse: fx.responseReceived("r-bare", { status: 302 }).response,
+      }),
+    );
+
+    const entries = s.collector.entries();
+    expect(entries[1]?.initiator).toEqual({ type: "other", hasUserGesture: false });
+  });
+
+  it("keeps colliding requestIds across sessions isolated in slots", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "shared-id",
+        initiator: { type: "parser", url: "https://example.com/page.html" },
+      }),
+      root,
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "shared-id",
+        initiator: { type: "script", url: "https://example.com/worker.js" },
+      }),
+      child,
+    );
+    s.emit(
+      "requestWillBeSent",
+      fx.requestWillBeSent({
+        requestId: "shared-id",
+        initiator: { type: "other" },
+        redirectResponse: fx.responseReceived("shared-id", { status: 302 }).response,
+      }),
+      root,
+    );
+
+    const entries = s.collector.entries();
+    expect(entries).toHaveLength(3);
+    expect(entries[2]?.initiator).toMatchObject({
+      type: "parser",
+      url: "https://example.com/page.html",
+      inheritedFromRedirect: true,
+    });
+  });
+});

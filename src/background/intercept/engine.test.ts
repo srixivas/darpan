@@ -43,6 +43,8 @@ function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void
     pendingResponseExtra: vi.fn(
       (): { headers: Record<string, string>; statusCode: number } | undefined => undefined,
     ),
+    initiatorFor: vi.fn(() => undefined),
+    onInitiator: vi.fn(() => () => undefined),
   };
   const badge = vi.fn(opts.badge ?? (() => undefined));
   const log = vi.fn();

@@ -2,6 +2,7 @@ import type { Scope } from "./filter/scope";
 import type { AuthResult } from "./auth/types";
 import type { KindSummary } from "./kind/summary";
 import type { Body, Header, HttpRequest, HttpResponse } from "./http";
+import type { RequestInitiator } from "./initiator";
 
 /** Plain-data mirrors of the background session/capture types, safe to structured-clone over a port. */
 
@@ -59,6 +60,7 @@ export type HistoryEntryDto = Omit<
 > & {
   request: HttpRequest;
   response?: HttpResponse;
+  initiator?: RequestInitiator;
 };
 
 /** How responses are intercepted: none, only requests marked on forward, or every in-scope response. */
@@ -112,6 +114,8 @@ export type PausedItemDto = {
   streaming: boolean;
   /** Another UI surface holds an unsent edit of this item. */
   hasDraft: boolean;
+  /** How Chrome initiated this request, when observed. */
+  initiator?: RequestInitiator;
 };
 
 /** The raw message of one paused item, sent on request. */

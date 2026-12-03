@@ -61,7 +61,12 @@ function harness(
       ...(opts.withChild ? [{ target: CHILD, type: "iframe" }] : []),
     ],
     store,
-    collector: { markIntercept: () => undefined, pendingResponseExtra: () => undefined },
+    collector: {
+      markIntercept: () => undefined,
+      pendingResponseExtra: () => undefined,
+      initiatorFor: () => undefined,
+      onInitiator: () => () => undefined,
+    },
     badge: () => undefined,
     now: () => 1,
     log: () => undefined,

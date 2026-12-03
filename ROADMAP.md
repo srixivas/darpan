@@ -14,7 +14,6 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | 5   | UX polish                                                         | #39–#41, #43–#44 | open   |
 | 6   | Researcher conversation / safe Copy for LLM (depends on #17, #15) | #45              | open   |
 | 7   | Stable Intercept actions and Forward/Forward all hierarchy        | #62              | open   |
-| 8   | Request initiator and source location                             | #63              | open   |
 | 9   | UI-event and JS response-consumer tracing spike                   | #64              | open   |
 | 10  | Responsive spacing and density across surfaces                    | #47              | open   |
 | 11  | Darpan medallion and pending animation                            | #56              | open   |

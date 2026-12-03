@@ -1,4 +1,11 @@
 import { REQUESTS_PHASES, RESPONSE_MODES } from "./dto";
+import {
+  INITIATOR_TYPES,
+  MAX_FRAMES,
+  MAX_FUNCTION_NAME_LENGTH,
+  MAX_REQUEST_ID_LENGTH,
+  MAX_URL_LENGTH,
+} from "./initiator";
 import { KIND_KEYS } from "./kind/types";
 import { isScope } from "./filter/scope-guard";
 
@@ -129,8 +136,45 @@ const isRequest = (v: unknown): boolean =>
 const isResponse = (v: unknown): boolean =>
   isMessage(v) && isObject(v) && isInt(v["status"]) && isStr(v["statusText"]);
 
+const isPlainObject = (v: unknown): v is Obj => isObject(v) && !Array.isArray(v);
+const isBoundedStr =
+  (max: number) =>
+  (v: unknown): boolean =>
+    isStr(v) && v.length <= max;
+const isNonNegInt = (v: unknown): boolean => isInt(v) && v >= 0;
+
+const isInitiatorFrame = (v: unknown): boolean =>
+  isPlainObject(v) &&
+  opt(v["functionName"], isBoundedStr(MAX_FUNCTION_NAME_LENGTH)) &&
+  isBoundedStr(MAX_URL_LENGTH)(v["url"]) &&
+  isNonNegInt(v["lineNumber"]) &&
+  isNonNegInt(v["columnNumber"]);
+
+const isInitiatorFrames = (v: unknown): boolean => {
+  if (!Array.isArray(v) || v.length > MAX_FRAMES) return false;
+  for (let i = 0; i < v.length; i++) {
+    if (!Object.hasOwn(v, i) || !isInitiatorFrame(v[i])) return false;
+  }
+  return true;
+};
+
+const isInitiator = (v: unknown): boolean =>
+  isPlainObject(v) &&
+  oneOf(...INITIATOR_TYPES)(v["type"]) &&
+  opt(v["url"], isBoundedStr(MAX_URL_LENGTH)) &&
+  opt(v["lineNumber"], isNonNegInt) &&
+  opt(v["columnNumber"], isNonNegInt) &&
+  opt(v["requestId"], isBoundedStr(MAX_REQUEST_ID_LENGTH)) &&
+  opt(v["frames"], isInitiatorFrames) &&
+  isBool(v["hasUserGesture"]) &&
+  opt(v["inheritedFromRedirect"], isBool);
+
 export const isEntry = (v: unknown): boolean =>
-  isObject(v) && isEntryBase(v) && isRequest(v["request"]) && opt(v["response"], isResponse);
+  isObject(v) &&
+  isEntryBase(v) &&
+  isRequest(v["request"]) &&
+  opt(v["response"], isResponse) &&
+  opt(v["initiator"], isInitiator);
 
 const isPaused = (v: unknown): boolean =>
   isObject(v) &&
@@ -148,7 +192,8 @@ const isPaused = (v: unknown): boolean =>
   isStrs(v["notes"]) &&
   isStrs(v["setCookies"]) &&
   opt(v["status"], isInt) &&
-  opt(v["bodyUnavailable"], isStr);
+  opt(v["bodyUnavailable"], isStr) &&
+  opt(v["initiator"], isInitiator);
 
 const isResponseMode = oneOf(...RESPONSE_MODES);
 

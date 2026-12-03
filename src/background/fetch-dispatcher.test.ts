@@ -56,7 +56,12 @@ function setup(
     tabId: () => 1,
     sessions: () => sessions,
     store: { load: vi.fn(async () => []), save: vi.fn(async () => undefined) },
-    collector: { markIntercept: vi.fn(), pendingResponseExtra: vi.fn(() => undefined) },
+    collector: {
+      markIntercept: vi.fn(),
+      pendingResponseExtra: vi.fn(() => undefined),
+      initiatorFor: vi.fn(() => undefined),
+      onInitiator: vi.fn(() => () => undefined),
+    },
     badge: vi.fn(),
     now: () => 1000,
     fetch: dispatcher.interceptPort,

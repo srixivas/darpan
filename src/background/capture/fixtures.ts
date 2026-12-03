@@ -16,6 +16,8 @@ export function requestWillBeSent(
     timestamp?: number;
     wallTime?: number;
     redirectResponse?: Protocol.Network.Response;
+    initiator?: Protocol.Network.Initiator;
+    hasUserGesture?: boolean;
   } = {},
 ): Rwbs {
   const request = {
@@ -35,10 +37,10 @@ export function requestWillBeSent(
     request,
     timestamp: o.timestamp ?? 100,
     wallTime: o.wallTime ?? 1700000000,
-    initiator: { type: "other" },
+    initiator: o.initiator ?? { type: "other" },
     type: o.type ?? "Fetch",
     ...(o.redirectResponse && { redirectResponse: o.redirectResponse, redirectHasExtraInfo: true }),
-    hasUserGesture: false,
+    hasUserGesture: o.hasUserGesture ?? false,
   } as unknown as Rwbs;
 }
 

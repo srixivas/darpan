@@ -54,6 +54,20 @@ export function SettingsTab() {
         <h2>Credentials detection</h2>
         <CredentialRulesSection />
       </section>
+      <section data-testid="initiator-help">
+        <h2>Request initiator &amp; source attribution</h2>
+        <p>
+          <strong>Browser-provided:</strong> <code>initiator.type</code>, synchronous script stack
+          frames (<code>url:line:col</code>), parser HTML location, and <code>hasUserGesture</code>{" "}
+          (shown as &ldquo;Browser reported a user gesture&rdquo;).
+        </p>
+        <p>
+          <strong>Unavailable in default mode:</strong> async parent stacks (<code>setTimeout</code>
+          , <code>Promise.then</code>, <code>await</code>), source-mapped original source locations
+          (bundle coordinates are shown), and JS response-consumer callbacks (Darpan does not enable{" "}
+          <code>Runtime</code> or <code>Debugger</code>).
+        </p>
+      </section>
       <section>
         <h2>About</h2>
         <p data-testid="about-version">Darpan v{chrome.runtime.getManifest().version}</p>
