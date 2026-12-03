@@ -29,7 +29,8 @@ test("a burst of 300 paused requests with 500 KB bodies moves only light message
   server.reset();
 
   await startBurst(target, "/graphql", COUNT, BODY_CHARS);
-  await expect(ui.getByTestId("queue-item")).toHaveCount(COUNT, { timeout: 120_000 });
+  // The list is windowed, so the DOM holds only the visible rows; the badge counts them all.
+  await expect(ui.getByTestId("intercept-count")).toHaveText(String(COUNT), { timeout: 120_000 });
 
   // Every message that carries the queue, snapshots included, stays small; the selected item's
   // raw message is the one thing allowed to be big, and it is not the queue.
@@ -62,7 +63,7 @@ test("a burst of 300 paused requests with 500 KB bodies moves only light message
   await ui.keyboard.press("End");
   await ui.keyboard.type("\nX-Darpan-Edit: yes");
   await ui.getByTestId("forward-button").click();
-  await expect(ui.getByTestId("queue-item")).toHaveCount(COUNT - 1);
+  await expect(ui.getByTestId("intercept-count")).toHaveText(String(COUNT - 1));
   await expect.poll(() => server.received.filter((r) => r.path === "/graphql?n=7").length).toBe(1);
   const got = server.received.find((r) => r.path === "/graphql?n=7");
   expect(got?.headers["x-darpan-edit"]).toBe("yes");

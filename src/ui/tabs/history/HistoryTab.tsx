@@ -28,9 +28,6 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
-/** Chrome around the history list that sits behind the drawer. */
-const OUTSIDE = ".app-header, .current-tab, .attach-bar";
-
 export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const { byId } = history.value;
   const ids = visibleIds.value;
@@ -100,16 +97,15 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     }
   }, [contextMenu]);
 
-  // The list sits behind the drawer: make it unreachable, and hand focus over and back.
+  // The list sits behind the drawer: make it unreachable, and hand focus over and back. The
+  // header stays live so the tabs and the Intercept controls work while a detail is open.
   useEffect(() => {
     const list = listRef.current;
     if (!list || !showDrawer) return;
-    // aria-modal alone does not trap Tab: everything outside the drawer must be unreachable.
-    const outside = [list, ...(list.closest(".app")?.querySelectorAll<HTMLElement>(OUTSIDE) ?? [])];
-    for (const el of outside) el.inert = true;
+    list.inert = true;
     backRef.current?.focus();
     return () => {
-      for (const el of outside) el.inert = false;
+      list.inert = false;
       list.querySelector<HTMLElement>('[role="rowgroup"]')?.focus();
     };
   }, [showDrawer]);
@@ -295,7 +291,6 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
             class="drawer"
             data-testid="detail-drawer"
             role="dialog"
-            aria-modal="true"
             aria-label="Request detail"
             tabIndex={-1}
             onKeyDown={(e) => e.key === "Escape" && closeDrawer()}

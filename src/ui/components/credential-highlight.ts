@@ -1,4 +1,12 @@
-import { RangeSetBuilder, StateField, type Compartment, type Extension } from "@codemirror/state";
+import {
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type ChangeDesc,
+  type Compartment,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -6,6 +14,7 @@ import {
   gutter,
   GutterMarker,
   hoverTooltip,
+  ViewPlugin,
 } from "@codemirror/view";
 import { effect } from "@preact/signals";
 import { detectCredentials, type CredentialRules } from "../../shared/credentials";
@@ -13,8 +22,11 @@ import { credentialRules } from "../state/credential-rules";
 
 export type CredentialDirection = "request" | "response";
 
-/** Skip highlighting above 512 KB so multi-MB payloads never stall typing. */
-export const MAX_HIGHLIGHT_CHARS = 512 * 1024;
+/** Skip highlighting above 128 KB so large payloads never stall typing. */
+export const MAX_HIGHLIGHT_CHARS = 128 * 1024;
+
+/** Detection reruns this long after typing pauses; until then highlights follow the edits. */
+export const HIGHLIGHT_REFRESH_MS = 150;
 
 export type MappedCredentialMatch = {
   from: number;
@@ -138,6 +150,33 @@ export function computeCredentialHighlights(
 }
 
 /**
+ * Carries highlights across an edit without detecting again: matches the edit did not touch move
+ * with the text, the touched ones are dropped until the next detection.
+ */
+export function mapHighlights(
+  value: ComputedCredentialHighlights,
+  changes: ChangeDesc,
+  doc: Text,
+): ComputedCredentialHighlights {
+  if (value.matches.length === 0) return value;
+  const matches: MappedCredentialMatch[] = [];
+  for (const m of value.matches) {
+    if (changes.touchesRange(m.from, m.to)) continue;
+    matches.push({ ...m, from: changes.mapPos(m.from, 1), to: changes.mapPos(m.to, -1) });
+  }
+  if (matches.length === 0) return EMPTY_HIGHLIGHTS;
+  const lines = new Set<number>();
+  for (const m of matches) lines.add(doc.lineAt(m.from).number);
+  return {
+    decorations: Decoration.set(matches.map((m) => SECRET_MARK.range(m.from, m.to))),
+    gutterLines: [...lines].sort((a, b) => a - b),
+    matches,
+  };
+}
+
+const setHighlights = StateEffect.define<ComputedCredentialHighlights>();
+
+/**
  * CodeMirror 6 extension that highlights detected credentials, marks their lines in a
  * dedicated gutter, and shows a text-only hover tooltip with credential metadata.
  */
@@ -150,15 +189,29 @@ export function credentialHighlightExtension(
       return computeCredentialHighlights(state.doc.toString(), state.doc.length, direction, rules);
     },
     update(value, tr) {
-      if (!tr.docChanged) return value;
-      return computeCredentialHighlights(
-        tr.state.doc.toString(),
-        tr.state.doc.length,
-        direction,
-        rules,
-      );
+      for (const e of tr.effects) if (e.is(setHighlights)) return e.value;
+      return tr.docChanged ? mapHighlights(value, tr.changes, tr.state.doc) : value;
     },
     provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
+  });
+
+  // Whole-document detection runs once typing pauses, not on every keystroke.
+  const refresh = ViewPlugin.define((view) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return {
+      update(u) {
+        if (!u.docChanged) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const { doc } = view.state;
+          const next = computeCredentialHighlights(doc.toString(), doc.length, direction, rules);
+          view.dispatch({ effects: setHighlights.of(next) });
+        }, HIGHLIGHT_REFRESH_MS);
+      },
+      destroy() {
+        clearTimeout(timer);
+      },
+    };
   });
 
   const secretGutter = gutter({
@@ -194,7 +247,7 @@ export function credentialHighlightExtension(
     };
   });
 
-  return [credField, secretGutter, tooltip];
+  return [credField, refresh, secretGutter, tooltip];
 }
 
 /**

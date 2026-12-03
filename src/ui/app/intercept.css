@@ -328,3 +328,38 @@ kbd {
 .edited-elsewhere {
   color: var(--warn);
 }
+
+/* Fixed-height rows are positioned by index so only the visible window is in the DOM. */
+.queue-spacer {
+  position: relative;
+}
+
+.queue-list .qrow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Holds the editor's space while the raw text loads; the label only appears if it takes a while. */
+.raw-skeleton {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: var(--panel, transparent);
+}
+
+.raw-skeleton span {
+  opacity: 0;
+  animation: raw-skeleton-in 0.15s 0.4s forwards;
+}
+
+@keyframes raw-skeleton-in {
+  to {
+    opacity: 1;
+  }
+}

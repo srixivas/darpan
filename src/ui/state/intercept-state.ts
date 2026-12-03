@@ -8,6 +8,7 @@ import type {
   ResponseMode,
 } from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
+import { clearInflightTimers, inflight, removeInflight } from "./inflight";
 import {
   filterQueue,
   pruneDrafts,
@@ -32,6 +33,27 @@ export function effectiveResponseMode(
  * a snapshot proves the background saw it (enabling/on, or a failed enable).
  */
 export const enablePending = signal(false);
+
+/** The background did not answer an enable in time; the box is usable again. */
+export const enableTimedOut = signal(false);
+export const ENABLE_TIMEOUT_MS = 10_000;
+let enableAttempt = 0;
+
+/** The user ticked the box: wait for the background, but never longer than the timeout. */
+export function beginEnable(): void {
+  const attempt = ++enableAttempt;
+  batch(() => {
+    enablePending.value = true;
+    enableTimedOut.value = false;
+  });
+  setTimeout(() => {
+    if (attempt !== enableAttempt || !enablePending.value) return;
+    batch(() => {
+      enablePending.value = false;
+      enableTimedOut.value = true;
+    });
+  }, ENABLE_TIMEOUT_MS);
+}
 
 /** The box shows what the user wants, not what the wire has reached: transitions are pending. */
 export function requestsWanted(state: InterceptStateDto = intercept.value.state): boolean {
@@ -122,10 +144,16 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
   const queueChanged = queue !== prev.queue;
   const state = sameState(prev.state, next.state) ? prev.state : next.state;
   batch(() => {
+    if (fresh && inflight.value.size > 0) {
+      // A new connection shows the queue as it really is; what was sent before it may be lost.
+      clearInflightTimers(inflight.value);
+      inflight.value = new Set();
+    }
     const { requestsPhase: phase, requestsError: error } = next.state;
     if (enablePending.value && (fresh || phase !== "off" || error !== undefined)) {
       enablePending.value = false;
     }
+    if (phase !== "off" && enableTimedOut.value) enableTimedOut.value = false;
     if (state !== prev.state || queueChanged || next.total !== prev.total) {
       intercept.value = {
         state,
@@ -138,7 +166,12 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
     }
     if (queueChanged || fresh) {
       // Only items the filter shows can become the selection.
-      const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
+      // Rows already forwarded or dropped are hidden from the user, so they can never be picked.
+      const hidden = inflight.value;
+      const visible = (q: PausedItemDto[]) =>
+        filterQueue(q, filterText.value)
+          .filter((i) => !hidden.has(i.id))
+          .map((i) => i.id);
       const nextIds = queue.map((i) => i.id);
       const chosen = selectAfterChange(visible(prev.queue), visible(queue), selectedId.value);
       if (chosen !== selectedId.value) {
@@ -148,6 +181,14 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
       checkedIds.value = pruneSelection(checkedIds.value, nextIds);
       drafts.value = pruneDrafts(drafts.value, queue);
       wantResponse.value = pruneWanted(nextIds);
+      // Confirmed by the queue itself: whatever left it is no longer waiting for an answer.
+      const waiting = inflight.value;
+      if (waiting.size > 0) {
+        const live = new Set(nextIds);
+        const gone = [...waiting].filter((id) => !live.has(id));
+        clearInflightTimers(gone);
+        inflight.value = removeInflight(waiting, gone);
+      }
     } else {
       wantResponse.value = pruneWanted(queue.map((i) => i.id));
     }
@@ -212,7 +253,8 @@ export function applyQueueDelta(v: number, delta: InterceptDeltaDto): "applied" 
 
 export function selectedItem(): PausedItemDto | undefined {
   const id = selectedId.value;
-  return id === null ? undefined : intercept.value.queue.find((i) => i.id === id);
+  if (id === null || inflight.value.has(id)) return undefined;
+  return intercept.value.queue.find((i) => i.id === id);
 }
 
 /** Changes the filter and moves the selection off anything it now hides. */

@@ -1,5 +1,5 @@
 import { effect } from "@preact/signals";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   InterceptDeltaDto,
   InterceptSnapshotDto,
@@ -226,5 +226,24 @@ describe("queue deltas", () => {
   it("keeps the popup's total when a whole queue carried one", () => {
     applyQueueState(2, { ...queueOf(row("a")), total: 9 });
     expect(intercept.value.total).toBe(9);
+  });
+});
+
+describe("enable timeout", () => {
+  it("frees the box and flags a missing reply when the background stays silent", async () => {
+    vi.useFakeTimers();
+    try {
+      const { beginEnable, enablePending, enableTimedOut, ENABLE_TIMEOUT_MS } =
+        await import("./intercept-state");
+      beginEnable();
+      expect(enablePending.value).toBe(true);
+      vi.advanceTimersByTime(ENABLE_TIMEOUT_MS + 1);
+      expect(enablePending.value).toBe(false);
+      expect(enableTimedOut.value).toBe(true);
+      beginEnable();
+      expect(enableTimedOut.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

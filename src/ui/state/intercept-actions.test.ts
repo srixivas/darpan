@@ -4,11 +4,20 @@ import { DEFAULT_SCOPE } from "../../shared/filter/scope";
 import { MAX_IDS, MAX_RAW_CHARS, type UiToBg } from "../../shared/messages";
 
 const sent: UiToBg[] = [];
-vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
+const connected = true;
+vi.mock("./bg-client", () => ({
+  send: (m: UiToBg): boolean => {
+    if (!connected) return false;
+    sent.push(m);
+    return true;
+  },
+}));
 
+const { inflight } = await import("./inflight");
 const { bulkConfirm, drafts, elsewhereConfirm, intercept, results, wantResponse } =
   await import("./intercept-state");
 const actions = await import("./intercept-actions");
+const { noteUserSelection } = await import("./action-guard");
 const { setDraft } = await import("./intercept-store");
 
 const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => ({
@@ -48,6 +57,8 @@ const edit = (i: PausedItemDto) =>
   (drafts.value = setDraft(drafts.value, i, `${rawOf(i)}X`, rawOf(i)));
 
 beforeEach(() => {
+  inflight.value = new Set();
+  noteUserSelection();
   sent.length = 0;
   drafts.value = new Map();
   wantResponse.value = new Set();
@@ -63,6 +74,7 @@ describe("forward", () => {
     setQueue([a, b]);
     edit(b);
     actions.forward(a);
+    noteUserSelection(); // a deliberate pick of b, not a repeated press
     actions.forward(b);
     expect(sent[0]).toEqual({ type: "intercept.forward", id: "a" });
     expect(sent[1]).toMatchObject({ id: "b", raw: `${rawOf(b)}X` });
@@ -94,6 +106,7 @@ describe("bulk", () => {
       1,
     ]);
     sent.length = 0;
+    inflight.value = new Set(); // the background has not dropped them in this test
     actions.dropMany(many.map((i) => i.id));
     expect(sent).toHaveLength(2);
   });
@@ -165,6 +178,7 @@ describe("bulk", () => {
     expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", interceptResponse: true });
     expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
     sent.length = 0;
+    inflight.value = new Set(); // the queue was not changed by the background in this test
     actions.forwardMany(["a", "b"], true);
     expect(sent.map((m) => m.type)).toEqual([
       "intercept.forward",

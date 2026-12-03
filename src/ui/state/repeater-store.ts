@@ -288,7 +288,23 @@ export function sendActive(): boolean {
     ...(tab.scheme !== undefined && { scheme: tab.scheme }),
   };
   send(payload);
+  setTimeout(() => expireSend(sendId), SEND_TIMEOUT_MS);
   return true;
+}
+
+/** A send with no answer for this long stops waiting; a late result is then ignored. */
+export const SEND_TIMEOUT_MS = 60_000;
+
+function expireSend(sendId: string): void {
+  const pending = pendingSends.get(sendId);
+  if (!pending) return;
+  pendingSends.delete(sendId);
+  syncPendingIds();
+  recordResult(
+    pending.tabId,
+    pending.raw,
+    localErrorResult("No reply from the background; try again"),
+  );
 }
 
 export function handleRepeaterResult(sendId: string, result: RepeaterResultDto): void {

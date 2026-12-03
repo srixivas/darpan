@@ -1,5 +1,8 @@
 import { Pill } from "../components/Pill";
+import { computed } from "@preact/signals";
+import type { HistorySummaryDto } from "../../shared/dto";
 import { history } from "../state/bg-client";
+import { stableArray } from "../state/stable-array";
 import { requestEntryFocus } from "../state/focus-entry";
 import {
   cancelRepeaterFocus,
@@ -10,9 +13,15 @@ import { openDashboard, openSurface, sidePanelSupported } from "../state/open-su
 import { splitUrl } from "../tabs/history/columns";
 import { lastEntries } from "./recent";
 
-export function PopupRecent() {
+let previous: readonly HistorySummaryDto[] = [];
+/** Only the newest rows: History traffic older than these does not re-render the popup. */
+const recentRows = computed(() => {
   const { byId, ids } = history.value;
-  const recent = lastEntries(ids, byId);
+  return (previous = stableArray(previous, lastEntries(ids, byId)));
+});
+
+export function PopupRecent() {
+  const recent = recentRows.value;
   return (
     <section class="popup-section" aria-label="Recent requests" data-testid="popup-recent">
       <h2>Last 20 requests</h2>

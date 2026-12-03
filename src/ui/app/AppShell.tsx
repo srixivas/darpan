@@ -9,7 +9,7 @@ import { connection, loadedEntry, online, send, session, synced } from "../state
 import { watchEntryFocus } from "../state/focus-entry";
 import { watchRepeaterFocus } from "../state/focus-repeater";
 import { drawerRequested, selectedHistoryId } from "../state/history-select";
-import { intercept } from "../state/intercept-state";
+import { queueCount } from "../state/queue-view";
 import type { Layout } from "../state/layout";
 import {
   NARROW_TABS,
@@ -173,9 +173,9 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
               onClick={() => pickSection(tab)}
             >
               {tab}
-              {tab === "Intercept" && intercept.value.queue.length > 0 && (
+              {tab === "Intercept" && queueCount.value > 0 && (
                 <span class="count-badge" data-testid="intercept-count">
-                  {intercept.value.queue.length}
+                  {queueCount.value}
                 </span>
               )}
             </button>

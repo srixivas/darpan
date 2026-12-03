@@ -1,7 +1,9 @@
+import { noteUserSelection } from "../state/action-guard";
 import { Pill } from "../components/Pill";
 import { drop, forward } from "../state/intercept-actions";
 import { openSurface } from "../state/open-surface";
-import { autoSelectedAt, drafts, intercept, selectedId } from "../state/intercept-state";
+import { autoSelectedAt, drafts, selectedId } from "../state/intercept-state";
+import { POPUP_QUEUE_MAX, popupRows, popupTotal } from "../state/queue-view";
 import { editedElsewhere } from "../state/intercept-store";
 import { BulkConfirm } from "../tabs/intercept/BulkConfirm";
 import { EditedElsewhereMark, ElsewhereConfirm } from "../tabs/intercept/EditedElsewhere";
@@ -9,14 +11,11 @@ import { QueueFullBanner } from "../tabs/intercept/QueueFullBanner";
 import { mac } from "../tabs/intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../tabs/intercept/shortcut";
 
-export const POPUP_QUEUE_MAX = 5;
-
 export function PopupQueue() {
-  const queue = intercept.value.queue;
-  // The popup is sent only the first rows plus the total.
-  const total = intercept.value.total ?? queue.length;
-  const visible = queue.slice(0, POPUP_QUEUE_MAX);
+  const visible = popupRows.value;
+  const total = popupTotal.value;
   function selectRow(id: string): void {
+    noteUserSelection();
     selectedId.value = id;
     autoSelectedAt.value = 0;
   }
@@ -66,7 +65,7 @@ export function PopupQueue() {
           <span class="q-url" title={item.url}>
             {item.url}
           </span>
-          {editedElsewhere(drafts.value, item) && <EditedElsewhereMark />}
+          {editedElsewhere(drafts.peek(), item) && <EditedElsewhereMark />}
           <button
             type="button"
             data-testid="popup-forward"

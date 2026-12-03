@@ -1,6 +1,11 @@
+import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CREDENTIAL_RULES, detectCredentials } from "../../shared/credentials";
-import { computeCredentialHighlights, MAX_HIGHLIGHT_CHARS } from "./credential-highlight";
+import {
+  computeCredentialHighlights,
+  mapHighlights,
+  MAX_HIGHLIGHT_CHARS,
+} from "./credential-highlight";
 import { filterCredentialMatches, sourceBadgeLabel, toggleRevealedId } from "./credentials-helpers";
 
 describe("computeCredentialHighlights", () => {
@@ -98,5 +103,46 @@ describe("credentials-helpers", () => {
     expect(s1.has("a")).toBe(true);
     const s2 = toggleRevealedId(s1, "a");
     expect(s2.has("a")).toBe(false);
+  });
+});
+
+describe("mapHighlights", () => {
+  const text = "GET / HTTP/1.1\nHost: example.com\nAuthorization: Bearer tok_abc123\n\n";
+  const state = EditorState.create({ doc: text });
+  const base = computeCredentialHighlights(text, text.length, "request", DEFAULT_CREDENTIAL_RULES);
+  const first = base.matches[0] ?? { from: 0, to: 0, tooltip: "" };
+
+  it("moves a highlight that an earlier edit did not touch", () => {
+    const tr = state.update({ changes: { from: 0, insert: "XX" } });
+    const mapped = mapHighlights(base, tr.changes, tr.state.doc);
+    expect(mapped.matches).toHaveLength(base.matches.length);
+    const moved = mapped.matches[0] ?? { from: 0, to: 0, tooltip: "" };
+    expect(tr.state.doc.sliceString(moved.from, moved.to)).toBe(text.slice(first.from, first.to));
+  });
+
+  it("drops a highlight the edit changed until detection reruns", () => {
+    const secret = first;
+    const tr = state.update({
+      changes: { from: secret.from + 1, to: secret.from + 2, insert: "Z" },
+    });
+    const mapped = mapHighlights(base, tr.changes, tr.state.doc);
+    expect(mapped.matches).toHaveLength(base.matches.length - 1);
+  });
+
+  it("keeps the gutter lines in step with the surviving highlights", () => {
+    const tr = state.update({ changes: { from: 0, insert: "\n" } });
+    const mapped = mapHighlights(base, tr.changes, tr.state.doc);
+    expect(mapped.gutterLines).toEqual(base.gutterLines.map((n) => n + 1));
+  });
+
+  it("is a no-op when there is nothing highlighted", () => {
+    const empty = computeCredentialHighlights(
+      "GET / HTTP/1.1\n\n",
+      16,
+      "request",
+      DEFAULT_CREDENTIAL_RULES,
+    );
+    const tr = state.update({ changes: { from: 0, insert: "x" } });
+    expect(mapHighlights(empty, tr.changes, tr.state.doc)).toBe(empty);
   });
 });

@@ -43,11 +43,13 @@ function ask(item: PausedItemDto, send: (msg: UiToBg) => void): void {
 export function requestRaw(item: PausedItemDto, send: (msg: UiToBg) => void): () => void {
   clearTimeout(timer);
   if (isCurrent(item)) return () => undefined;
-  timer = setTimeout(() => {
-    timer = undefined;
+  // Cancel this request's own timer: a later request's timer must survive an earlier cleanup.
+  const mine = setTimeout(() => {
+    if (timer === mine) timer = undefined;
     if (selectedId.peek() === item.id && !isCurrent(item)) ask(item, send);
   }, RAW_DEBOUNCE_MS);
-  return () => clearTimeout(timer);
+  timer = mine;
+  return () => clearTimeout(mine);
 }
 
 /** The raw text now, for an action on an item that may not be on screen (resolves null if gone). */
