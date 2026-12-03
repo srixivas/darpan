@@ -1,9 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PausedItemDto } from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
 import type { UiToBg } from "../../shared/messages";
-import { applyQueueState, intercept } from "./intercept-state";
-import { acceptRaw, loadedRaw, rawFor, requestRaw, resetRaw } from "./raw-cache";
+import { applyQueueState, intercept, selectedId } from "./intercept-state";
+import {
+  acceptRaw,
+  fetchRaw,
+  forgetRequest,
+  loadedRaw,
+  rawFor,
+  RAW_DEBOUNCE_MS,
+  requestRaw,
+  resetRaw,
+} from "./raw-cache";
 
 const row = (id: string, rev = 1): PausedItemDto => ({
   id,
@@ -35,19 +44,47 @@ const show = (...rows: PausedItemDto[]): void => applyQueueState(1, { state, que
 
 describe("raw cache", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     loadedRaw.value = null;
     resetRaw();
     show(row("a"), row("b"));
+    selectedId.value = "a";
   });
+  afterEach(() => vi.useRealTimers());
 
-  it("asks once per item revision, however often it is shown", () => {
+  const settle = () => vi.advanceTimersByTime(RAW_DEBOUNCE_MS);
+
+  it("asks once per item revision, after the selection settled", () => {
     const send = vi.fn<(m: UiToBg) => void>();
     requestRaw(row("a"), send);
+    expect(send).not.toHaveBeenCalled();
+    settle();
     requestRaw(row("a"), send);
+    settle();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({ type: "intercept.getRaw", id: "a" });
     requestRaw(row("a", 2), send);
+    settle();
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("twenty rapid selections send at most one request", () => {
+    const send = vi.fn<(m: UiToBg) => void>();
+    for (let i = 0; i < 20; i++) {
+      selectedId.value = i % 2 === 0 ? "a" : "b";
+      requestRaw(row(selectedId.value), send);
+      vi.advanceTimersByTime(10);
+    }
+    settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ type: "intercept.getRaw", id: "b" });
+  });
+
+  it("a cancelled request is never sent", () => {
+    const send = vi.fn<(m: UiToBg) => void>();
+    requestRaw(row("a"), send)();
+    settle();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("does not ask for what is already loaded at that revision or newer", () => {
@@ -55,8 +92,10 @@ describe("raw cache", () => {
     acceptRaw("a", { id: "a", rev: 2, raw: "GET /a" });
     requestRaw(row("a", 2), send);
     requestRaw(row("a", 1), send);
+    settle();
     expect(send).not.toHaveBeenCalled();
     requestRaw(row("a", 3), send);
+    settle();
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -66,10 +105,9 @@ describe("raw cache", () => {
     expect(rawFor(row("b"))).toBeNull();
   });
 
-  it("keeps one text: the next item replaces the last", () => {
-    acceptRaw("a", { id: "a", rev: 1, raw: "A" });
+  it("drops a reply for an item that is no longer selected", () => {
     acceptRaw("b", { id: "b", rev: 1, raw: "B" });
-    expect(loadedRaw.value?.id).toBe("b");
+    expect(loadedRaw.value).toBeNull();
   });
 
   it("ignores a reply for an item removed while it was loading", () => {
@@ -85,14 +123,54 @@ describe("raw cache", () => {
     acceptRaw("a", null);
     expect(loadedRaw.value).toBeNull();
     requestRaw(row("a"), send);
+    settle();
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("asks again after a reconnect", () => {
+  it("a reset forgets the held text, so a restarted worker's revisions cannot collide", () => {
+    acceptRaw("a", { id: "a", rev: 40, raw: "old" });
+    resetRaw();
+    expect(loadedRaw.value).toBeNull();
+    const send = vi.fn<(m: UiToBg) => void>();
+    requestRaw(row("a", 1), send);
+    settle();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again after an error reply", () => {
     const send = vi.fn<(m: UiToBg) => void>();
     requestRaw(row("a"), send);
-    resetRaw();
+    settle();
+    forgetRequest();
     requestRaw(row("a"), send);
+    settle();
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  describe("fetchRaw (shortcuts on items nobody has opened)", () => {
+    it("asks at once and resolves with the reply", async () => {
+      const send = vi.fn<(m: UiToBg) => void>();
+      const p = fetchRaw(row("a"), send);
+      expect(send).toHaveBeenCalledTimes(1);
+      acceptRaw("a", { id: "a", rev: 1, raw: "GET /a HTTP/1.1" });
+      await expect(p).resolves.toMatchObject({ raw: "GET /a HTTP/1.1" });
+    });
+
+    it("resolves from the held text without asking", async () => {
+      const send = vi.fn<(m: UiToBg) => void>();
+      acceptRaw("a", { id: "a", rev: 1, raw: "held" });
+      await expect(fetchRaw(row("a"), send)).resolves.toMatchObject({ raw: "held" });
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("resolves null when the item is gone or the connection reset", async () => {
+      const send = vi.fn<(m: UiToBg) => void>();
+      const gone = fetchRaw(row("a"), send);
+      acceptRaw("a", null);
+      await expect(gone).resolves.toBeNull();
+      const lost = fetchRaw(row("a"), send);
+      resetRaw();
+      await expect(lost).resolves.toBeNull();
+    });
   });
 });

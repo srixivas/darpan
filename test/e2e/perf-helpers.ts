@@ -2,13 +2,17 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 export type PortMessage = { type: string; size: number };
 
-type Recorded = { __bgMessages?: PortMessage[] };
+type Recorded = { __bgMessages?: PortMessage[]; __rawDelayMs?: number };
 
 /**
  * Opens the Darpan UI with every message the service worker sends it recorded (type and
  * serialized size), so a test can assert how much crosses the port, not just what shows on screen.
  */
-export async function openMeasuredUi(context: BrowserContext, extensionId: string): Promise<Page> {
+export async function openMeasuredUi(
+  context: BrowserContext,
+  extensionId: string,
+  entry = "src/ui/index.html",
+): Promise<Page> {
   const page = await context.newPage();
   await page.addInitScript(() => {
     const w = window as unknown as Recorded;
@@ -20,13 +24,25 @@ export async function openMeasuredUi(context: BrowserContext, extensionId: strin
       port.onMessage.addListener = (listener) =>
         add((msg: unknown, p: chrome.runtime.Port) => {
           const type = (msg as { type?: string }).type ?? "?";
-          w.__bgMessages?.push({ type, size: JSON.stringify(msg).length });
+          // Bytes on the wire, not characters.
+          w.__bgMessages?.push({
+            type,
+            size: new TextEncoder().encode(JSON.stringify(msg)).length,
+          });
           listener(msg, p);
         });
+      const post = port.postMessage.bind(port);
+      // Lets a test hold back raw requests to observe the loading state.
+      port.postMessage = (msg: unknown) => {
+        const delay = w.__rawDelayMs ?? 0;
+        if (delay > 0 && (msg as { type?: string }).type === "intercept.getRaw") {
+          setTimeout(() => post(msg), delay);
+        } else post(msg);
+      };
       return port;
     }) as typeof chrome.runtime.connect;
   });
-  await page.goto(`chrome-extension://${extensionId}/src/ui/index.html`);
+  await page.goto(`chrome-extension://${extensionId}/${entry}`);
   return page;
 }
 
@@ -54,4 +70,9 @@ export async function startBurst(
     },
     [path, count, bodyChars] as const,
   );
+}
+
+/** Holds every `intercept.getRaw` the page sends back for `ms` (0 turns it off). */
+export function delayRawRequests(ui: Page, ms: number): Promise<void> {
+  return ui.evaluate((n) => void ((window as unknown as Recorded).__rawDelayMs = n), ms);
 }

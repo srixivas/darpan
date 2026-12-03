@@ -60,7 +60,7 @@ export function createQueueSync<P extends object>(
     const drafted = draftedBy(port, items);
     const popup = view.surface === "popup";
     const shown = popup ? items.slice(0, POPUP_QUEUE_ROWS) : items;
-    const queue = shown.map((i) => toLightItemDto(i, revOf(i), drafted.has(i.id)));
+    const queue = shown.map((i) => toLightItemDto(i, revOf(i), drafted.has(i.id), popup));
     view.v++;
     view.synced = true;
     view.drafts = drafted;
@@ -126,7 +126,7 @@ export function createQueueSync<P extends object>(
         if (view.surface === "popup") {
           const shown = items.slice(0, POPUP_QUEUE_ROWS);
           const drafted = draftedBy(port, shown);
-          const queue = shown.map((i) => toLightItemDto(i, revOf(i), drafted.has(i.id)));
+          const queue = shown.map((i) => toLightItemDto(i, revOf(i), drafted.has(i.id), true));
           const signature = signatureOf(stateNow, queue, items.length);
           if (view.synced && signature === view.signature) continue;
           post(port, { type: "intercept.state", ...full(port, items) });

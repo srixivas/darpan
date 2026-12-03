@@ -8,7 +8,7 @@ import type {
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
 import { applyQueueDelta, applyQueueState, resetQueueVersion, results } from "./intercept-state";
-import { acceptRaw, resetRaw } from "./raw-cache";
+import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
 import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
@@ -97,6 +97,7 @@ function handle(msg: BgToUi): void {
       if (applyQueueDelta(msg.v, msg) === "gap") {
         // A version was missed: nothing after it can be trusted until the whole queue is back.
         resyncing = true;
+        resetRaw();
         send({ type: "intercept.resync" });
       }
       break;
@@ -110,6 +111,7 @@ function handle(msg: BgToUi): void {
       handleRepeaterResult(msg.id, msg.result);
       break;
     case "error":
+      forgetRequest();
       lastError.value = msg.message;
       break;
   }

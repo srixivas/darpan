@@ -141,6 +141,7 @@ const isPaused = (v: unknown): boolean =>
   isStr(v["resourceType"]) &&
   isNum(v["pausedAt"]) &&
   isInt(v["rev"]) &&
+  v["rev"] >= 0 &&
   isBool(v["redirect"]) &&
   isBool(v["streaming"]) &&
   isBool(v["hasDraft"]) &&
@@ -182,7 +183,12 @@ export const isInterceptDelta = (v: unknown): boolean =>
   isStrs(v["draftOff"]);
 
 export const isRawText = (v: unknown): boolean =>
-  isObject(v) && isStr(v["id"]) && isInt(v["rev"]) && isStr(v["raw"]) && opt(v["tooLarge"], isStr);
+  isObject(v) &&
+  isStr(v["id"]) &&
+  isInt(v["rev"]) &&
+  v["rev"] >= 0 &&
+  isStr(v["raw"]) &&
+  opt(v["tooLarge"], isStr);
 
 export const isForwardResult = (v: unknown): boolean =>
   isObject(v) &&

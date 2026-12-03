@@ -5,11 +5,8 @@ import { reconcileDraft } from "./reconcile-draft";
 /** Unsent edits by paused-item id. Only entries that differ from the original are kept. */
 export type Drafts = ReadonlyMap<string, string>;
 
-/**
- * What the editor holds: the draft, else `original` (the item's raw message, loaded on demand).
- * A caller that already knows a draft exists may leave `original` out.
- */
-export function draftText(drafts: Drafts, item: PausedItemDto, original = ""): string {
+/** What the editor holds: the draft, else `original` (the item's raw message, loaded on demand). */
+export function draftText(drafts: Drafts, item: PausedItemDto, original: string): string {
   return drafts.get(item.id) ?? original;
 }
 

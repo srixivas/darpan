@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SCOPE } from "../shared/filter/scope";
 import {
   bytesToBase64,
   serializeRequest,
@@ -10,7 +9,6 @@ import {
 import {
   MAX_UI_RAW_CHARS,
   toEntryDto,
-  toInterceptDto,
   toLightItemDto,
   toRawText,
   toPausedItemDto,
@@ -224,46 +222,6 @@ describe("toPausedItemDto", () => {
   });
 });
 
-describe("toInterceptDto", () => {
-  it("copies state and maps the queue", () => {
-    const state = {
-      requests: true,
-      requestsPhase: "on" as const,
-      seq: 0,
-      uncovered: 0,
-      responses: false,
-      responseMode: "off" as const,
-      scope: DEFAULT_SCOPE,
-      overflow: 3,
-    };
-    const dto = toInterceptDto(state, [requestItem("x")], () => 1);
-    expect(dto.state).toEqual(state);
-    expect(dto.state.scope).not.toBe(DEFAULT_SCOPE);
-    expect(dto.queue.map((q) => q.id)).toEqual(["root:f1"]);
-    expect(dto.queue[0]?.hasDraft).toBe(false);
-  });
-
-  it("marks items some surface holds a draft of", () => {
-    const state = {
-      requests: true,
-      requestsPhase: "on" as const,
-      seq: 0,
-      uncovered: 0,
-      responses: false,
-      responseMode: "off" as const,
-      scope: DEFAULT_SCOPE,
-      overflow: 0,
-    };
-    const dto = toInterceptDto(
-      state,
-      [requestItem("x")],
-      () => 1,
-      (id) => id === "root:f1",
-    );
-    expect(dto.queue[0]?.hasDraft).toBe(true);
-  });
-});
-
 describe("light queue rows", () => {
   it("carry no raw message and a revision", () => {
     const dto = toLightItemDto(requestItem("hello"), 7, true);
@@ -278,17 +236,7 @@ describe("light queue rows", () => {
       ...proto,
       id: `root:f${i}`,
     }));
-    const state = {
-      requests: true,
-      requestsPhase: "on" as const,
-      seq: 0,
-      uncovered: 0,
-      responses: false,
-      responseMode: "off" as const,
-      scope: DEFAULT_SCOPE,
-      overflow: 0,
-    };
-    const dto = toInterceptDto(state, queue, () => 1);
+    const dto = queue.map((i) => toLightItemDto(i, 1));
     expect(JSON.stringify(dto).length).toBeLessThan(128 * 1024);
   });
 
@@ -327,5 +275,35 @@ describe("toRawText", () => {
 
   it("handles an empty body", () => {
     expect(toRawText(requestItem(""), 1).raw).toBe(serializeRequest(requestItem("").request));
+  });
+});
+
+describe("bounded rows and cache", () => {
+  it("caps a huge url, notes and cookies in the row but not in the raw text", () => {
+    const item = requestItem("x");
+    item.request.url = `https://example.com/${"a".repeat(100_000)}`;
+    item.notes = Array.from({ length: 50 }, () => "n".repeat(5000));
+    const row = toLightItemDto(item, 1);
+    expect(row.url.length).toBeLessThanOrEqual(2048);
+    expect(row.url.endsWith("…")).toBe(true);
+    expect(row.notes).toHaveLength(10);
+    expect(JSON.stringify(row).length).toBeLessThan(10_000);
+    expect(toRawText(item, 1).raw.length).toBeGreaterThan(100_000);
+  });
+
+  it("the popup row has no notes or cookies and a short url", () => {
+    const item = requestItem("x");
+    item.notes = ["n"];
+    const row = toLightItemDto(item, 1, false, true);
+    expect(row.notes).toEqual([]);
+    expect(row.setCookies).toEqual([]);
+  });
+
+  it("serializes again once an item has fallen out of the small cache", () => {
+    const first = requestItem("one");
+    const cached = toRawText(first, 1);
+    first.request.body = { base64: base64("changed") };
+    for (let i = 0; i < 6; i++) toRawText(requestItem(`other${i}`), 1);
+    expect(toRawText(first, 1).raw).not.toBe(cached.raw);
   });
 });

@@ -46,7 +46,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
   const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
   const loaded = rawFor(item);
   const original = loaded?.raw;
-  const currentRaw = draftText(drafts.value, item, original);
+  const currentRaw = original === undefined ? undefined : draftText(drafts.value, item, original);
   useEffect(() => requestRaw(item, send), [item.id, item.rev]);
 
   return (
@@ -135,7 +135,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <pre>{item.setCookies.join("\n")}</pre>
         </details>
       )}
-      {original === undefined ? (
+      {original === undefined || currentRaw === undefined ? (
         <div class="detail-empty" data-testid="raw-loading">
           Loading…
         </div>
@@ -227,18 +227,19 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         <button
           type="button"
           data-testid="send-to-repeater"
-          disabled={!isRequest}
+          disabled={!isRequest || currentRaw === undefined}
           title={
             isRequest
               ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
               : "Only requests can be sent to Repeater"
           }
           aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
-          onClick={() =>
+          onClick={() => {
+            if (currentRaw === undefined) return;
             sendToRepeater(currentRaw, repeaterNameForRequest(item.method, item.url), {
               scheme: item.url.startsWith("http://") ? "http" : "https",
-            })
-          }
+            });
+          }}
         >
           Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
         </button>

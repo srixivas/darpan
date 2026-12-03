@@ -1,14 +1,13 @@
 import type {
   HistoryEntryDto,
   HistorySummaryDto,
-  InterceptSnapshotDto,
   PausedItemDto,
   RawTextDto,
   SessionStateDto,
 } from "../shared/dto";
 import { base64ToBytes, serializeRequest, serializeResponse, type Body } from "../shared/http";
 import type { HistoryEntry, HistorySummary } from "./capture/types";
-import type { InterceptState, PausedItem } from "./intercept/types";
+import type { PausedItem } from "./intercept/types";
 import type { SessionState } from "./session/state";
 
 /** Longest raw text sent to the editor in one `intercept.raw` reply. */
@@ -50,35 +49,66 @@ function editorText(item: PausedItem): { raw: string; tooLarge?: string } {
   return { raw: show(shown), tooLarge };
 }
 
-// The engine replaces an item object whenever its content changes, so identity is a safe key; a
-// selected item that is asked for repeatedly (every port, every reconnect) is serialized once.
-const rawCache = new WeakMap<PausedItem, { raw: string; tooLarge?: string }>();
+/** Serialized texts kept for repeat asks: a few recent items, never the whole queue. */
+const RAW_CACHE_ITEMS = 4;
+const RAW_CACHE_CHARS = 8 * 1024 * 1024;
+// The engine replaces an item object whenever its content changes, so the object is the revision.
+const rawCache = new Map<PausedItem, { raw: string; tooLarge?: string }>();
+
+function remember(item: PausedItem, text: { raw: string; tooLarge?: string }): void {
+  rawCache.set(item, text);
+  let chars = 0;
+  for (const t of rawCache.values()) chars += t.raw.length;
+  // Oldest first (Map order); the newest is always kept.
+  for (const old of rawCache.keys()) {
+    if (rawCache.size <= 1 || (rawCache.size <= RAW_CACHE_ITEMS && chars <= RAW_CACHE_CHARS)) break;
+    chars -= rawCache.get(old)?.raw.length ?? 0;
+    rawCache.delete(old);
+  }
+}
 
 /** The raw message of an item, serialized on first use. */
 export function toRawText(item: PausedItem, rev: number): RawTextDto {
   let text = rawCache.get(item);
-  if (!text) {
+  if (text) {
+    rawCache.delete(item);
+    rawCache.set(item, text); // most recently used goes last
+  } else {
     text = editorText(item);
-    rawCache.set(item, text);
+    remember(item, text);
   }
   const dto: RawTextDto = { id: item.id, rev, raw: text.raw };
   if (text.tooLarge !== undefined) dto.tooLarge = text.tooLarge;
   return dto;
 }
 
+/** Longest url a row carries; the full message is in the raw text. */
+export const MAX_ROW_URL_CHARS = 2048;
+const MAX_ROW_LINES = 10;
+const MAX_ROW_LINE_CHARS = 512;
+
+const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const clipAll = (lines: readonly string[]): string[] =>
+  lines.slice(0, MAX_ROW_LINES).map((l) => clip(l, MAX_ROW_LINE_CHARS));
+
 /** The queue row of an item: everything but the raw message, which costs a serialization. */
-export function toLightItemDto(item: PausedItem, rev: number, hasDraft = false): PausedItemDto {
+export function toLightItemDto(
+  item: PausedItem,
+  rev: number,
+  hasDraft = false,
+  minimal = false,
+): PausedItemDto {
   const dto: PausedItemDto = {
     id: item.id,
     stage: item.stage,
     method: item.request.method,
-    url: item.request.url,
+    url: clip(item.request.url, minimal ? 256 : MAX_ROW_URL_CHARS),
     resourceType: item.resourceType,
     pausedAt: item.pausedAt,
     rev,
     redirect: item.redirect === true,
-    notes: [...(item.notes ?? [])],
-    setCookies: [...(item.setCookies ?? [])],
+    notes: minimal ? [] : clipAll(item.notes ?? []),
+    setCookies: minimal ? [] : clipAll(item.setCookies ?? []),
     streaming: item.mustTerminate === true,
     hasDraft,
   };
@@ -98,16 +128,4 @@ export function toPausedItemDto(
   const dto = { ...toLightItemDto(item, rev, hasDraft), raw: text.raw };
   if (text.tooLarge !== undefined) dto.bodyUnavailable = text.tooLarge;
   return dto;
-}
-
-export function toInterceptDto(
-  state: InterceptState,
-  queue: readonly PausedItem[],
-  revOf: (item: PausedItem) => number,
-  hasDraft: (id: string) => boolean = () => false,
-): InterceptSnapshotDto {
-  return {
-    state: structuredClone(state),
-    queue: queue.map((i) => toLightItemDto(i, revOf(i), hasDraft(i.id))),
-  };
 }
