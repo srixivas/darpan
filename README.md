@@ -61,11 +61,14 @@ Maintainers: `npm version minor && git push --follow-tags`. The version script s
 
 Open the page you want to test, click the Darpan icon, and attach to that tab. Chrome shows its "started debugging this browser" bar while Darpan is attached.
 
+The screenshots below come from one repeatable Playwright run against the local test server. Each
+request and body is synthetic; the popup, side panel and dashboard show the same attached tab.
+
 ### Popup
 
 A quick view: attach with one click, toggle interception, forward or drop paused requests, and see the last 20 requests. Picking a recent request opens it in the side panel.
 
-<p align="center"><img src="docs/assets/screenshot-popup.png" alt="Darpan popup with recent requests and paused queue" width="600"></p>
+<p align="center"><img src="docs/assets/screenshot-popup.png" alt="Darpan popup showing the attached test tab and one paused synthetic request" width="600"></p>
 
 ### Side panel
 
@@ -80,13 +83,15 @@ The same app, narrow, so it sits next to the site you are testing. It never swit
 └──────────────────────┴──────────────┘
 ```
 
-<p align="center"><img src="docs/assets/screenshot-sidepanel.png" alt="Darpan side panel beside a browser tab" width="420"></p>
+<p align="center"><img src="docs/assets/screenshot-sidepanel.png" alt="Darpan side panel in its narrow layout with the same tab's HTTP history" width="400"></p>
 
 ### Dashboard and History
 
-The dashboard is the full-width version in a browser tab. **History** lists every request with method, host, path, status, length, MIME type and timing. Click a row to open its request and response as raw, pretty or hex.
+The dashboard is the full-width version in a browser tab. Its overview charts request rate, status classes, hosts, methods and MIME types. **History** lists every request with method, host, path, status, length, MIME type and timing. Click a row to open its request and response as raw, pretty or hex.
 
-<p align="center"><img src="docs/assets/screenshot-dashboard.png" alt="Darpan dashboard showing HTTP history" width="960"></p>
+<p align="center"><img src="docs/assets/screenshot-overview.png" alt="Darpan dashboard overview with request totals and synthetic traffic charts" width="960"></p>
+
+<p align="center"><img src="docs/assets/screenshot-dashboard.png" alt="Darpan dashboard showing synthetic JSON and POST requests in HTTP history" width="960"></p>
 
 ### Intercept
 
@@ -99,7 +104,7 @@ Turn on **Intercept requests** and matching requests pause in a queue.
 - **Copy as curl** gives you the current message as a curl command, with or without cookies.
 - Open **Scope** to limit interception by method, type and URL.
 
-<p align="center"><img src="docs/assets/screenshot-intercept.png" alt="Darpan intercept queue and request editor" width="960"></p>
+<p align="center"><img src="docs/assets/screenshot-intercept.png" alt="Darpan intercept tab with one paused POST request selected for editing" width="960"></p>
 
 ```mermaid
 sequenceDiagram
@@ -124,6 +129,12 @@ sequenceDiagram
 ### Settings
 
 Choose what clicking the toolbar icon opens: the popup, the side panel or the dashboard. The setting is kept across browser restarts.
+
+### Repeater
+
+Send a request from History to Repeater, edit it, then send it through Chrome and inspect the response. Repeater keeps a small request history so you can revisit earlier sends.
+
+<p align="center"><img src="docs/assets/screenshot-repeater.png" alt="Darpan Repeater showing a synthetic POST request and its JSON response" width="960"></p>
 
 ## ⌨️ Keyboard shortcuts
 
@@ -221,6 +232,7 @@ npm run dev       # rebuild on change
 npm run check     # typecheck, lint, unit tests, build
 npm run test      # unit tests (vitest)
 npm run test:e2e  # build, then Playwright with the real extension
+npm run capture:readme  # rebuild and refresh the synthetic README screenshots
 ```
 
 - `src/background/`: service worker, CDP wrapper and sessions, capture and intercept engines.
