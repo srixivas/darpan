@@ -32,3 +32,10 @@ export const markSent = (s: ScopeSync, scope: Scope): ScopeSync => ({
   ...s,
   lastSent: JSON.stringify(scope),
 });
+
+/** Applies an immediate scope change (e.g. widen to all hosts) without triggering a debounced resend. */
+export const widenScopeSync = (s: ScopeSync, scope: Scope): ScopeSync => ({
+  form: scopeToForm(scope),
+  seen: s.seen,
+  lastSent: JSON.stringify(scope),
+});

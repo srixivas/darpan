@@ -7,6 +7,7 @@ import { pickLayout } from "../state/layout";
 import { initRepeaterStore } from "../state/repeater-store";
 import { useWidth } from "../state/use-width";
 import { Popup } from "../popup/Popup";
+import { ResponsibleUseGate } from "../components/ResponsibleUseGate";
 import { AppShell } from "./AppShell";
 
 export function App({ surface = "dashboard" }: { surface?: Surface }) {
@@ -32,6 +33,7 @@ export function App({ surface = "dashboard" }: { surface?: Surface }) {
   return (
     <div ref={ref} class={`app layout-${layout}`} data-testid={`layout-${layout}`}>
       {layout === "compact" ? <Popup /> : <AppShell surface={surface} layout={layout} />}
+      <ResponsibleUseGate />
     </div>
   );
 }

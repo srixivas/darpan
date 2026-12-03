@@ -13,6 +13,7 @@ import {
   startFetch,
   waitUntilPausing,
 } from "./intercept-helpers";
+import { ACK_STORAGE_KEY, CURRENT_ACK_VERSION } from "../../src/shared/responsible-use/ack";
 
 const DIST = path.resolve(import.meta.dirname, "../../dist");
 
@@ -25,6 +26,11 @@ async function launchWithProfile(userDataDir: string): Promise<{
     args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
   });
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  await sw.evaluate(
+    ([key, version]) =>
+      chrome.storage.local.set({ [key]: { ackVersion: version, ackedAt: Date.now() } }),
+    [ACK_STORAGE_KEY, CURRENT_ACK_VERSION] as const,
+  );
   return { context, extensionId: new URL(sw.url()).host };
 }
 

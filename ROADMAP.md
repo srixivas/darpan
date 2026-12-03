@@ -10,7 +10,7 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | --- | ----------------------------------------------------------------- | ------------ | ------ |
 | 2   | Persistence, JSON/HAR export, and `.darpan` project save/import   | #18          | open   |
 | 3   | Site map, then search everywhere                                  | #17, #22     | open   |
-| 4   | Skins: emoji, then Sheesh Mahal and genre skins                   | #19–#21      | open   |
+| 4   | Skins: emoji, then Mirror Hall and genre skins                    | #19–#21      | open   |
 | 5   | UX polish                                                         | #39–#41, #43 | open   |
 | 6   | Researcher conversation / safe Copy for LLM (depends on #17, #15) | #45          | open   |
 | 7   | Stable Intercept actions and Forward/Forward all hierarchy        | #62          | open   |

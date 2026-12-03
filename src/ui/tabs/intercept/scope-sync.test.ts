@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SCOPE, type Scope } from "../../../shared/filter/scope";
 import { buildScope, scopeToForm } from "./scope-form";
-import { EMPTY_SYNC, markSent, pendingScope, syncForm } from "./scope-sync";
+import { EMPTY_SYNC, markSent, pendingScope, syncForm, widenScopeSync } from "./scope-sync";
 
 const bg: Scope = { ...DEFAULT_SCOPE, methods: ["POST"] };
 
@@ -43,5 +43,15 @@ describe("scope sync", () => {
       form: { ...scopeToForm(DEFAULT_SCOPE), includeText: "(", includeRegex: true },
     };
     expect(pendingScope(bad)).toBeNull();
+  });
+  it("widenScopeSync clears include immediately without scheduling a duplicate send", () => {
+    const seeded: Scope = {
+      ...DEFAULT_SCOPE,
+      include: [{ pattern: "^https?://example\\.com/", regex: true }],
+    };
+    const s = syncForm(EMPTY_SYNC, seeded, true);
+    const widened = widenScopeSync(s, DEFAULT_SCOPE);
+    expect(widened.form?.includeText).toBe("");
+    expect(pendingScope(widened)).toBeNull();
   });
 });

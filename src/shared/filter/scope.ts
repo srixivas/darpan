@@ -149,3 +149,22 @@ export function isPreflight(req: { method: string; headers: Record<string, strin
     Object.keys(req.headers).some((k) => k.toLowerCase() === "access-control-request-method")
   );
 }
+
+/**
+ * Seeds a scope restricted to the origin's host (including port if present) for http(s) URLs.
+ * Returns undefined for non-http(s) or unparseable URLs.
+ */
+export function seedScopeForOrigin(url: string): Scope | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  if (!parsed.host) return undefined;
+  return {
+    ...DEFAULT_SCOPE,
+    include: [{ pattern: `^https?://${escapeRegex(parsed.host)}/`, regex: true }],
+  };
+}

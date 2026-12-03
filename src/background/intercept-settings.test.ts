@@ -173,4 +173,21 @@ describe("createWish", () => {
     expect(wish2.get().requests).toBe(true);
     expect(store2.saveResumeBanner).toHaveBeenLastCalledWith(false);
   });
+
+  it("tracks hasStoredScope across load, malformed values, and saveScope", async () => {
+    const empty = createWish(settings({}), vi.fn());
+    expect(empty.hasStoredScope()).toBe(false);
+    await empty.load(vi.fn(() => Promise.resolve()));
+    expect(empty.hasStoredScope()).toBe(false);
+    empty.saveScope(DEFAULT_SCOPE);
+    expect(empty.hasStoredScope()).toBe(true);
+
+    const malformed = createWish(settings({ scope: { bad: 1 } }), vi.fn());
+    await malformed.load(vi.fn(() => Promise.resolve()));
+    expect(malformed.hasStoredScope()).toBe(false);
+
+    const valid = createWish(settings({ scope: SCOPE }), vi.fn());
+    await valid.load(vi.fn(() => Promise.resolve()));
+    expect(valid.hasStoredScope()).toBe(true);
+  });
 });

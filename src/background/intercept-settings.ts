@@ -30,6 +30,8 @@ export interface Wish {
   dismissResumeBanner(): void;
   onBrowserStartup(): void;
   saveScope(scope: Scope): void;
+  /** True when a valid scope was loaded from storage or saved in this session. */
+  hasStoredScope(): boolean;
   /**
    * Reads the stored settings once. Values the UI already changed win; a stored scope is handed
    * to `applyScope`. Malformed values are ignored.
@@ -53,6 +55,7 @@ export function createWish(
   let hasLoaded = false;
   // A UI choice made before the load must not be overwritten by it.
   const touched = { toggles: false, scope: false };
+  let storedScope = false;
   const listeners = new Set<() => void>();
   const notify = (): void => listeners.forEach((l) => l());
 
@@ -96,8 +99,10 @@ export function createWish(
     },
     saveScope(scope) {
       touched.scope = true;
+      storedScope = true;
       settings.saveScope(scope).catch((err: unknown) => log("saving scope failed", err));
     },
+    hasStoredScope: () => storedScope,
     async load(applyScope) {
       const [got, sessionBanner, sessionAlive] = await Promise.all([
         settings.load().catch((err: unknown) => {
@@ -113,9 +118,15 @@ export function createWish(
           return true;
         }) ?? Promise.resolve(true),
       ]);
-      if (!touched.scope && isScope(got.scope)) await applyScope(got.scope);
+      if (isScope(got.scope)) {
+        storedScope = true;
+        if (!touched.scope) await applyScope(got.scope);
+      }
       hasLoaded = true;
-      if (touched.toggles) return;
+      if (touched.toggles) {
+        notify();
+        return;
+      }
       const isStartup = browserStartup || !sessionAlive;
       const norm = normalizeStartupToggles(got.toggles, isStartup);
       wanted = {
