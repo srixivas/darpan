@@ -20,7 +20,7 @@ Themes
 The "Dracula" and "Solarized" color themes use the published palettes of those projects.
 
 Dracula Theme - MIT License
-Copyright (c) Dracula Theme
+Copyright (c) 2016 Dracula Theme
 https://draculatheme.com/
 
 Solarized - MIT License
