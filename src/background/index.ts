@@ -1,4 +1,4 @@
-import { PLUGINS } from "../extensions";
+import { PLUGINS } from "@darpan-extensions";
 import { bindCapture } from "./capture-binding";
 import { createCollector } from "./capture/collector";
 import { createFetchDispatcher } from "./fetch-dispatcher";

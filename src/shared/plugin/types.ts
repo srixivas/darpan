@@ -1,5 +1,7 @@
 import type { Header } from "../http/types";
 
+export const PLUGIN_API_VERSION = 1;
+
 export type PluginStage = "request" | "response";
 
 /** Read-only snapshot of a paused request or response passed to a plugin hook. */

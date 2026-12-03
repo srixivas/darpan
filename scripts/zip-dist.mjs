@@ -2,7 +2,7 @@
 // SHA-256 checksum file. Requires the `zip` CLI (preinstalled on ubuntu runners and macOS).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 function fail(message) {
@@ -21,6 +21,14 @@ if (!existsSync(resolve(root, "dist", "THIRD_PARTY_NOTICES.txt"))) {
 const distVersion = JSON.parse(readFileSync(distManifest, "utf8")).version;
 if (distVersion !== version) {
   fail(`dist manifest version ${distVersion} does not match package.json ${version}; rebuild`);
+}
+
+for (const doc of ["LICENSE", "NOTICE"]) {
+  const src = resolve(root, doc);
+  const dst = resolve(root, "dist", doc);
+  if (!existsSync(src)) fail(`${doc} is missing from repository root`);
+  copyFileSync(src, dst);
+  if (!existsSync(dst)) fail(`dist/${doc} is missing after copy`);
 }
 
 const name = `darpan-v${version}.zip`;

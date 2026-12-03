@@ -1,5 +1,11 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@darpan-extensions": resolve(import.meta.dirname, "src/extensions/index.ts"),
+    },
+  },
   test: {
     include: [
       "src/**/*.test.ts",
