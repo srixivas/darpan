@@ -1,5 +1,6 @@
 import { authColumnsOf, emptyAuthGrid } from "./auth-grid";
 import { contribution, type Contribution } from "./contribution";
+import { KindCounter } from "./kind-stats";
 import { LATENCY_BUCKETS, percentile } from "./latency";
 import { Timeline } from "./timeline";
 import {
@@ -48,6 +49,7 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
   const methods = new Map<string, number>();
   const codes = new Map<string, number>();
   const mimes = new Map<string, number>();
+  const kindCounts = new KindCounter();
   const authTotals = [0, 0];
   const authCells = emptyAuthGrid();
   const latency = new Array<number>(LATENCY_BUCKETS).fill(0);
@@ -61,6 +63,7 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     total += by;
     timeline.add(c.sec, c.cls, by);
     byClass[c.cls] = (byClass[c.cls] as number) + by;
+    kindCounts.add(c.kind, by);
     authTotals[c.auth] = (authTotals[c.auth] as number) + by;
     const cells = authCells[c.auth] as number[];
     for (const col of authColumnsOf(c)) cells[col] = (cells[col] as number) + by;
@@ -109,6 +112,7 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
     for (const m of [hosts, methods, codes, mimes]) m.clear();
     byClass.fill(0);
     latency.fill(0);
+    kindCounts.clear();
     authTotals.fill(0);
     for (const row of authCells) row.fill(0);
     total = 0;
@@ -150,6 +154,7 @@ export function createAggregator<E extends StatsEntry = StatsEntry>(
         p95: percentile(latency, 0.95),
         byClass: byClass.slice(),
         auth: { totals: authTotals.slice(), cells: authCells.map((r) => r.slice()) },
+        kinds: kindCounts.snapshot(),
         hosts: top(hosts, n),
         methods: top(methods, n),
         codes: top(codes, n),

@@ -1,10 +1,20 @@
 import type { HistorySummaryDto } from "../dto";
 import type { AuthStats } from "./auth-grid";
+import type { KindStats } from "./kind-stats";
 
 /** The slice of a history row the aggregator reads. */
 export type StatsEntry = Pick<
   HistorySummaryDto,
-  "id" | "startedAt" | "durationMs" | "state" | "status" | "method" | "url" | "mimeType" | "auth"
+  | "id"
+  | "startedAt"
+  | "durationMs"
+  | "state"
+  | "status"
+  | "method"
+  | "url"
+  | "mimeType"
+  | "auth"
+  | "kind"
 >;
 
 /** `other` is anything still pending or informational (1xx). */
@@ -39,6 +49,8 @@ export type StatsSnapshot = {
   byClass: readonly number[];
   /** Authn / unauthn totals and the auth x status cross-tab (session totals). */
   auth: AuthStats;
+  /** Request/response kinds, GraphQL operations and mismatches (session totals). */
+  kinds: KindStats;
   hosts: Counted[];
   methods: Counted[];
   codes: Counted[];
