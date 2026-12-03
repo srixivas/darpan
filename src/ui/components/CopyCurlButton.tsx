@@ -9,9 +9,12 @@ export type RequestSource =
 
 type Props = { source: () => RequestSource; disabled?: boolean };
 
-/** Copy as curl with an "include cookies" toggle; a read-only modal when the clipboard refuses. */
+/**
+ * Copy as curl. Secrets are redacted unless "include secrets" is ticked; that choice lasts for one
+ * copy and is never stored. A read-only modal opens when the clipboard refuses.
+ */
 export function CopyCurlButton({ source, disabled }: Props) {
-  const [cookies, setCookies] = useState(true);
+  const [secrets, setSecrets] = useState(false);
   const [status, setStatus] = useState("");
   const [fallback, setFallback] = useState<string | null>(null);
 
@@ -21,8 +24,10 @@ export function CopyCurlButton({ source, disabled }: Props) {
       setStatus(`Cannot copy: ${src.error}`);
       return;
     }
-    const text = toCurl(src.request, { includeCookies: cookies });
-    if (await copyText(text)) setStatus(src.note ? `Copied; ${src.note}` : "Copied");
+    const text = toCurl(src.request, { includeSecrets: secrets });
+    const label = secrets ? "Copied with secrets" : "Copied";
+    setSecrets(false);
+    if (await copyText(text)) setStatus(src.note ? `${label}; ${src.note}` : label);
     else {
       setStatus(src.note ?? "");
       setFallback(text);
@@ -37,11 +42,11 @@ export function CopyCurlButton({ source, disabled }: Props) {
       <label>
         <input
           type="checkbox"
-          data-testid="curl-cookies"
-          checked={cookies}
-          onChange={(e) => setCookies(e.currentTarget.checked)}
+          data-testid="curl-secrets"
+          checked={secrets}
+          onChange={(e) => setSecrets(e.currentTarget.checked)}
         />
-        include cookies
+        include secrets
       </label>
       {status && (
         <span class="copy-status" data-testid="copy-curl-status" role="status">

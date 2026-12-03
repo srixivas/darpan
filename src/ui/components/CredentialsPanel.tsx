@@ -127,7 +127,7 @@ export function CredentialsPanel({ raw, direction, onSelectSpan, onFindInHistory
                           aria-label={`Copy ${match.name}`}
                           onClick={() => void handleCopy(match)}
                         >
-                          {copiedId === match.id ? "Copied" : "Copy"}
+                          {copiedId === match.id ? "Copied secret" : "Copy"}
                         </button>
                       </div>
                     </td>

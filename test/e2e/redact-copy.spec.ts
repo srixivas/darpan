@@ -1,0 +1,70 @@
+import type { Page } from "@playwright/test";
+import { attachTo, expect, historyRow, test } from "./fixtures";
+import { openTarget } from "./intercept-helpers";
+
+async function sendSecretRequest(target: Page): Promise<void> {
+  await target.evaluate(async () => {
+    document.cookie = "sid=cookieval123; path=/";
+    await fetch("/echo?access_token=qtok999&q=1", {
+      headers: { Authorization: "Bearer abc", "X-API-Key": "keyval777" },
+    });
+  });
+}
+
+const ROW = "/echo?access_token=qtok999&q=1";
+
+test("copy as curl redacts secrets by default and only includes them on opt-in", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+
+  await sendSecretRequest(target);
+  await expect(historyRow(ui, ROW)).toHaveCount(1);
+  await historyRow(ui, ROW).click();
+
+  const read = async (): Promise<string> => {
+    await ui.bringToFront();
+    return ui.evaluate(() => navigator.clipboard.readText());
+  };
+
+  // Default: nothing secret reaches the clipboard, structure stays.
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
+  const safe = await read();
+  for (const secret of ["abc", "cookieval123", "keyval777", "qtok999"]) {
+    expect(safe).not.toContain(secret);
+  }
+  expect(safe).toContain("<redacted>");
+  expect(safe).toContain("sid=<redacted>");
+  expect(safe).toContain("Authorization: Bearer <redacted>");
+  expect(safe).toContain("q=1");
+
+  // Opt-in includes them and says so.
+  await ui.getByTestId("curl-secrets").check();
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied with secrets");
+  const full = await read();
+  for (const secret of ["Bearer abc", "sid=cookieval123", "keyval777", "qtok999"]) {
+    expect(full).toContain(secret);
+  }
+  // The opt-in is for one copy only.
+  await expect(ui.getByTestId("curl-secrets")).not.toBeChecked();
+
+  // Tick again, reload: the choice is not remembered.
+  await ui.getByTestId("curl-secrets").check();
+  await ui.reload();
+  await ui.getByTestId("tab-history").click();
+  await sendSecretRequest(target);
+  await historyRow(ui, ROW).first().click();
+  await expect(ui.getByTestId("curl-secrets")).not.toBeChecked();
+  await ui.getByTestId("copy-curl-button").click();
+  await expect(ui.getByTestId("copy-curl-status")).toHaveText("Copied");
+  const again = await read();
+  expect(again).not.toContain("cookieval123");
+  expect(again).toContain("<redacted>");
+});
