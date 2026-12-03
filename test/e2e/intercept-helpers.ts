@@ -67,10 +67,27 @@ export async function attachAndOpenIntercept(ui: Page, target: Page): Promise<vo
   await expect(ui.getByTestId("intercept-toggle")).toBeVisible();
 }
 
+/**
+ * Clicks a checkbox or radio until the UI settles on `on`. The box is controlled by the
+ * background's state, so a broadcast that was already in flight can repaint the old value right
+ * after the click and bounce it back; the background still applies the click, so wait for the end
+ * state instead of asserting on the instant after the click (which is what `setChecked` does).
+ */
 export async function setToggle(ui: Page, testId: string, on: boolean): Promise<void> {
   const box = ui.getByTestId(testId);
-  await box.setChecked(on);
+  if ((await box.isChecked()) !== on) await box.click();
   await expect(box).toBeChecked({ checked: on });
+}
+
+/**
+ * Turns request interception on and waits until requests are really paused. The checkbox ticks
+ * (and the background echoes the setting) before the debugger has enabled the Fetch domain, so a
+ * fetch started right after the click can slip through unpaused. Only valid while response
+ * interception is off.
+ */
+export async function enableIntercept(ui: Page, target: Page): Promise<void> {
+  await setToggle(ui, "intercept-toggle", true);
+  await waitUntilPausing(ui, target);
 }
 
 export function queueItem(ui: Page, text: string): Locator {
@@ -108,13 +125,16 @@ export async function rewriteEditor(
   await expect.poll(() => editorLines(ui)).toEqual(lines);
 }
 
+/** Forwards every paused item, including ones that arrive while draining. */
 export async function drainQueue(ui: Page): Promise<void> {
   const items = ui.getByTestId("queue-item");
   while ((await items.count()) > 0) {
-    const before = await items.count();
-    await items.first().click();
+    const first = items.first();
+    const id = await first.getAttribute("data-id");
+    await first.click();
+    await expect(first).toHaveClass(/selected/);
     await ui.getByTestId("forward-button").click();
-    await expect(items).toHaveCount(before - 1);
+    await expect(ui.locator(`[data-testid="queue-item"][data-id="${id}"]`)).toHaveCount(0);
   }
 }
 
