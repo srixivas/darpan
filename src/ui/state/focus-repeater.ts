@@ -50,7 +50,7 @@ async function isTabIncognito(tabId: number): Promise<boolean> {
   }
 }
 
-async function isIncognitoHandoffSource(): Promise<boolean> {
+export async function isIncognitoHandoffSource(): Promise<boolean> {
   if (typeof chrome === "undefined") return true;
   if (chrome.extension?.inIncognitoContext) return true;
   const s = session.value;
@@ -84,33 +84,53 @@ async function isIncognitoHandoffSource(): Promise<boolean> {
   return false;
 }
 
-/** Resolves once the request is stored (or refused); pass it to `cancelRepeaterFocus` to retract. */
+/**
+ * Stores the request; resolves to its nonce, or null when it was refused (incognito source, no
+ * storage). Pass the nonce to `cancelRepeaterFocus` to retract it.
+ */
 export function requestRepeaterFocus(
   entryId: number,
   target: RepeaterTargetSurface,
-): Promise<void> {
-  if (typeof chrome === "undefined" || !chrome.storage?.session) return Promise.resolve();
+): Promise<string | null> {
+  if (typeof chrome === "undefined" || !chrome.storage?.session) return Promise.resolve(null);
   return isIncognitoHandoffSource().then(async (incognito) => {
-    if (incognito) return;
+    if (incognito) return null;
     const windowId = (await chrome.windows?.getCurrent?.().catch(() => undefined))?.id;
+    const nonce = makeNonce();
     return chrome.storage.session
       .set({
         [REPEATER_FOCUS_KEY]: {
           entryId,
           target,
-          nonce: makeNonce(),
+          nonce,
           at: Date.now(),
           incognito: false,
           ...(windowId !== undefined ? { windowId } : {}),
         },
       })
-      .catch(() => undefined);
+      .then(
+        () => nonce,
+        () => null,
+      );
   });
 }
 
-/** Retracts a request once it is stored, e.g. when the surface it was meant for could not open. */
-export function cancelRepeaterFocus(written: Promise<void>): void {
-  void written.then(() => chrome.storage.session.remove(REPEATER_FOCUS_KEY)).catch(() => undefined);
+/**
+ * Retracts the request with this nonce. Resolves true when nothing took it (so the caller may
+ * route elsewhere), false when a panel already consumed it or a newer request replaced it.
+ */
+export async function cancelRepeaterFocus(written: Promise<string | null>): Promise<boolean> {
+  try {
+    const nonce = await written;
+    if (nonce === null) return true;
+    const stored = (await chrome.storage.session.get(REPEATER_FOCUS_KEY))[REPEATER_FOCUS_KEY] as
+      { nonce?: unknown } | undefined;
+    if (stored?.nonce !== nonce) return false;
+    await chrome.storage.session.remove(REPEATER_FOCUS_KEY);
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 /** Calls `onFocus` for a pending Repeater handoff meant for this side panel's window, and clears the key. */

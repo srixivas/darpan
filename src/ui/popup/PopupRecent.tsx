@@ -1,7 +1,11 @@
 import { Pill } from "../components/Pill";
 import { history } from "../state/bg-client";
 import { requestEntryFocus } from "../state/focus-entry";
-import { cancelRepeaterFocus, requestRepeaterFocus } from "../state/focus-repeater";
+import {
+  cancelRepeaterFocus,
+  isIncognitoHandoffSource,
+  requestRepeaterFocus,
+} from "../state/focus-repeater";
 import { openDashboard, openSurface, sidePanelSupported } from "../state/open-surface";
 import { splitUrl } from "../tabs/history/columns";
 import { lastEntries } from "./recent";
@@ -39,8 +43,15 @@ export function PopupRecent() {
             data-testid="popup-repeater"
             title="Open in Repeater"
             onClick={() => {
+              // An incognito source never hands an entry to the dashboard (matches the panel path).
               const toDashboard = () =>
-                openDashboard({ section: "Repeater", entryId: e.id, nonce: crypto.randomUUID() });
+                isIncognitoHandoffSource().then((incognito) =>
+                  openDashboard(
+                    incognito
+                      ? {}
+                      : { section: "Repeater", entryId: e.id, nonce: crypto.randomUUID() },
+                  ),
+                );
               if (!sidePanelSupported()) {
                 void toDashboard();
                 return;
@@ -50,9 +61,8 @@ export function PopupRecent() {
               const written = requestRepeaterFocus(e.id, "sidepanel");
               void opened.then((ok) => {
                 if (ok) return;
-                // No panel will take the request: route the dashboard instead, never both.
-                cancelRepeaterFocus(written);
-                void toDashboard();
+                // Route the dashboard only if nothing consumed the request: never both.
+                void cancelRepeaterFocus(written).then((free) => free && toDashboard());
               });
             }}
           >

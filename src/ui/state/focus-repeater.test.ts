@@ -12,6 +12,7 @@ vi.mock("./bg-client", () => ({
 import {
   REPEATER_FOCUS_KEY,
   REPEATER_FOCUS_MAX_AGE_MS,
+  cancelRepeaterFocus,
   parseRepeaterFocusRequest,
   requestRepeaterFocus,
   watchRepeaterFocus,
@@ -259,5 +260,37 @@ describe("watchRepeaterFocus", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(incogGot).not.toHaveBeenCalled();
+  });
+});
+
+describe("cancelRepeaterFocus", () => {
+  function stubStore(stored: unknown) {
+    const remove = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("chrome", {
+      storage: {
+        session: { get: vi.fn(() => Promise.resolve({ [REPEATER_FOCUS_KEY]: stored })), remove },
+      },
+    });
+    return { remove };
+  }
+
+  it("removes its own request and reports it free", async () => {
+    const s = stubStore({ nonce: "n-1" });
+    await expect(cancelRepeaterFocus(Promise.resolve("n-1"))).resolves.toBe(true);
+    expect(s.remove).toHaveBeenCalledWith(REPEATER_FOCUS_KEY);
+  });
+
+  it("leaves a request that was already taken or replaced, and reports it not free", async () => {
+    const taken = stubStore(undefined);
+    await expect(cancelRepeaterFocus(Promise.resolve("n-1"))).resolves.toBe(false);
+    expect(taken.remove).not.toHaveBeenCalled();
+    const newer = stubStore({ nonce: "n-2" });
+    await expect(cancelRepeaterFocus(Promise.resolve("n-1"))).resolves.toBe(false);
+    expect(newer.remove).not.toHaveBeenCalled();
+  });
+
+  it("a refused request (no nonce) is free", async () => {
+    stubStore(undefined);
+    await expect(cancelRepeaterFocus(Promise.resolve(null))).resolves.toBe(true);
   });
 });

@@ -12,6 +12,7 @@ const stub = (open = vi.fn(() => Promise.resolve())) => {
     windows: {
       WINDOW_ID_CURRENT: -2,
       getLastFocused: vi.fn(() => Promise.resolve({ id: 1 })),
+      get: vi.fn((id: number) => Promise.resolve({ id, state: "normal" })),
       update: vi.fn(() => Promise.resolve()),
     },
     sidePanel: { open },
@@ -34,7 +35,10 @@ describe("openSurface", () => {
   it("opens the dashboard in a new tab when none exists", async () => {
     const c = stub();
     await openSurface("dashboard");
-    expect(c.tabs.create).toHaveBeenCalledWith({ url: "chrome-extension://x/src/ui/index.html" });
+    expect(c.tabs.create).toHaveBeenCalledWith({
+      url: "chrome-extension://x/src/ui/index.html",
+      windowId: 1,
+    });
     expect(c.sidePanel.open).not.toHaveBeenCalled();
   });
 

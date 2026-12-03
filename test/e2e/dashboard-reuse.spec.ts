@@ -112,3 +112,27 @@ test("closing a tab removes it from the attach list without a focus event", asyn
   await target.close();
   await expect(option).toHaveCount(0);
 });
+
+test("when the side panel cannot open, Repeater falls back to the one dashboard", async ({
+  context,
+  server,
+  extensionId,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const dash = await openUi();
+  await attachTo(dash, target);
+  await startFetch(target, "h", "/echo?handoff=fallback");
+  await pageResult(target, "h");
+  const popup = await openSurface(context, extensionId, "popup");
+  const recent = popup.getByTestId("popup-recent-item").filter({ hasText: "handoff=fallback" });
+  await expect(recent).toHaveCount(1);
+  await popup.evaluate(() => {
+    chrome.sidePanel.open = () => Promise.reject(new Error("refused"));
+  });
+  await recent.getByTestId("popup-repeater").click();
+
+  await expect(dash.getByTestId("tab-repeater")).toHaveAttribute("aria-selected", "true");
+  await expect(dash.getByTestId("repeater-request-editor")).toContainText("handoff=fallback");
+  expect(dashboards(context)).toHaveLength(1);
+});

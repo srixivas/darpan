@@ -42,11 +42,11 @@ describe("isDashboardUrl", () => {
   });
 });
 
-function fake(tabs: DashboardTabInfo[], current: number | undefined = 1) {
+function fake(tabs: DashboardTabInfo[], current: number | undefined = 1, incognito = false) {
   const api = {
     baseUrl: BASE,
     query: vi.fn(() => Promise.resolve(tabs)),
-    currentWindowId: vi.fn(() => Promise.resolve(current)),
+    currentWindow: vi.fn(() => Promise.resolve({ id: current, incognito })),
     activate: vi.fn<DashboardOpenerApi["activate"]>(() => Promise.resolve()),
     focusWindow: vi.fn<DashboardOpenerApi["focusWindow"]>(() => Promise.resolve()),
     create: vi.fn<DashboardOpenerApi["create"]>(() => Promise.resolve()),
@@ -83,13 +83,42 @@ describe("openDashboardWith", () => {
     const api = fake([{ id: 5, windowId: 1, url: `${DASH}?surface=sidepanel` }]);
     await openDashboardWith(api, { section: "Repeater", entryId: 2, nonce: "n" });
     expect(api.activate).not.toHaveBeenCalled();
-    expect(api.create).toHaveBeenCalledWith(`${DASH}#section=Repeater&entry=2&n=n`);
+    expect(api.create).toHaveBeenCalledWith(`${DASH}#section=Repeater&entry=2&n=n`, 1);
+  });
+  it("keeps an existing tab's own query when routing, so only the hash changes", async () => {
+    const api = fake([{ id: 5, windowId: 1, url: `${DASH}?x=1` }]);
+    await openDashboardWith(api, { section: "History" });
+    expect(api.activate).toHaveBeenCalledWith(5, `${DASH}?x=1#section=History`);
+  });
+  it("an incognito click ignores normal dashboards and creates in its window", async () => {
+    const api = fake([{ id: 5, windowId: 2, url: DASH }], 7, true);
+    await openDashboardWith(api);
+    expect(api.activate).not.toHaveBeenCalled();
+    expect(api.create).toHaveBeenCalledWith(DASH, 7);
+  });
+  it("an incognito click reuses an incognito dashboard", async () => {
+    const api = fake(
+      [
+        { id: 5, windowId: 2, url: DASH },
+        { id: 6, windowId: 8, url: DASH, incognito: true },
+      ],
+      7,
+      true,
+    );
+    await openDashboardWith(api);
+    expect(api.activate).toHaveBeenCalledWith(6, undefined);
+  });
+  it("a normal click ignores incognito dashboards", async () => {
+    const api = fake([{ id: 6, windowId: 8, url: DASH, incognito: true }], 1, false);
+    await openDashboardWith(api);
+    expect(api.activate).not.toHaveBeenCalled();
+    expect(api.create).toHaveBeenCalledWith(DASH, 1);
   });
   it("creates when the update rejects", async () => {
     const api = fake([{ id: 5, windowId: 1, url: DASH }]);
     api.activate.mockRejectedValueOnce(new Error("No tab"));
     await expect(openDashboardWith(api)).resolves.toBe(true);
-    expect(api.create).toHaveBeenCalledWith(DASH);
+    expect(api.create).toHaveBeenCalledWith(DASH, 1);
   });
   it("still succeeds when focusing the window fails", async () => {
     const api = fake([{ id: 5, windowId: 1, url: DASH }]);

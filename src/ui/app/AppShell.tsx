@@ -85,7 +85,8 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
       if (location.hash) history.replaceState(null, "", location.pathname + location.search);
       const next = WIDE_TABS.find((t) => t === route.section);
       if (next) pickSection(next);
-      if (route.entryId !== undefined && route.nonce) {
+      const incognito = typeof chrome !== "undefined" && chrome.extension?.inIncognitoContext;
+      if (route.entryId !== undefined && route.nonce && !incognito) {
         pendingRepeaterHandoff.value = { entryId: route.entryId, nonce: route.nonce };
       }
     };

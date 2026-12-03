@@ -64,6 +64,7 @@ export function isDashboardUrl(url: string, base: string): boolean {
 }
 
 export type DashboardTabInfo = {
+  incognito?: boolean | undefined;
   id?: number | undefined;
   windowId: number;
   url?: string | undefined;
@@ -74,10 +75,13 @@ export interface DashboardOpenerApi {
   /** Extension root URL, ending in "/". */
   baseUrl: string;
   query(urlPattern: string): Promise<DashboardTabInfo[]>;
-  currentWindowId(): Promise<number | undefined>;
+  /** The window the click came from; its incognito state decides which dashboards qualify. */
+  currentWindow(): Promise<
+    { id?: number | undefined; incognito?: boolean | undefined } | undefined
+  >;
   activate(tabId: number, url?: string): Promise<unknown>;
   focusWindow(windowId: number): Promise<unknown>;
-  create(url: string): Promise<unknown>;
+  create(url: string, windowId?: number): Promise<unknown>;
 }
 
 /**
@@ -92,21 +96,28 @@ export async function openDashboardWith(
   const hash = buildDashboardHash(route);
   const url = `${api.baseUrl}${DASHBOARD_PATH}${hash}`;
   try {
+    const current = await api.currentWindow().catch(() => undefined);
+    const incognito = current?.incognito === true;
+    // An incognito click must not pull the user into a normal window's dashboard, or the reverse.
     const found = (await api.query(`${api.baseUrl}${DASHBOARD_PATH}*`)).filter(
-      (t) => t.id !== undefined && isDashboardUrl(t.url ?? "", api.baseUrl),
+      (t) =>
+        t.id !== undefined &&
+        isDashboardUrl(t.url ?? "", api.baseUrl) &&
+        (t.incognito === true) === incognito,
     );
-    const current = await api.currentWindowId().catch(() => undefined);
-    const existing = found.find((t) => t.windowId === current) ?? found[0];
+    const existing = found.find((t) => t.windowId === current?.id) ?? found[0];
     if (existing?.id !== undefined) {
       try {
-        await api.activate(existing.id, hash ? url : undefined);
+        // Keep the tab's own query so only the fragment changes (no reload).
+        const own = (existing.url ?? "").split("#")[0];
+        await api.activate(existing.id, hash ? `${own}${hash}` : undefined);
         await api.focusWindow(existing.windowId).catch(() => undefined);
         return true;
       } catch {
         // The tab closed between the lookup and the update: fall through and create one.
       }
     }
-    await api.create(url);
+    await api.create(url, current?.id);
     return true;
   } catch {
     return false;
