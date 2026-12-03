@@ -66,6 +66,9 @@ export const TOKEN_NAMES = [
   "ed-comment",
   "ed-meta",
   "ed-invalid",
+  "secret-fg",
+  "secret-bg",
+  "secret-border",
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];

@@ -72,5 +72,8 @@ export const highContrast: Profile = {
     "ed-comment": "#cfcfcf",
     "ed-meta": "#d6c2ff",
     "ed-invalid": "#ff7070",
+    "secret-fg": "#ffe066",
+    "secret-bg": "#3a2c00",
+    "secret-border": "#ffd400",
   },
 };

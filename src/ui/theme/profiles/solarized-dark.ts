@@ -77,5 +77,8 @@ export const solarizedDark: Profile = {
     "ed-comment": "#839496",
     "ed-meta": "#d67147",
     "ed-invalid": "#e56563",
+    "secret-fg": "#f0c36d",
+    "secret-bg": "#332a12",
+    "secret-border": "#b58900",
   },
 };

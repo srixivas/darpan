@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
+import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { ParamsPanel } from "../../components/ParamsPanel";
+import { findCredentialInHistory } from "../../state/history-filter";
 import {
   activeRepeaterTab,
   dismissTabWarning,
@@ -28,7 +30,7 @@ function isPrimaryEnter(e: KeyboardEvent): boolean {
 export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [narrowView, setNarrowView] = useState<NarrowView>("both");
-  const [reqView, setReqView] = useState<"raw" | "params">("raw");
+  const [reqView, setReqView] = useState<"raw" | "params" | "credentials">("raw");
   const [highlightState, setHighlightState] = useState<{
     tabId: string;
     span: HighlightSpan;
@@ -144,6 +146,18 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
                   >
                     Params
                   </button>
+                  <button
+                    type="button"
+                    class={reqView === "credentials" ? "toggle on" : "toggle"}
+                    aria-pressed={reqView === "credentials"}
+                    data-testid="view-credentials"
+                    onClick={() => {
+                      setHighlightState(null);
+                      setReqView("credentials");
+                    }}
+                  >
+                    Credentials
+                  </button>
                 </span>
               </div>
               {reqView === "params" ? (
@@ -161,6 +175,20 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
                     setReqView("raw");
                   }}
                 />
+              ) : reqView === "credentials" ? (
+                <CredentialsPanel
+                  key={tab.id}
+                  raw={tab.raw}
+                  direction="request"
+                  onFindInHistory={findCredentialInHistory}
+                  onSelectSpan={(span) => {
+                    setHighlightState((prev) => ({
+                      tabId: tab.id,
+                      span: { ...span, seq: (prev?.span.seq ?? 0) + 1 },
+                    }));
+                    setReqView("raw");
+                  }}
+                />
               ) : (
                 <RepeaterEditor
                   key={tab.id}
@@ -170,7 +198,12 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
                 />
               )}
             </section>
-            <RepeaterResponse result={result} sending={sending} hidden={hideResponse} />
+            <RepeaterResponse
+              key={tab.id}
+              result={result}
+              sending={sending}
+              hidden={hideResponse}
+            />
           </div>
         </>
       ) : (

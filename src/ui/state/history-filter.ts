@@ -6,13 +6,142 @@ import {
   type FilterError,
   type Predicate,
 } from "../../shared/filter/query";
+import type { HistoryEntryDto, HistorySummaryDto } from "../../shared/dto";
 import { matches as inScopeRule } from "../../shared/filter/scope";
-import { history } from "./bg-client";
+import { history, loadedEntry } from "./bg-client";
+import { onHistoryChange } from "./history-events";
 import { intercept } from "./intercept-state";
+import { openSection } from "./nav";
 import { REGEX_BUDGET_MS, browserRegexRunner, type RegexRunner } from "./regex-runner";
 
 /** What the user has typed in the History filter bar. */
 export const filterInput = signal("");
+
+/** Optional exact credential value filter ("Find requests using this token/cookie"). */
+export const credentialValueFilter = signal<string | null>(null);
+
+const MAX_SEARCHABLE_BODY_CHARS = 512 * 1024;
+
+type CachedEntryDetail = {
+  entry: HistoryEntryDto;
+  reqBodyText: string | undefined;
+  resBodyText: string | undefined;
+};
+
+const entryDetailCache = signal<ReadonlyMap<number, CachedEntryDetail>>(new Map());
+
+function decodeBodyText(base64: string | undefined): string | undefined {
+  if (!base64) return undefined;
+  try {
+    const bin = atob(base64);
+    const len = Math.min(bin.length, MAX_SEARCHABLE_BODY_CHARS);
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+onHistoryChange((change) => {
+  const cur = entryDetailCache.peek();
+  if (cur.size === 0) return;
+  if (change.kind === "reset") {
+    entryDetailCache.value = new Map();
+    return;
+  }
+  let changed = false;
+  const next = new Map(cur);
+  for (const id of change.evicted) {
+    if (next.delete(id)) changed = true;
+  }
+  for (const u of change.upserts) {
+    if (next.delete(u.id)) changed = true;
+  }
+  if (changed) entryDetailCache.value = next;
+});
+
+effect(() => {
+  const { byId } = history.value;
+  const cur = entryDetailCache.peek();
+  if (cur.size === 0) return;
+  if (byId.size === 0) {
+    entryDetailCache.value = new Map();
+    return;
+  }
+  let changed = false;
+  const next = new Map(cur);
+  for (const id of cur.keys()) {
+    if (!byId.has(id)) {
+      next.delete(id);
+      changed = true;
+    }
+  }
+  if (changed) entryDetailCache.value = next;
+});
+
+effect(() => {
+  const loaded = loadedEntry.value;
+  if (!loaded?.entry) return;
+  const next = new Map(entryDetailCache.peek());
+  next.set(loaded.id, {
+    entry: loaded.entry,
+    reqBodyText: decodeBodyText(loaded.entry.request.body?.base64),
+    resBodyText: decodeBodyText(loaded.entry.response?.body?.base64),
+  });
+  entryDetailCache.value = next;
+});
+
+/** Filters History to entries using `value` and switches to the History tab. */
+export function findCredentialInHistory(value: string): void {
+  credentialValueFilter.value = value;
+  openSection("History");
+}
+
+function urlContainsNeedle(url: string, needle: string): boolean {
+  if (url.includes(needle)) return true;
+  try {
+    return decodeURIComponent(url).includes(needle);
+  } catch {
+    return false;
+  }
+}
+
+function cachedEntryContainsCredentialValue(
+  summary: HistorySummaryDto,
+  cached: CachedEntryDetail | undefined,
+  needle: string,
+): boolean {
+  if (needle === "") return true;
+  if (urlContainsNeedle(summary.url, needle)) return true;
+  if (!cached) return false;
+  const { entry, reqBodyText, resBodyText } = cached;
+  if (entry.request.headers.some((h) => h.value.includes(needle))) return true;
+  if (reqBodyText?.includes(needle)) return true;
+  if (entry.response) {
+    if (entry.response.headers.some((h) => h.value.includes(needle))) return true;
+    if (resBodyText?.includes(needle)) return true;
+  }
+  return false;
+}
+
+/** Checks whether a history entry's URL or cached request/response headers/body contain `needle`. */
+export function entryContainsCredentialValue(
+  summary: HistorySummaryDto,
+  detail: HistoryEntryDto | undefined,
+  needle: string,
+): boolean {
+  if (needle === "") return true;
+  if (urlContainsNeedle(summary.url, needle)) return true;
+  if (!detail) return false;
+  if (detail.request.headers.some((h) => h.value.includes(needle))) return true;
+  if (decodeBodyText(detail.request.body?.base64)?.includes(needle)) return true;
+  if (detail.response) {
+    if (detail.response.headers.some((h) => h.value.includes(needle))) return true;
+    if (decodeBodyText(detail.response.body?.base64)?.includes(needle)) return true;
+  }
+  return false;
+}
 
 type Applied = { predicate: Predicate | null; errors: FilterError[] };
 type Table = ReadonlyMap<string, boolean>;
@@ -134,10 +263,17 @@ export const filterErrors = computed(() => applied.value.errors);
 export const visibleIds = computed<readonly number[]>(() => {
   const { ids, byId } = history.value;
   const { predicate } = applied.value;
-  if (predicate === null) return ids;
+  const credNeedle = credentialValueFilter.value;
+  if (predicate === null && !credNeedle) return ids;
+  const details = credNeedle ? entryDetailCache.value : undefined;
   return ids.filter((id) => {
     const e = byId.get(id);
-    return e !== undefined && predicate(e);
+    if (e === undefined) return false;
+    if (predicate !== null && !predicate(e)) return false;
+    if (credNeedle && !cachedEntryContainsCredentialValue(e, details?.get(id), credNeedle)) {
+      return false;
+    }
+    return true;
   });
 });
 

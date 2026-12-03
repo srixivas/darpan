@@ -16,6 +16,8 @@ import "./app/narrow.css";
 import "./app/popup.css";
 import "./app/settings.css";
 import "./app/dashboard.css";
+import "./app/credentials.css";
+import { initCredentialRules } from "./state/credential-rules";
 import { detectSurface } from "./state/surface";
 import { initTheme } from "./theme/theme-state";
 
@@ -24,6 +26,7 @@ if (!root) throw new Error("missing #app root element");
 const surface = detectSurface(location.pathname, location.search);
 // Apply the stored theme before the first render so the page never flashes the wrong colours.
 // A storage failure must not leave a blank page: fall back to the default theme.
-void initTheme()
-  .catch(() => undefined)
-  .then(() => render(<App surface={surface} />, root));
+void Promise.all([
+  initTheme().catch(() => undefined),
+  initCredentialRules().catch(() => undefined),
+]).then(() => render(<App surface={surface} />, root));

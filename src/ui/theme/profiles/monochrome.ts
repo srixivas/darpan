@@ -72,5 +72,8 @@ export const monochrome: Profile = {
     "ed-comment": "#9a9a9a",
     "ed-meta": "#a8a8a8",
     "ed-invalid": "#ffffff",
+    "secret-fg": "#ffffff",
+    "secret-bg": "#343434",
+    "secret-border": "#bdbdbd",
   },
 };
