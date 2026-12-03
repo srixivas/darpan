@@ -96,11 +96,12 @@ export type PausedItemDto = {
   /** Response stage only. */
   status?: number;
   /**
-   * Editable raw message. A body the editor can't hold is shown as a `[body unavailable: …]`
-   * placeholder; leaving it unchanged forwards the original body.
+   * Changes whenever the item's content does (a response body finishing its load, say). The
+   * editable raw message is not part of this DTO: the UI asks for it with `intercept.getRaw` and
+   * refetches when the revision it holds is older than this one.
    */
-  raw: string;
-  /** Why the body is not in `raw`: still loading, streaming, not provided by Chrome, too large. */
+  rev: number;
+  /** Why the body is not in the raw message: still loading, streaming, or not provided by Chrome. */
   bodyUnavailable?: string;
   /** A 3xx with Location: Chrome follows the original redirect. */
   redirect: boolean;
@@ -113,7 +114,36 @@ export type PausedItemDto = {
   hasDraft: boolean;
 };
 
-export type InterceptSnapshotDto = { state: InterceptStateDto; queue: PausedItemDto[] };
+/** The raw message of one paused item, sent on request. */
+export type RawTextDto = {
+  id: string;
+  rev: number;
+  /**
+   * Editable raw message. A body the editor can't hold is shown as a `[body unavailable: …]`
+   * placeholder; leaving it unchanged forwards the original body.
+   */
+  raw: string;
+  /** Set when the body was left out of `raw` because it is too large for the editor. */
+  tooLarge?: string;
+};
+
+/** The light queue (no raw messages). `total` is set when `queue` is only the first rows (popup). */
+export type InterceptSnapshotDto = {
+  state: InterceptStateDto;
+  queue: PausedItemDto[];
+  total?: number;
+};
+
+/** What changed in the queue since the previous version a port was sent. */
+export type InterceptDeltaDto = {
+  state: InterceptStateDto;
+  /** New or changed items, in queue order; an unknown id is appended. */
+  upserts: PausedItemDto[];
+  removed: string[];
+  /** Ids (not in `upserts`) whose `hasDraft` became true or false for this port. */
+  draftOn: string[];
+  draftOff: string[];
+};
 
 export type ForwardResultDto = { id: string; ok: boolean; warnings: string[]; error?: string };
 

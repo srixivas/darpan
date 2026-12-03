@@ -5,8 +5,9 @@ import { reconcileDraft } from "./reconcile-draft";
 /** Unsent edits by paused-item id. Only entries that differ from the original are kept. */
 export type Drafts = ReadonlyMap<string, string>;
 
-export function draftText(drafts: Drafts, item: PausedItemDto): string {
-  return drafts.get(item.id) ?? item.raw;
+/** What the editor holds: the draft, else `original` (the item's raw message, loaded on demand). */
+export function draftText(drafts: Drafts, item: PausedItemDto, original: string): string {
+  return drafts.get(item.id) ?? original;
 }
 
 export function isEdited(drafts: Drafts, item: PausedItemDto): boolean {
@@ -29,17 +30,25 @@ export function draftChanges(
   ];
 }
 
-export function setDraft(drafts: Drafts, item: PausedItemDto, text: string): Drafts {
+export function setDraft(
+  drafts: Drafts,
+  item: PausedItemDto,
+  text: string,
+  original: string,
+): Drafts {
   const next = new Map(drafts);
-  const r = reconcileDraft(item.raw, text);
+  const r = reconcileDraft(original, text);
   if (r.edited) next.set(item.id, r.text);
   else next.delete(item.id);
   return next;
 }
 
+/** The same map when every draft still has its item, so nothing downstream is notified. */
 export function pruneDrafts(drafts: Drafts, queue: readonly PausedItemDto[]): Drafts {
+  if (drafts.size === 0) return drafts;
   const live = new Set(queue.map((i) => i.id));
-  return new Map([...drafts].filter(([id]) => live.has(id)));
+  const kept = [...drafts].filter(([id]) => live.has(id));
+  return kept.length === drafts.size ? drafts : new Map(kept);
 }
 
 export function filterQueue(queue: readonly PausedItemDto[], text: string): PausedItemDto[] {
@@ -63,12 +72,15 @@ export function rangeIds(ordered: readonly string[], from: string, to: string): 
   return ordered.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
+/** The same set when every member is still queued, so nothing downstream is notified. */
 export function pruneSelection(
   selected: ReadonlySet<string>,
   queueIds: readonly string[],
-): Set<string> {
+): ReadonlySet<string> {
+  if (selected.size === 0) return selected;
   const live = new Set(queueIds);
-  return new Set([...selected].filter((id) => live.has(id)));
+  const kept = [...selected].filter((id) => live.has(id));
+  return kept.length === selected.size ? selected : new Set(kept);
 }
 
 /** After the queue changes: keep the selection, else move to the item that took its place. */

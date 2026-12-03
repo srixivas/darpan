@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SCOPE } from "../shared/filter/scope";
 import {
   bytesToBase64,
   serializeRequest,
@@ -10,7 +9,8 @@ import {
 import {
   MAX_UI_RAW_CHARS,
   toEntryDto,
-  toInterceptDto,
+  toLightItemDto,
+  toRawText,
   toPausedItemDto,
   toStateDto,
   toSummaryDto,
@@ -138,6 +138,7 @@ describe("toPausedItemDto", () => {
       resourceType: "Fetch",
       pausedAt: 1000,
       raw: serializeRequest(item.request),
+      rev: 0,
       redirect: false,
       notes: [],
       setCookies: [],
@@ -221,37 +222,88 @@ describe("toPausedItemDto", () => {
   });
 });
 
-describe("toInterceptDto", () => {
-  it("copies state and maps the queue", () => {
-    const state = {
-      requests: true,
-      requestsPhase: "on" as const,
-      seq: 0,
-      uncovered: 0,
-      responses: false,
-      responseMode: "off" as const,
-      scope: DEFAULT_SCOPE,
-      overflow: 3,
-    };
-    const dto = toInterceptDto(state, [requestItem("x")]);
-    expect(dto.state).toEqual(state);
-    expect(dto.state.scope).not.toBe(DEFAULT_SCOPE);
-    expect(dto.queue.map((q) => q.id)).toEqual(["root:f1"]);
-    expect(dto.queue[0]?.hasDraft).toBe(false);
+describe("light queue rows", () => {
+  it("carry no raw message and a revision", () => {
+    const dto = toLightItemDto(requestItem("hello"), 7, true);
+    expect(dto).not.toHaveProperty("raw");
+    expect(dto).toMatchObject({ id: "root:f1", rev: 7, hasDraft: true, method: "POST" });
   });
 
-  it("marks items some surface holds a draft of", () => {
-    const state = {
-      requests: true,
-      requestsPhase: "on" as const,
-      seq: 0,
-      uncovered: 0,
-      responses: false,
-      responseMode: "off" as const,
-      scope: DEFAULT_SCOPE,
-      overflow: 0,
-    };
-    const dto = toInterceptDto(state, [requestItem("x")], (id) => id === "root:f1");
-    expect(dto.queue[0]?.hasDraft).toBe(true);
+  it("stay small for 500 items with 500 KB bodies", () => {
+    const body = "a".repeat(500 * 1024);
+    const proto = requestItem(body);
+    const queue = Array.from({ length: 500 }, (_, i) => ({
+      ...proto,
+      id: `root:f${i}`,
+    }));
+    const dto = queue.map((i) => toLightItemDto(i, 1));
+    expect(JSON.stringify(dto).length).toBeLessThan(128 * 1024);
+  });
+
+  it("report only the body state Chrome gave, not the cap", () => {
+    const item = responseItem({ base64: base64("a".repeat(MAX_UI_RAW_CHARS)) });
+    expect(toLightItemDto(item, 1).bodyUnavailable).toBeUndefined();
+    expect(toRawText(item, 1).tooLarge).toMatch(/too large/);
+  });
+});
+
+describe("toRawText", () => {
+  it("returns the text the old queue row carried, tagged with id and revision", () => {
+    const item = requestItem("hello");
+    expect(toRawText(item, 4)).toEqual({
+      id: "root:f1",
+      rev: 4,
+      raw: serializeRequest(item.request),
+    });
+  });
+
+  it("serializes an item once, however often it is asked for", () => {
+    const item = requestItem("hello");
+    const first = toRawText(item, 1);
+    // A body edit after the cache fill would show here if the text were rebuilt.
+    item.request.body = { base64: base64("changed") };
+    expect(toRawText(item, 2).raw).toBe(first.raw);
+  });
+
+  it("round-trips a binary body without loss", () => {
+    const bytes = Uint8Array.from([0, 255, 128, 10, 13]);
+    const item = requestItem();
+    item.request.body = { base64: btoa(String.fromCharCode(...bytes)) };
+    expect(toRawText(item, 1).raw.length).toBeGreaterThan(0);
+    expect(buildContinue(item, toRawText(item, 1).raw)).toMatchObject({ ok: true });
+  });
+
+  it("handles an empty body", () => {
+    expect(toRawText(requestItem(""), 1).raw).toBe(serializeRequest(requestItem("").request));
+  });
+});
+
+describe("bounded rows and cache", () => {
+  it("caps a huge url, notes and cookies in the row but not in the raw text", () => {
+    const item = requestItem("x");
+    item.request.url = `https://example.com/${"a".repeat(100_000)}`;
+    item.notes = Array.from({ length: 50 }, () => "n".repeat(5000));
+    const row = toLightItemDto(item, 1);
+    expect(row.url.length).toBeLessThanOrEqual(2048);
+    expect(row.url.endsWith("…")).toBe(true);
+    expect(row.notes).toHaveLength(10);
+    expect(JSON.stringify(row).length).toBeLessThan(10_000);
+    expect(toRawText(item, 1).raw.length).toBeGreaterThan(100_000);
+  });
+
+  it("the popup row has no notes or cookies and a short url", () => {
+    const item = requestItem("x");
+    item.notes = ["n"];
+    const row = toLightItemDto(item, 1, false, true);
+    expect(row.notes).toEqual([]);
+    expect(row.setCookies).toEqual([]);
+  });
+
+  it("serializes again once an item has fallen out of the small cache", () => {
+    const first = requestItem("one");
+    const cached = toRawText(first, 1);
+    first.request.body = { base64: base64("changed") };
+    for (let i = 0; i < 6; i++) toRawText(requestItem(`other${i}`), 1);
+    expect(toRawText(first, 1).raw).not.toBe(cached.raw);
   });
 });

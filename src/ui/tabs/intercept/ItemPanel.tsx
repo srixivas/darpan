@@ -1,10 +1,11 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { ParamsPanel } from "../../components/ParamsPanel";
+import { send } from "../../state/bg-client";
 import { drop, forward } from "../../state/intercept-actions";
 import {
   drafts,
@@ -19,16 +20,18 @@ import {
   setDraft,
   toggleId,
 } from "../../state/intercept-store";
+import { rawFor, requestRaw } from "../../state/raw-cache";
 import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
 import { curlRequestFromRaw } from "./curl-source";
 import { mac } from "./intercept-keys";
 import { RawEditor } from "./RawEditor";
 import { ariaShortcut, shortcutLabel, type ShortcutAction } from "./shortcut";
 
-function curlSource(item: PausedItemDto): RequestSource {
+function curlSource(item: PausedItemDto, original: string | undefined): RequestSource {
   if (item.stage !== "request") return { ok: false, error: "only requests can be copied" };
+  if (original === undefined) return { ok: false, error: "still loading" };
   const scheme = item.url.startsWith("http://") ? "http" : "https";
-  return curlRequestFromRaw(draftText(drafts.value, item), scheme);
+  return curlRequestFromRaw(draftText(drafts.value, item, original), scheme);
 }
 
 function Kbd({ action }: { action: ShortcutAction }) {
@@ -41,7 +44,10 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
   const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
-  const currentRaw = draftText(drafts.value, item);
+  const loaded = rawFor(item);
+  const original = loaded?.raw;
+  const currentRaw = original === undefined ? undefined : draftText(drafts.value, item, original);
+  useEffect(() => requestRaw(item, send), [item.id, item.rev]);
 
   return (
     <section class="item-panel" data-testid="intercept-detail">
@@ -112,7 +118,9 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           forwarded unchanged. Edit the follow-up request to change what is sent next.
         </p>
       )}
-      {item.bodyUnavailable && <p class="note">Body not shown: {item.bodyUnavailable}</p>}
+      {(item.bodyUnavailable ?? loaded?.tooLarge) && (
+        <p class="note">Body not shown: {item.bodyUnavailable ?? loaded?.tooLarge}</p>
+      )}
       {isRequest && (
         <p class="note">Host and Content-Length are set by Chrome and may be overridden on send.</p>
       )}
@@ -127,13 +135,17 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <pre>{item.setCookies.join("\n")}</pre>
         </details>
       )}
-      {viewMode === "params" ? (
+      {original === undefined || currentRaw === undefined ? (
+        <div class="detail-empty" data-testid="raw-loading">
+          Loading…
+        </div>
+      ) : viewMode === "params" ? (
         <ParamsPanel
           key={item.id}
           raw={currentRaw}
           kind={isRequest ? "request" : "response"}
           editable={true}
-          onChange={(nextRaw) => (drafts.value = setDraft(drafts.value, item, nextRaw))}
+          onChange={(nextRaw) => (drafts.value = setDraft(drafts.value, item, nextRaw, original))}
           onSelectSpan={(span) => {
             setHighlightSpan((prev) => ({ ...span, seq: (prev?.seq ?? 0) + 1 }));
             setViewMode("raw");
@@ -153,11 +165,11 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         <RawEditor
           key={item.id}
           initial={currentRaw}
-          original={item.raw}
+          original={original}
           edited={edited}
           highlightSpan={highlightSpan}
           credentialDirection={isRequest ? "request" : "response"}
-          onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
+          onChange={(text) => (drafts.value = setDraft(drafts.value, item, text, original))}
         />
       )}
       <div class="item-actions">
@@ -211,24 +223,23 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         >
           Drop <Kbd action="drop" />
         </button>
-        <CopyCurlButton source={() => curlSource(item)} disabled={!isRequest} />
+        <CopyCurlButton source={() => curlSource(item, original)} disabled={!isRequest} />
         <button
           type="button"
           data-testid="send-to-repeater"
-          disabled={!isRequest}
+          disabled={!isRequest || currentRaw === undefined}
           title={
             isRequest
               ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
               : "Only requests can be sent to Repeater"
           }
           aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
-          onClick={() =>
-            sendToRepeater(
-              draftText(drafts.value, item),
-              repeaterNameForRequest(item.method, item.url),
-              { scheme: item.url.startsWith("http://") ? "http" : "https" },
-            )
-          }
+          onClick={() => {
+            if (currentRaw === undefined) return;
+            sendToRepeater(currentRaw, repeaterNameForRequest(item.method, item.url), {
+              scheme: item.url.startsWith("http://") ? "http" : "https",
+            });
+          }}
         >
           Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
         </button>

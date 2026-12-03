@@ -18,7 +18,7 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
   url: `https://example.com/${id}`,
   resourceType: "XHR",
   pausedAt: 0,
-  raw: `GET /${id} HTTP/1.1\r\n\r\n`,
+  rev: 1,
   redirect: false,
   notes: [],
   setCookies: [],
@@ -42,7 +42,10 @@ function setQueue(queue: PausedItemDto[]): void {
     queue,
   };
 }
-const edit = (i: PausedItemDto) => (drafts.value = setDraft(drafts.value, i, `${i.raw}X`));
+/** The raw message the background would serve for an item. */
+const rawOf = (i: PausedItemDto): string => `GET /${i.id} HTTP/1.1\r\n\r\n`;
+const edit = (i: PausedItemDto) =>
+  (drafts.value = setDraft(drafts.value, i, `${rawOf(i)}X`, rawOf(i)));
 
 beforeEach(() => {
   sent.length = 0;
@@ -62,7 +65,7 @@ describe("forward", () => {
     actions.forward(a);
     actions.forward(b);
     expect(sent[0]).toEqual({ type: "intercept.forward", id: "a" });
-    expect(sent[1]).toMatchObject({ id: "b", raw: `${b.raw}X` });
+    expect(sent[1]).toMatchObject({ id: "b", raw: `${rawOf(b)}X` });
   });
   it("reports an oversized draft locally instead of sending", () => {
     const a = item("a");
@@ -125,7 +128,7 @@ describe("bulk", () => {
     edit(a);
     actions.forwardMany(["a", "b"]);
     actions.resolveBulk("edited");
-    expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", raw: `${a.raw}X` });
+    expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", raw: `${rawOf(a)}X` });
     expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
   });
   it("forward all sends edited items first, then forwardAll", () => {
@@ -304,7 +307,7 @@ describe("items edited in another window", () => {
     edit(a);
     actions.forward(a);
     expect(elsewhereConfirm.value).toBeNull();
-    expect(sent[0]).toMatchObject({ id: "a", raw: `${a.raw}X` });
+    expect(sent[0]).toMatchObject({ id: "a", raw: `${rawOf(a)}X` });
   });
 
   it("asks when this surface and another surface both hold a draft", () => {

@@ -7,7 +7,8 @@ import {
   selectedItem,
   sheetOpen,
 } from "../../state/intercept-state";
-import { draftText } from "../../state/intercept-store";
+import { send } from "../../state/bg-client";
+import { fetchRaw } from "../../state/raw-cache";
 import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
 import { decide, isMacPlatform, isQuiet, type KeyContext } from "./shortcut";
 
@@ -62,9 +63,15 @@ export function onShortcut(e: KeyboardEvent): void {
     if (item.stage !== "request") return;
     e.preventDefault();
     if (isQuiet(Date.now(), autoSelectedAt.value)) return;
-    sendToRepeater(draftText(drafts.value, item), repeaterNameForRequest(item.method, item.url), {
-      scheme: item.url.startsWith("http://") ? "http" : "https",
-    });
+    const open = (raw: string): void => {
+      sendToRepeater(raw, repeaterNameForRequest(item.method, item.url), {
+        scheme: item.url.startsWith("http://") ? "http" : "https",
+      });
+    };
+    // An unedited item's text is not in the queue: never open a tab before it has arrived.
+    const draft = drafts.value.get(item.id);
+    if (draft !== undefined) open(draft);
+    else void fetchRaw(item, send).then((text) => text && open(text.raw));
     return;
   }
   // A single key on a response has no "intercept the response" meaning.

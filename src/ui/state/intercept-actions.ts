@@ -10,7 +10,7 @@ import {
   results,
   wantResponse,
 } from "./intercept-state";
-import { draftText, editedElsewhere, splitByDraft } from "./intercept-store";
+import { editedElsewhere, splitByDraft } from "./intercept-store";
 
 /** Results stay on screen until the next action starts; labels outlive the queue entries. */
 function beginAction(): void {
@@ -24,7 +24,7 @@ function beginAction(): void {
  */
 function sendForward(item: PausedItemDto, interceptResponse = false, withDraft = true): boolean {
   const want = (interceptResponse || wantResponse.value.has(item.id)) && item.stage === "request";
-  const raw = withDraft && drafts.value.has(item.id) ? draftText(drafts.value, item) : undefined;
+  const raw = withDraft ? drafts.value.get(item.id) : undefined;
   if (raw !== undefined && raw.length > MAX_RAW_CHARS) {
     // The protocol would reject it; say so here instead of silently doing nothing.
     results.value = [

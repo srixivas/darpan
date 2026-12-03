@@ -1,4 +1,4 @@
-import { signal } from "@preact/signals";
+import { batch, signal } from "@preact/signals";
 import type {
   HistoryEntryDto,
   IconAction,
@@ -7,7 +7,8 @@ import type {
   UiSettingsDto,
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
-import { applyIntercept, results } from "./intercept-state";
+import { applyQueueDelta, applyQueueState, resetQueueVersion, results } from "./intercept-state";
+import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
 import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
@@ -29,6 +30,8 @@ let port: chrome.runtime.Port | null = null;
 let stopped = true;
 let surface: Surface = "dashboard";
 let attempt = 0;
+/** A resync was asked for; deltas are ignored until its answer arrives. */
+let resyncing = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function send(msg: UiToBg): void {
@@ -54,12 +57,19 @@ function handle(msg: BgToUi): void {
       session.value = msg.state;
       break;
     case "snapshot":
-      session.value = msg.state;
-      history.value = applySnapshot(msg.entries);
+      batch(() => {
+        session.value = msg.state;
+        history.value = applySnapshot(msg.entries);
+        synced.value = true;
+        if (msg.intercept) applyQueueState(msg.intercept.v, msg.intercept, true);
+        if (msg.ui) uiSettings.value = msg.ui;
+      });
       emitHistoryChange({ kind: "reset" });
-      synced.value = true;
-      if (msg.intercept) applyIntercept(msg.intercept, true);
-      if (msg.ui) uiSettings.value = msg.ui;
+      resyncing = false;
+      break;
+    case "history.cleared":
+      history.value = emptyStore();
+      emitHistoryChange({ kind: "reset" });
       break;
     case "ui.state":
       uiSettings.value = msg.ui;
@@ -79,7 +89,20 @@ function handle(msg: BgToUi): void {
       loadedEntry.value = { id: msg.id, entry: msg.entry };
       break;
     case "intercept.state":
-      applyIntercept({ state: msg.state, queue: msg.queue });
+      applyQueueState(msg.v, msg);
+      resyncing = false;
+      break;
+    case "intercept.delta":
+      if (resyncing) break;
+      if (applyQueueDelta(msg.v, msg) === "gap") {
+        // A version was missed: nothing after it can be trusted until the whole queue is back.
+        resyncing = true;
+        resetRaw();
+        send({ type: "intercept.resync" });
+      }
+      break;
+    case "intercept.raw":
+      acceptRaw(msg.id, msg.text);
       break;
     case "intercept.result":
       results.value = [...results.value, msg.result];
@@ -88,6 +111,7 @@ function handle(msg: BgToUi): void {
       handleRepeaterResult(msg.id, msg.result);
       break;
     case "error":
+      forgetRequest();
       lastError.value = msg.message;
       break;
   }
@@ -113,6 +137,9 @@ function open(): void {
   history.value = emptyStore();
   emitHistoryChange({ kind: "reset" });
   synced.value = false;
+  resyncing = false;
+  resetQueueVersion();
+  resetRaw();
   p.onMessage.addListener(onMessage);
   p.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
@@ -150,7 +177,7 @@ export function dismissError(): void {
 export function clearHistory(): void {
   history.value = emptyStore();
   emitHistoryChange({ kind: "reset" });
-  // The hub answers with a snapshot to every connected page.
+  // The hub tells every connected page.
   send({ type: "clearHistory" });
 }
 
