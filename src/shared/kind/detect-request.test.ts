@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+import { detectRequestKind, KIND_KEYS } from "./index";
+
+const json = { "Content-Type": "application/json" };
+const post = (
+  body: string,
+  headers: Record<string, string> = json,
+  url = "https://example.com/graphql",
+) => detectRequestKind({ method: "POST", url, headers, body });
+
+describe("detectRequestKind graphql", () => {
+  it("detects Apollo query with operation name", () => {
+    const body = JSON.stringify({
+      operationName: "GetUser",
+      variables: { id: "1" },
+      query: "query GetUser($id: ID!) { user(id: $id) { id name } }",
+    });
+    expect(post(body)).toMatchObject({
+      kind: "graphql",
+      graphql: {
+        operationType: "query",
+        operationName: "GetUser",
+        batched: false,
+        persisted: false,
+      },
+    });
+  });
+
+  it("detects Relay mutation with fragments first", () => {
+    const query =
+      "fragment F on Todo { id }\nmutation AddTodoMutation($input: AddTodoInput!) { addTodo(input: $input) { ...F } }";
+    const r = post(JSON.stringify({ query, variables: {} }));
+    expect(r.graphql).toMatchObject({
+      operationType: "mutation",
+      operationName: "AddTodoMutation",
+    });
+  });
+
+  it("detects persisted query without text", () => {
+    const body = JSON.stringify({
+      operationName: "Feed",
+      extensions: { persistedQuery: { version: 1, sha256Hash: "abc123" } },
+    });
+    expect(post(body).graphql).toEqual({
+      operationType: "unknown",
+      operationName: "Feed",
+      batched: false,
+      persisted: true,
+    });
+  });
+
+  it("detects batched queries", () => {
+    const body = JSON.stringify([{ query: "query A { a }" }, { query: "mutation B { b }" }]);
+    expect(post(body).graphql).toMatchObject({
+      batched: true,
+      operationType: "query",
+      operationName: "A",
+    });
+  });
+
+  it("treats anonymous shorthand as query without name", () => {
+    const g = post(JSON.stringify({ query: "{ viewer { id } }" })).graphql;
+    expect(g?.operationType).toBe("query");
+    expect(g?.operationName).toBeUndefined();
+  });
+
+  it("skips a comment before mutation", () => {
+    const g = post(
+      JSON.stringify({ query: "# query Fake {x}\n  # more\nmutation Real { r }" }),
+    ).graphql;
+    expect(g).toMatchObject({ operationType: "mutation", operationName: "Real" });
+  });
+
+  it("ignores the word mutation inside strings and block strings", () => {
+    const q =
+      'query Q { search(term: "mutation { x }") { id } note(text: """mutation Z { z }""") }';
+    const g = post(JSON.stringify({ query: q })).graphql;
+    expect(g).toMatchObject({ operationType: "query", operationName: "Q" });
+  });
+
+  it("does not flag a search API with a query string field", () => {
+    expect(
+      post(JSON.stringify({ query: "hello world" }), json, "https://example.com/search").kind,
+    ).toBe("json");
+  });
+
+  it("detects GET ?query=", () => {
+    const url =
+      "https://example.com/graphql?query=" +
+      encodeURIComponent("subscription S { s }") +
+      "&operationName=S";
+    const r = detectRequestKind({ method: "GET", url });
+    expect(r.graphql).toMatchObject({ operationType: "subscription", operationName: "S" });
+  });
+
+  it("detects GET persisted query via extensions", () => {
+    const ext = encodeURIComponent(JSON.stringify({ persistedQuery: { sha256Hash: "ff" } }));
+    const r = detectRequestKind({ method: "GET", url: `https://example.com/g?extensions=${ext}` });
+    expect(r.graphql).toMatchObject({ persisted: true, operationType: "unknown" });
+  });
+
+  it("detects application/graphql raw documents", () => {
+    const r = detectRequestKind({
+      method: "POST",
+      headers: [{ name: "content-type", value: "application/graphql; charset=utf-8" }],
+      body: "mutation M { m }",
+    });
+    expect(r.graphql).toMatchObject({ operationType: "mutation", operationName: "M" });
+  });
+
+  it("does not parse JSON beyond the inspection cap", () => {
+    const big = JSON.stringify({ query: "query Big { a }", pad: "x".repeat(70_000) });
+    expect(post(big).kind).toBe("json");
+  });
+});
+
+describe("detectRequestKind other API styles", () => {
+  it("json-rpc single and batch", () => {
+    const one = post(
+      JSON.stringify({ jsonrpc: "2.0", method: "eth_call", id: 1 }),
+      json,
+      "https://example.com/rpc",
+    );
+    expect(one.kind).toBe("json-rpc");
+    const batch = post(
+      JSON.stringify([
+        { jsonrpc: "2.0", method: "a", id: 1 },
+        { jsonrpc: "2.0", method: "b" },
+      ]),
+      json,
+      "https://example.com/rpc",
+    );
+    expect(batch.kind).toBe("json-rpc");
+    expect(post(JSON.stringify({ jsonrpc: "1.0", method: "a" })).kind).toBe("json");
+  });
+
+  const env11 =
+    '<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body/></soap:Envelope>';
+  const env12 =
+    '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body/></s:Envelope>';
+
+  it("soap 1.1 via SOAPAction header", () => {
+    const r = post(
+      env11,
+      { "Content-Type": "text/xml", SOAPAction: '"urn:Do"' },
+      "https://example.com/ws",
+    );
+    expect(r.kind).toBe("soap");
+  });
+  it("soap 1.1 via envelope only", () => {
+    expect(post(env11, { "Content-Type": "text/xml; charset=utf-8" }).kind).toBe("soap");
+  });
+  it("soap 1.2", () => {
+    expect(post(env12, { "Content-Type": 'application/soap+xml; action="x"' }).kind).toBe("soap");
+    expect(post(env12, { "Content-Type": "application/xml" }).kind).toBe("soap");
+  });
+  it("plain xml is xml", () => {
+    expect(post("<a><Envelope/></a>", { "Content-Type": "application/xml" }).kind).toBe("xml");
+  });
+
+  it("grpc-web", () => {
+    const body = new Uint8Array([0, 0, 0, 0, 5, 1, 2, 3, 4, 5]);
+    expect(
+      post(body as unknown as string, { "Content-Type": "application/grpc-web+proto" }).kind,
+    ).toBe("grpc-web");
+    expect(post("", { "Content-Type": "application/grpc-web-text" }).kind).toBe("grpc-web");
+  });
+
+  it("websocket upgrade", () => {
+    const r = detectRequestKind({
+      method: "GET",
+      url: "wss://example.com/ws",
+      headers: { Upgrade: "WebSocket", Connection: "Upgrade" },
+    });
+    expect(r.kind).toBe("websocket-upgrade");
+  });
+
+  it("form, multipart, json, text, none", () => {
+    expect(post("a=1&b=2", { "Content-Type": "application/x-www-form-urlencoded" }).kind).toBe(
+      "form",
+    );
+    const mp =
+      '--B\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\nhi\r\n--B--';
+    expect(post(mp, { "Content-Type": "multipart/form-data; boundary=B" }).kind).toBe("multipart");
+    expect(post('{"a":1}').kind).toBe("json");
+    expect(post("hello", { "Content-Type": "text/plain" }).kind).toBe("text");
+    expect(detectRequestKind({ method: "GET", url: "https://example.com/" }).kind).toBe("none");
+  });
+
+  it("binary body", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    const r = detectRequestKind({
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: png,
+    });
+    expect(r.kind).toBe("binary");
+    const nul = detectRequestKind({ method: "POST", body: new Uint8Array([1, 2, 0, 3]) });
+    expect(nul.kind).toBe("binary");
+  });
+});
+
+describe("detectRequestKind robustness", () => {
+  it("handles empty and malformed bodies", () => {
+    expect(post("").kind).toBe("json");
+    expect(post("{not json").kind).toBe("json");
+    expect(post('{"query": "query A {', json).kind).toBe("json");
+  });
+  it("handles truncated GraphQL document text", () => {
+    const g = post(JSON.stringify({ query: "query T { a { b" })).graphql;
+    expect(g).toMatchObject({ operationType: "query", operationName: "T" });
+  });
+  it("survives hostile input", () => {
+    const hostile = [
+      "\u0000".repeat(1000),
+      "{".repeat(100_000),
+      '"'.repeat(100_000),
+      "[".repeat(100_000),
+      "query ".repeat(50_000),
+      "#".repeat(100_000),
+    ];
+    for (const h of hostile) {
+      expect(() => post(h)).not.toThrow();
+      expect(() => post(JSON.stringify({ query: h }))).not.toThrow();
+      expect(() =>
+        detectRequestKind({ headers: { "content-type": h }, url: h, body: h }),
+      ).not.toThrow();
+    }
+    expect(() => detectRequestKind({ headers: null as never, body: 5 as never })).not.toThrow();
+  });
+  it("handles 10 MB input quickly", () => {
+    const body = JSON.stringify({ query: "query Huge { a }", pad: "x".repeat(10 * 1024 * 1024) });
+    const t = Date.now();
+    const r = post(body);
+    expect(Date.now() - t).toBeLessThan(200);
+    expect(r.kind).toBe("json");
+    const bytes = new Uint8Array(10 * 1024 * 1024).fill(97);
+    expect(detectRequestKind({ method: "POST", body: bytes }).kind).toBe("text");
+  });
+  it("never returns body values beyond labels", () => {
+    const r = post(
+      JSON.stringify({ query: "query Q { secretField }", variables: { token: "s3cr3t" } }),
+    );
+    expect(JSON.stringify(r)).not.toContain("s3cr3t");
+    expect(JSON.stringify(r)).not.toContain("secretField");
+  });
+  it("kind is always in KIND_KEYS", () => {
+    const samples = [
+      post('{"query":"{ a }"}'),
+      post("a=1", { "Content-Type": "application/x-www-form-urlencoded" }),
+      post(""),
+      detectRequestKind({}),
+      detectRequestKind({ body: new Uint8Array([0, 1]) }),
+      detectRequestKind({ headers: { "content-type": "weird/thing" }, body: "x" }),
+      detectRequestKind({ headers: { "content-type": "image/png" }, body: "x" }),
+    ];
+    for (const s of samples) expect(KIND_KEYS).toContain(s.kind);
+  });
+});
+
+describe("benchmark", () => {
+  it("10k request detections stay well under a second", () => {
+    const body = JSON.stringify({ operationName: "A", query: "query A { a { b c } }" });
+    const t = Date.now();
+    for (let i = 0; i < 10_000; i++) post(body);
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+});
