@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { parseDashboardHash } from "../../shared/dashboard-route";
 import type { Surface } from "../../shared/dto";
 import { AttachBar } from "../components/AttachBar";
 import { CurrentTab } from "../components/CurrentTab";
@@ -74,6 +75,23 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
       selectedHistoryId.value = id;
       drawerRequested.value = true;
     });
+  }, [surface]);
+  // The dashboard is routed in place through its URL hash (see openDashboard): no reload, and
+  // only this one tab can receive the handoff.
+  useEffect(() => {
+    if (surface !== "dashboard") return;
+    const apply = (): void => {
+      const route = parseDashboardHash(location.hash);
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+      const next = WIDE_TABS.find((t) => t === route.section);
+      if (next) pickSection(next);
+      if (route.entryId !== undefined && route.nonce) {
+        pendingRepeaterHandoff.value = { entryId: route.entryId, nonce: route.nonce };
+      }
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
   }, [surface]);
   useEffect(
     () =>
