@@ -32,6 +32,7 @@ export const test = base.extend<Fixtures>({
   },
   extensionId: async ({ context }, use) => {
     const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    await preAckResponsibleUse(sw);
     await use(new URL(sw.url()).host);
   },
   // eslint-disable-next-line no-empty-pattern
