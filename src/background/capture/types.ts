@@ -1,5 +1,6 @@
 import { classifyAuth } from "../../shared/auth";
 import type { AuthResult } from "../../shared/auth";
+import { summarizeKinds, type KindSummary } from "../../shared/kind";
 import type { Cdp } from "../session/cdp";
 import type { ContextType } from "../session/state";
 import type { Body, Header, HttpRequest, HttpResponse } from "../../shared/http";
@@ -48,6 +49,7 @@ export type HistorySummary = Omit<HistoryEntry, "request" | "response"> & {
   hasBody: boolean;
   hasCookie: boolean;
   auth: AuthResult;
+  kind: KindSummary;
 };
 
 const hasBodyBytes = (b: Body | undefined): boolean =>
@@ -69,6 +71,7 @@ export function toSummary(e: HistoryEntry): HistorySummary {
       hasHeader(request.headers, "cookie") ||
       (response !== undefined && hasHeader(response.headers, "set-cookie")),
     auth: classifyAuth(request),
+    kind: summarizeKinds(request, response),
   };
   if (response) summary.status = response.status;
   if (e.encodedBytes !== undefined) summary.responseBytes = e.encodedBytes;

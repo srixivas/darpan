@@ -1,4 +1,5 @@
 import { RESPONSE_MODES } from "./dto";
+import { KIND_KEYS } from "./kind/types";
 import { isScope } from "./filter/scope-guard";
 
 // Runtime checks of what the service worker sends. The worker is trusted; these keep a shape
@@ -78,6 +79,29 @@ const isAuth = (v: unknown): boolean =>
           : (s["kind"] === "header" || s["kind"] === "query") && isStr(s["name"])),
   );
 
+const isKindSummary = (v: unknown): boolean =>
+  isObject(v) &&
+  oneOf(...KIND_KEYS)(v["req"]) &&
+  opt(v["res"], oneOf(...KIND_KEYS)) &&
+  opt(
+    v["gql"],
+    (g) =>
+      isObject(g) &&
+      oneOf("query", "mutation", "subscription", "unknown")(g["op"]) &&
+      opt(g["name"], isStr) &&
+      opt(g["batch"], isNum) &&
+      opt(g["introspection"], isBool) &&
+      opt(g["persisted"], isBool),
+  ) &&
+  opt(
+    v["mismatch"],
+    (m) =>
+      isObject(m) &&
+      oneOf("request", "response")(m["side"]) &&
+      (m["declared"] === null || isStr(m["declared"])) &&
+      oneOf(...KIND_KEYS)(m["looks"]),
+  );
+
 export const isSummary = (v: unknown): boolean =>
   isObject(v) &&
   isEntryBase(v) &&
@@ -87,7 +111,8 @@ export const isSummary = (v: unknown): boolean =>
   opt(v["responseBytes"], isNum) &&
   opt(v["hasBody"], isBool) &&
   opt(v["hasCookie"], isBool) &&
-  opt(v["auth"], isAuth);
+  opt(v["auth"], isAuth) &&
+  opt(v["kind"], isKindSummary);
 
 const isHeaders = (v: unknown): boolean =>
   Array.isArray(v) && v.every((h) => isObject(h) && isStr(h["name"]) && isStr(h["value"]));

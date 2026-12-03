@@ -11,3 +11,5 @@ export type {
   RequestKind,
   ResponseKind,
 } from "./types";
+export { kindLabel, summarizeKinds } from "./summary";
+export type { GqlSummary, KindLabel, KindMismatch, KindSummary, KindTone } from "./summary";

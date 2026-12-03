@@ -77,3 +77,31 @@ it("toSummary counts a request body whose fetch failed", () => {
   const failed = { ...base, flags: { ...base.flags, requestBodyIncomplete: true } };
   expect(toSummary(failed).hasBody).toBe(true);
 });
+
+it("toSummary keeps kind labels and never body values", () => {
+  const text = JSON.stringify({ query: "mutation Op { drop(secret: 42) }", operationName: "Op" });
+  const req = {
+    ...base,
+    request: {
+      ...base.request,
+      method: "POST",
+      headers: [{ name: "Content-Type", value: "application/json" }],
+      body: { base64: btoa(text) },
+    },
+    response: {
+      status: 200,
+      statusText: "OK",
+      httpVersion: "HTTP/1.1",
+      headers: [{ name: "Content-Type", value: "text/html" }],
+      body: { base64: btoa('{"data":{"drop":true}}') },
+    },
+  };
+  const summary = toSummary(req);
+  expect(summary.kind).toEqual({
+    req: "graphql",
+    res: "html",
+    gql: { op: "mutation", name: "Op" },
+    mismatch: { side: "response", declared: "text/html", looks: "json" },
+  });
+  expect(JSON.stringify(summary)).not.toContain("secret");
+});
