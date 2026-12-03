@@ -5,6 +5,7 @@ import type { Surface } from "../../shared/dto";
 import { AttachBar } from "../components/AttachBar";
 import { CurrentTab } from "../components/CurrentTab";
 import { HeaderActions } from "../components/HeaderActions";
+import { ResumeInterceptBanner } from "../components/ResumeInterceptBanner";
 import { connection, loadedEntry, online, send, session, synced } from "../state/bg-client";
 import { watchEntryFocus } from "../state/focus-entry";
 import { watchRepeaterFocus } from "../state/focus-repeater";
@@ -187,6 +188,7 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
         </span>
       </header>
       {narrow && surface !== "dashboard" ? <CurrentTab /> : <AttachBar />}
+      <ResumeInterceptBanner />
       <main class="panel">
         <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
           {active === "Dashboard" ? (

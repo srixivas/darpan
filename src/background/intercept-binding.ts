@@ -12,6 +12,8 @@ type Engine = Omit<InterceptEngine, "childExtras">;
 export interface InterceptBinding extends Engine {
   /** Restores the session and loads the settings; call once, synchronously at startup. */
   start(): Promise<void>;
+  /** Normalizes request interception to off on browser startup while offering a resume banner. */
+  onBrowserStartup(): Promise<void>;
   /** Attach/detach for the UI: interception is released and switched off first. */
   attach(tabId: number): Promise<void>;
   detach(): Promise<void>;
@@ -23,6 +25,8 @@ export interface InterceptBinding extends Engine {
   uiDisconnected(): Promise<void>;
   /** Clears the notice that interception was paused while no window was open. */
   dismissNotice(): void;
+  /** Clears the one-time "Resume interception?" banner after a browser restart. */
+  dismissResumeBanner(): void;
 }
 
 const tabOf = (s: SessionState): number | null =>
@@ -105,7 +109,8 @@ export function bindIntercept(deps: {
     const w = wish.get();
     const enforced = loaded && uis > 0 && attachedTab() !== null;
     const seq = e.seq + wishSeq;
-    const shown = notice === undefined ? e : { ...e, notice };
+    const withNotice = notice === undefined ? e : { ...e, notice };
+    const shown = wish.resumeBanner() ? { ...withNotice, resumeBanner: true } : withNotice;
     if (!enforced) {
       return { ...shown, ...w, requestsPhase: w.requests ? "on" : "off", seq };
     }
@@ -235,6 +240,16 @@ export function bindIntercept(deps: {
     },
     dismissNotice() {
       if (notice !== undefined) setNotice(undefined);
+    },
+    dismissResumeBanner() {
+      if (!wish.resumeBanner()) return;
+      wishSeq++;
+      wish.dismissResumeBanner();
+    },
+    onBrowserStartup() {
+      wishSeq++;
+      wish.onBrowserStartup();
+      return serial(sync);
     },
     getState: (): InterceptState => withWish(engine.getState()),
     queue: () => engine.queue(),

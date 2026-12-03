@@ -100,6 +100,7 @@ function setup(opts: { dashboardOpen?: () => Promise<boolean> } = {}) {
     hasDraft: vi.fn((id: string) => id === "root:2"),
     forgetDrafts: vi.fn(),
     dismissNotice: vi.fn(),
+    dismissResumeBanner: vi.fn(),
   };
   let iconAction: IconAction = "popup";
   const ui = {

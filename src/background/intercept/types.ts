@@ -54,6 +54,8 @@ export type InterceptState = {
   overflow: number;
   /** Set by the binding when interception stopped because no UI was open; not by the engine. */
   notice?: string;
+  /** Set by the binding when requests were reset on browser startup; cleared on resume/dismiss. */
+  resumeBanner?: boolean;
 };
 
 export type ForwardResult = { id: string; ok: boolean; warnings: string[]; error?: string };

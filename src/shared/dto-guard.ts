@@ -206,6 +206,7 @@ const isInterceptState = (v: unknown): boolean =>
   v["uncovered"] >= 0 &&
   opt(v["requestsError"], isStr) &&
   opt(v["notice"], isStr) &&
+  opt(v["resumeBanner"], isBool) &&
   isBool(v["responses"]) &&
   isResponseMode(v["responseMode"]) &&
   isInt(v["overflow"]) &&

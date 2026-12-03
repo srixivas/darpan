@@ -268,6 +268,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.forwardMany":
       case "intercept.dropMany":
       case "intercept.forwardAll":
+      case "intercept.dismissResumeBanner":
       case "intercept.draft":
         handleInterceptMessage(
           intercept,

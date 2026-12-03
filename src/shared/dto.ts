@@ -107,6 +107,11 @@ export type InterceptStateDto = {
    * dismisses it. The user's wish is kept, so reopening Darpan resumes interception.
    */
   notice?: string;
+  /**
+   * Request interception was active before a browser restart and was reset to off on startup;
+   * shown once per browser start until the user resumes or dismisses.
+   */
+  resumeBanner?: boolean;
 };
 
 /** A paused request or response, as the Intercept editor shows it. */

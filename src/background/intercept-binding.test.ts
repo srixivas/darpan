@@ -568,3 +568,43 @@ describe("request phases", () => {
     expect(h.binding.getState()).toMatchObject({ requests: true, requestsPhase: "disabling" });
   });
 });
+
+describe("browser startup resume banner", () => {
+  it("resets stored requests:true on browser startup, exposes resumeBanner, and clears on dismiss or resume", async () => {
+    const h = harness({ stored: { toggles: { requests: true, responses: false } } });
+    const startDone = h.binding.start();
+    const startupDone = h.binding.onBrowserStartup();
+    await Promise.all([startDone, startupDone]);
+    h.binding.uiConnected();
+    await flush();
+
+    expect(h.binding.getState()).toMatchObject({
+      requests: false,
+      requestsPhase: "off",
+      resumeBanner: true,
+    });
+
+    const seqBeforeDismiss = h.binding.getState().seq;
+    h.binding.dismissResumeBanner();
+    expect(h.binding.getState().resumeBanner).toBeUndefined();
+    expect(h.binding.getState().requests).toBe(false);
+    expect(h.binding.getState().seq).toBeGreaterThan(seqBeforeDismiss);
+  });
+
+  it("clears resumeBanner when requests are enabled", async () => {
+    const h = harness({ restoreTo: 5, stored: { toggles: { requests: true, responses: false } } });
+    const startDone = h.binding.start();
+    const startupDone = h.binding.onBrowserStartup();
+    await Promise.all([startDone, startupDone]);
+    h.binding.uiConnected();
+    await flush();
+    expect(h.binding.getState().resumeBanner).toBe(true);
+
+    await h.binding.setEnabled(true);
+    expect(h.binding.getState()).toMatchObject({
+      requests: true,
+      requestsPhase: "on",
+    });
+    expect(h.binding.getState().resumeBanner).toBeUndefined();
+  });
+});
