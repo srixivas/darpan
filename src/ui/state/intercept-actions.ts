@@ -1,6 +1,8 @@
 import type { PausedItemDto } from "../../shared/dto";
 import { MAX_IDS, MAX_RAW_CHARS } from "../../shared/messages";
 import { send } from "./bg-client";
+import { markInflight } from "./inflight-actions";
+import { liveQueue } from "./queue-view";
 import {
   bulkConfirm,
   drafts,
@@ -11,12 +13,21 @@ import {
   wantResponse,
 } from "./intercept-state";
 import { editedElsewhere, splitByDraft } from "./intercept-store";
+import { flushPendingEdit } from "./pending-edit";
 
-/** Results stay on screen until the next action starts; labels outlive the queue entries. */
-function beginAction(): void {
+/**
+ * Results stay on screen until the next action starts; labels outlive the queue entries. Only the
+ * items acted on are labelled, so a single click does not walk the whole queue.
+ */
+function beginAction(items: readonly PausedItemDto[]): void {
   results.value = [];
-  resultLabels.value = new Map(intercept.value.queue.map((i) => [i.id, `${i.method} ${i.url}`]));
+  resultLabels.value = new Map(items.map((i) => [i.id, `${i.method} ${i.url}`]));
 }
+
+const inQueue = (ids: readonly string[]): PausedItemDto[] => {
+  const wanted = new Set(ids);
+  return liveQueue.peek().filter((i) => wanted.has(i.id));
+};
 
 /**
  * Sends one item. `withDraft` false forwards the original even when an edit exists. Returns
@@ -50,15 +61,18 @@ function askFirst(item: PausedItemDto, action: "forward" | "drop", interceptResp
 }
 
 export function forward(item: PausedItemDto, interceptResponse = false): void {
+  flushPendingEdit();
   if (askFirst(item, "forward", interceptResponse)) return;
-  beginAction();
-  sendForward(item, interceptResponse);
+  beginAction([item]);
+  if (sendForward(item, interceptResponse)) markInflight([item.id]);
 }
 
 export function drop(item: PausedItemDto): void {
+  flushPendingEdit();
   if (askFirst(item, "drop")) return;
-  beginAction();
+  beginAction([item]);
   send({ type: "intercept.drop", id: item.id });
+  markInflight([item.id]);
 }
 
 /** The user's answer to "the edit in another window will be lost". */
@@ -69,9 +83,11 @@ export function resolveElsewhere(go: boolean): void {
   // It may have been released from another window while the question was open.
   const item = intercept.value.queue.find((i) => i.id === pending.item.id);
   if (!item) return;
-  beginAction();
-  if (pending.action === "drop") send({ type: "intercept.drop", id: item.id });
-  else sendForward(item, pending.interceptResponse);
+  beginAction([item]);
+  if (pending.action === "drop") {
+    send({ type: "intercept.drop", id: item.id });
+    markInflight([item.id]);
+  } else if (sendForward(item, pending.interceptResponse)) markInflight([item.id]);
 }
 
 function chunked(kind: "forwardMany" | "dropMany", ids: readonly string[]): void {
@@ -81,7 +97,8 @@ function chunked(kind: "forwardMany" | "dropMany", ids: readonly string[]): void
 }
 
 export function dropMany(ids: readonly string[]): void {
-  const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
+  flushPendingEdit();
+  const targets = inQueue(ids);
   const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
   if (elsewhere > 0) {
     bulkConfirm.value = {
@@ -94,8 +111,9 @@ export function dropMany(ids: readonly string[]): void {
     };
     return;
   }
-  beginAction();
+  beginAction(targets);
   chunked("dropMany", ids);
+  markInflight(targets.map((i) => i.id));
 }
 
 type Plan = { all: boolean; disable: boolean; withDrafts: boolean };
@@ -105,27 +123,37 @@ type Plan = { all: boolean; disable: boolean; withDrafts: boolean };
  * the rest in bulk, so no per-item choice is lost.
  */
 function execute(ids: readonly string[], plan: Plan): void {
-  const live = intercept.value.queue.filter((i) => ids.includes(i.id));
+  const live = inQueue(ids);
   const single = (i: PausedItemDto): boolean =>
     (plan.withDrafts && drafts.value.has(i.id)) ||
     (i.stage === "request" && wantResponse.value.has(i.id));
   const individual = live.filter(single);
-  beginAction();
-  const refused = individual.filter((i) => !sendForward(i, false, plan.withDrafts)).length;
+  beginAction(live);
+  const sent = individual.filter((i) => sendForward(i, false, plan.withDrafts));
+  const refused = individual.length - sent.length;
   const rest = live.filter((i) => !single(i)).map((i) => i.id);
+  const hide = [...sent.map((i) => i.id), ...rest];
   // A refused item must stay paused with its error, so nothing that releases the whole queue or
   // turns interception off may follow.
-  if (refused > 0) return chunked("forwardMany", rest);
+  if (refused > 0) {
+    chunked("forwardMany", rest);
+    return markInflight(hide);
+  }
   // forwardAll would clear a response flag an individual forward has just set, so it is only used
   // when there is nothing individual to protect.
-  if (plan.all && individual.length === 0) return send({ type: "intercept.forwardAll" });
+  if (plan.all && individual.length === 0) {
+    send({ type: "intercept.forwardAll" });
+    return markInflight(hide);
+  }
   chunked("forwardMany", rest);
   if (plan.all || plan.disable) send({ type: "intercept.set", requests: false });
+  markInflight(hide);
 }
 
 /** Forwards a set of items; when some have unsent edits, asks which version to send first. */
 export function forwardMany(ids: readonly string[], all = false, disable = false): void {
-  const targets = intercept.value.queue.filter((i) => ids.includes(i.id));
+  flushPendingEdit();
+  const targets = inQueue(ids);
   const { edited } = splitByDraft(targets, drafts.value);
   const elsewhere = targets.filter((i) => editedElsewhere(drafts.value, i)).length;
   if (edited.length > 0 || elsewhere > 0) {
@@ -157,8 +185,10 @@ export function resolveBulk(choice: "edited" | "originals" | "drop" | "cancel"):
   if (!pending || choice === "cancel") return;
   if (pending.action === "drop") {
     if (choice !== "drop") return;
-    beginAction();
+    const targets = inQueue(pending.ids);
+    beginAction(targets);
     chunked("dropMany", pending.ids);
+    markInflight(targets.map((i) => i.id));
     return;
   }
   if (choice === "drop") return;

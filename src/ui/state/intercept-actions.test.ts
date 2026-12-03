@@ -6,6 +6,7 @@ import { MAX_IDS, MAX_RAW_CHARS, type UiToBg } from "../../shared/messages";
 const sent: UiToBg[] = [];
 vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
 
+const { inflight } = await import("./inflight");
 const { bulkConfirm, drafts, elsewhereConfirm, intercept, results, wantResponse } =
   await import("./intercept-state");
 const actions = await import("./intercept-actions");
@@ -48,6 +49,7 @@ const edit = (i: PausedItemDto) =>
   (drafts.value = setDraft(drafts.value, i, `${rawOf(i)}X`, rawOf(i)));
 
 beforeEach(() => {
+  inflight.value = new Set();
   sent.length = 0;
   drafts.value = new Map();
   wantResponse.value = new Set();
@@ -165,6 +167,7 @@ describe("bulk", () => {
     expect(sent[0]).toMatchObject({ type: "intercept.forward", id: "a", interceptResponse: true });
     expect(sent[1]).toEqual({ type: "intercept.forwardMany", ids: ["b"] });
     sent.length = 0;
+    inflight.value = new Set(); // the queue was not changed by the background in this test
     actions.forwardMany(["a", "b"], true);
     expect(sent.map((m) => m.type)).toEqual([
       "intercept.forward",

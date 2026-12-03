@@ -68,6 +68,16 @@ describe("raw cache", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it("an earlier request's cleanup does not cancel a later request", () => {
+    const send = vi.fn<(m: UiToBg) => void>();
+    const cancelA = requestRaw(row("a"), send);
+    selectedId.value = "b";
+    requestRaw(row("b"), send);
+    cancelA();
+    settle();
+    expect(send).toHaveBeenCalledWith({ type: "intercept.getRaw", id: "b" });
+  });
+
   it("twenty rapid selections send at most one request", () => {
     const send = vi.fn<(m: UiToBg) => void>();
     for (let i = 0; i < 20; i++) {

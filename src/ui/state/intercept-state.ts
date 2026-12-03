@@ -8,6 +8,7 @@ import type {
   ResponseMode,
 } from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
+import { inflight, removeInflight } from "./inflight";
 import {
   filterQueue,
   pruneDrafts,
@@ -32,6 +33,27 @@ export function effectiveResponseMode(
  * a snapshot proves the background saw it (enabling/on, or a failed enable).
  */
 export const enablePending = signal(false);
+
+/** The background did not answer an enable in time; the box is usable again. */
+export const enableTimedOut = signal(false);
+export const ENABLE_TIMEOUT_MS = 10_000;
+let enableAttempt = 0;
+
+/** The user ticked the box: wait for the background, but never longer than the timeout. */
+export function beginEnable(): void {
+  const attempt = ++enableAttempt;
+  batch(() => {
+    enablePending.value = true;
+    enableTimedOut.value = false;
+  });
+  setTimeout(() => {
+    if (attempt !== enableAttempt || !enablePending.value) return;
+    batch(() => {
+      enablePending.value = false;
+      enableTimedOut.value = true;
+    });
+  }, ENABLE_TIMEOUT_MS);
+}
 
 /** The box shows what the user wants, not what the wire has reached: transitions are pending. */
 export function requestsWanted(state: InterceptStateDto = intercept.value.state): boolean {
@@ -126,6 +148,7 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
     if (enablePending.value && (fresh || phase !== "off" || error !== undefined)) {
       enablePending.value = false;
     }
+    if (phase !== "off" && enableTimedOut.value) enableTimedOut.value = false;
     if (state !== prev.state || queueChanged || next.total !== prev.total) {
       intercept.value = {
         state,
@@ -148,6 +171,15 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
       checkedIds.value = pruneSelection(checkedIds.value, nextIds);
       drafts.value = pruneDrafts(drafts.value, queue);
       wantResponse.value = pruneWanted(nextIds);
+      // Confirmed by the queue itself: whatever left it is no longer waiting for an answer.
+      const waiting = inflight.value;
+      if (waiting.size > 0) {
+        const live = new Set(nextIds);
+        inflight.value = removeInflight(
+          waiting,
+          [...waiting].filter((id) => !live.has(id)),
+        );
+      }
     } else {
       wantResponse.value = pruneWanted(queue.map((i) => i.id));
     }

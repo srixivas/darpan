@@ -3,6 +3,7 @@ import type { HistoryEntryDto, HistorySummaryDto } from "../../shared/dto";
 import { history, loadedEntry } from "./bg-client";
 import { emitHistoryChange } from "./history-events";
 import {
+  cacheEntry,
   credentialValueFilter,
   entryContainsCredentialValue,
   findCredentialInHistory,
@@ -99,5 +100,33 @@ describe("history-filter credential search", () => {
 
     emitHistoryChange({ kind: "upserts", upserts: [s1], evicted: [] });
     expect(visibleIds.value).toEqual([]);
+  });
+});
+
+describe("entry detail cache", () => {
+  it("keeps only the most recently viewed entries", () => {
+    let cache = new Map<number, { entry: HistoryEntryDto }>();
+    for (let id = 1; id <= 5; id++)
+      cache = cacheEntry(cache, id, detail(id, "https://example.com/", "t"), 3);
+    expect([...cache.keys()]).toEqual([3, 4, 5]);
+  });
+
+  it("moves a re-viewed entry to the newest slot", () => {
+    let cache = new Map<number, { entry: HistoryEntryDto }>();
+    for (const id of [1, 2, 3])
+      cache = cacheEntry(cache, id, detail(id, "https://example.com/", "t"), 3);
+    cache = cacheEntry(cache, 1, detail(1, "https://example.com/", "t"), 3);
+    cache = cacheEntry(cache, 4, detail(4, "https://example.com/", "t"), 3);
+    expect([...cache.keys()]).toEqual([3, 1, 4]);
+  });
+
+  it("decodes bodies only when a credential filter reads them", () => {
+    const body = { base64: btoa("secret_body_value") };
+    const d = detail(9, "https://example.com/b", "t");
+    d.request.body = body;
+    history.value = { byId: new Map([[9, summary(9, d.request.url)]]), ids: [9] };
+    loadedEntry.value = { id: 9, entry: d };
+    credentialValueFilter.value = "secret_body_value";
+    expect(visibleIds.value).toEqual([9]);
   });
 });

@@ -1,6 +1,13 @@
 import { online, send } from "../state/bg-client";
 import { disableRequests } from "../state/intercept-actions";
-import { enablePending, intercept, requestsBusy, requestsWanted } from "../state/intercept-state";
+import {
+  beginEnable,
+  enablePending,
+  enableTimedOut,
+  intercept,
+  requestsBusy,
+  requestsWanted,
+} from "../state/intercept-state";
 
 const BUSY_LABEL = { enabling: "Enabling…", disabling: "Disabling…" } as const;
 
@@ -25,7 +32,7 @@ export function RequestsToggle({ onEnable }: { onEnable?: () => void }) {
           onChange={(e) => {
             if (e.currentTarget.checked) {
               onEnable?.();
-              enablePending.value = true;
+              beginEnable();
               send({ type: "intercept.set", requests: true });
             } else {
               // The box follows the background's state, so a cancelled confirm leaves it ticked.
@@ -39,6 +46,11 @@ export function RequestsToggle({ onEnable }: { onEnable?: () => void }) {
       {note !== null && (
         <span class="note" role="status" data-testid="intercept-busy">
           {note}
+        </span>
+      )}
+      {enableTimedOut.value && state.requestsPhase === "off" && (
+        <span class="note warn" role="alert" data-testid="intercept-no-reply">
+          No reply from the background; try again
         </span>
       )}
       {state.requestsPhase === "on" && state.uncovered > 0 && (

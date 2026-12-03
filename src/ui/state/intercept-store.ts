@@ -51,10 +51,22 @@ export function pruneDrafts(drafts: Drafts, queue: readonly PausedItemDto[]): Dr
   return kept.length === drafts.size ? drafts : new Map(kept);
 }
 
+/** Rows keep their identity between messages, so the lowercase search text is built once per row. */
+const searchText = new WeakMap<PausedItemDto, string>();
+
+function searchTextOf(item: PausedItemDto): string {
+  let text = searchText.get(item);
+  if (text === undefined) {
+    text = `${item.method} ${item.url} ${item.resourceType}`.toLowerCase();
+    searchText.set(item, text);
+  }
+  return text;
+}
+
 export function filterQueue(queue: readonly PausedItemDto[], text: string): PausedItemDto[] {
   const q = text.trim().toLowerCase();
   if (q === "") return [...queue];
-  return queue.filter((i) => `${i.method} ${i.url} ${i.resourceType}`.toLowerCase().includes(q));
+  return queue.filter((i) => searchTextOf(i).includes(q));
 }
 
 export function toggleId(selected: ReadonlySet<string>, id: string): Set<string> {

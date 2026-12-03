@@ -1,35 +1,17 @@
-import { Pill } from "../../components/Pill";
-import { signal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
+import { nextView, type ViewState } from "../../components/virtual-window";
 import { dropMany, forwardMany } from "../../state/intercept-actions";
-import {
-  checkedIds,
-  drafts,
-  filterText,
-  intercept,
-  selectedId,
-  setFilter,
-} from "../../state/intercept-state";
-import {
-  editedElsewhere,
-  filterQueue,
-  isEdited,
-  rangeIds,
-  toggleId,
-} from "../../state/intercept-store";
-import { EditedElsewhereMark } from "./EditedElsewhere";
+import { checkedIds, filterText, selectedId, setFilter } from "../../state/intercept-state";
+import { rangeIds, toggleId } from "../../state/intercept-store";
+import { liveQueue, shownIds, shownQueue } from "../../state/queue-view";
+import { now } from "./Age";
+import { optionId, QueueRow } from "./QueueRow";
+import { queueWindow, QUEUE_ROW_HEIGHT, revealOffset } from "./queue-window";
 
-const now = signal(Date.now());
-const optionId = (id: string): string => `qitem-${id.replace(/[^\w-]/g, "_")}`;
-
-const age = (ms: number): string => {
-  const s = Math.max(0, Math.round((now.value - ms) / 1000));
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m`;
-};
-
-function onKeyDown(e: KeyboardEvent, ids: string[]): void {
+function onKeyDown(e: KeyboardEvent): void {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const ids = shownIds.peek();
   if (ids.length === 0) return;
   e.preventDefault();
   const at = selectedId.value === null ? -1 : ids.indexOf(selectedId.value);
@@ -37,23 +19,57 @@ function onKeyDown(e: KeyboardEvent, ids: string[]): void {
   selectedId.value = ids[next] ?? null;
 }
 
+const toggleChecked = (id: string): void => {
+  checkedIds.value = toggleId(checkedIds.value, id);
+};
+
 export function QueueList() {
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<ViewState>({ scrollTop: 0, height: 400 });
   useEffect(() => {
-    const t = setInterval(() => (now.value = Date.now()), 1000);
+    // A hidden window has nobody to read the ages.
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") now.value = Date.now();
+    }, 1000);
     return () => clearInterval(t);
   }, []);
-  const queue = intercept.value.queue;
-  const shown = filterQueue(queue, filterText.value);
-  const ids = shown.map((i) => i.id);
-  const checked = [...checkedIds.value];
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const measure = () => setView((prev) => nextView(prev, el.scrollTop, el.clientHeight));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, []);
+  const total = liveQueue.value.length;
+  const shown = shownQueue.value;
+  const checked = checkedIds.value;
   const noFilter = filterText.value.trim() === "";
-  const selecting = checked.length > 0;
+  const selecting = checked.size > 0;
+  const selected = selectedId.value;
+  const selectedIndex = selected === null ? -1 : shown.findIndex((i) => i.id === selected);
 
-  function click(e: MouseEvent, item: PausedItemDto): void {
+  // Keyboard moves must not leave the selection scrolled out of the rendered window.
+  useEffect(() => {
+    const el = list.current;
+    if (!el || selectedIndex < 0) return;
+    const top = revealOffset(selectedIndex, el.scrollTop, el.clientHeight);
+    if (top !== el.scrollTop) el.scrollTop = top;
+  }, [selectedIndex]);
+
+  const pick = useRef<(e: MouseEvent, item: PausedItemDto) => void>(() => undefined);
+  pick.current = (e, item) => {
     if (e.shiftKey && anchor.current !== null) {
-      checkedIds.value = new Set([...checkedIds.value, ...rangeIds(ids, anchor.current, item.id)]);
+      checkedIds.value = new Set([
+        ...checkedIds.value,
+        ...rangeIds(shownIds.peek(), anchor.current, item.id),
+      ]);
     } else if (e.ctrlKey || e.metaKey) {
       checkedIds.value = toggleId(checkedIds.value, item.id);
     }
@@ -61,7 +77,11 @@ export function QueueList() {
     selectedId.value = item.id;
     // Single-key shortcuts act on the focused list.
     list.current?.focus();
-  }
+  };
+  // Stable identity, so memoized rows are not re-rendered by a new callback.
+  const onPick = useCallback((e: MouseEvent, item: PausedItemDto) => pick.current(e, item), []);
+  const { start, end } = queueWindow(shown.length, view.scrollTop, view.height);
+  const rendered = selectedIndex >= start && selectedIndex < end;
 
   return (
     <div class="queue">
@@ -78,39 +98,39 @@ export function QueueList() {
           type="button"
           class="secondary bulk-all"
           data-testid="forward-all-button"
-          disabled={queue.length === 0}
+          disabled={total === 0}
           title={
-            queue.length === 0
+            total === 0
               ? "Nothing is paused"
               : "Forward everything paused; also turns request interception off"
           }
           onClick={() =>
             forwardMany(
-              queue.map((i) => i.id),
+              liveQueue.peek().map((i) => i.id),
               true,
             )
           }
         >
-          <span>Forward all ({queue.length})</span>
+          <span>Forward all ({total})</span>
           <small>Stops request interception</small>
         </button>
         <button
           type="button"
           class="secondary"
           data-testid="forward-selected-button"
-          disabled={checked.length === 0}
+          disabled={!selecting}
           title={selecting ? undefined : "Tick items first"}
-          onClick={() => forwardMany(checked)}
+          onClick={() => forwardMany([...checked])}
         >
-          Forward selected ({checked.length})
+          Forward selected ({checked.size})
         </button>
         <button
           type="button"
           class="danger"
           data-testid="drop-selected-button"
-          disabled={checked.length === 0}
+          disabled={!selecting}
           title={selecting ? undefined : "Tick items first"}
-          onClick={() => dropMany(checked)}
+          onClick={() => dropMany([...checked])}
         >
           Drop selected
         </button>
@@ -118,31 +138,31 @@ export function QueueList() {
           type="button"
           class="secondary"
           data-testid="forward-matching-button"
-          disabled={ids.length === 0 || noFilter}
+          disabled={shown.length === 0 || noFilter}
           title={
-            noFilter ? "Type a filter first" : ids.length === 0 ? "Nothing matches" : undefined
+            noFilter ? "Type a filter first" : shown.length === 0 ? "Nothing matches" : undefined
           }
-          onClick={() => forwardMany(ids)}
+          onClick={() => forwardMany(shownIds.peek())}
         >
-          Forward matching ({ids.length})
+          Forward matching ({shown.length})
         </button>
         <button
           type="button"
           class="danger"
           data-testid="drop-matching-button"
-          disabled={ids.length === 0 || noFilter}
+          disabled={shown.length === 0 || noFilter}
           title={
-            noFilter ? "Type a filter first" : ids.length === 0 ? "Nothing matches" : undefined
+            noFilter ? "Type a filter first" : shown.length === 0 ? "Nothing matches" : undefined
           }
-          onClick={() => dropMany(ids)}
+          onClick={() => dropMany(shownIds.peek())}
         >
           Drop matching
         </button>
       </div>
-      {queue.length === 0 && <div class="detail-empty">Nothing paused</div>}
-      {queue.length > 0 && shown.length === 0 && (
+      {total === 0 && <div class="detail-empty">Nothing paused</div>}
+      {total > 0 && shown.length === 0 && (
         <div class="detail-empty" data-testid="hidden-by-filter">
-          {queue.length} paused, hidden by the filter{" "}
+          {total} paused, hidden by the filter{" "}
           <button type="button" data-testid="clear-filter" onClick={() => setFilter("")}>
             Clear filter
           </button>
@@ -154,54 +174,25 @@ export function QueueList() {
         role="listbox"
         aria-label="Paused items"
         aria-multiselectable="true"
-        aria-activedescendant={selectedId.value === null ? undefined : optionId(selectedId.value)}
+        aria-activedescendant={selected !== null && rendered ? optionId(selected) : undefined}
         tabIndex={0}
-        onKeyDown={(e) => onKeyDown(e, ids)}
+        onKeyDown={onKeyDown}
       >
-        {shown.map((item) => (
-          <div key={item.id} class="qrow" role="none">
-            <input
-              type="checkbox"
-              aria-label={`Select ${item.method} ${item.url} for bulk action`}
-              checked={checkedIds.value.has(item.id)}
-              onChange={() => (checkedIds.value = toggleId(checkedIds.value, item.id))}
+        <div class="queue-spacer" style={{ height: `${shown.length * QUEUE_ROW_HEIGHT}px` }}>
+          {shown.slice(start, end).map((item, i) => (
+            <QueueRow
+              key={item.id}
+              item={item}
+              index={start + i}
+              size={shown.length}
+              selected={item.id === selected}
+              checked={checked.has(item.id)}
+              selecting={selecting}
+              onPick={onPick}
+              onToggle={toggleChecked}
             />
-            <div
-              id={optionId(item.id)}
-              role="option"
-              aria-selected={
-                selecting ? checkedIds.value.has(item.id) : item.id === selectedId.value
-              }
-              class={`qitem${item.id === selectedId.value ? " selected" : ""}`}
-              data-testid="queue-item"
-              data-id={item.id}
-              data-stage={item.stage}
-              onClick={(e) => click(e, item)}
-            >
-              <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
-              <Pill kind="method" value={item.method} />
-              {item.status !== undefined && (
-                <Pill
-                  kind="status"
-                  value={{ state: "complete", status: item.status }}
-                  text={item.status}
-                />
-              )}
-              <span class="q-url" title={item.url}>
-                {item.url}
-              </span>
-              <span class="q-meta">
-                {item.resourceType} · {age(item.pausedAt)}
-              </span>
-              {isEdited(drafts.value, item) && (
-                <span role="img" aria-label="edited" title="Unsent edits">
-                  ✎
-                </span>
-              )}
-              {editedElsewhere(drafts.value, item) && <EditedElsewhereMark />}
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );

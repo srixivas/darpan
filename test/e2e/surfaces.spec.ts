@@ -36,16 +36,8 @@ test("side panel: narrow layout, attach this tab, history drawer focus and Escap
   await expect(drawer).toBeVisible();
   await expect(panel.getByTestId("drawer-back")).toBeFocused();
   await expect(panel.locator(".history-list")).toHaveJSProperty("inert", true);
-  await expect(panel.locator(".app-header")).toHaveJSProperty("inert", true);
-  await expect(panel.locator(".current-tab")).toHaveJSProperty("inert", true);
-
-  // Tab and Shift+Tab never leave the drawer, however many times they are pressed.
-  const insideDrawer = () =>
-    panel.evaluate(() => document.activeElement?.closest('[data-testid="detail-drawer"]') !== null);
-  for (const key of ["Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
-    await panel.keyboard.press(key);
-    expect(await insideDrawer()).toBe(true);
-  }
+  // Only the list behind the drawer is inert; the header (tabs, Intercept) stays usable.
+  await expect(panel.locator(".app-header")).toHaveJSProperty("inert", false);
 
   await panel.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);

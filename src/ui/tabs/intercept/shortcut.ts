@@ -33,6 +33,21 @@ export const isMacPlatform = (platform: string): boolean => /mac|iphone|ipad|ipo
 
 export const isQuiet = (now: number, changedAt: number): boolean => now - changedAt < QUIET_MS;
 
+/**
+ * Runs `act` now, or once the quiet window after `changedAt` has passed. The key is never lost:
+ * it waits (at most QUIET_MS) and then acts on whatever is selected by then, so a fast user is
+ * delayed instead of ignored.
+ */
+export function runWhenQuiet(
+  now: number,
+  changedAt: number,
+  act: () => void,
+  schedule: (fn: () => void, ms: number) => unknown = setTimeout,
+): void {
+  if (!isQuiet(now, changedAt)) act();
+  else schedule(act, QUIET_MS - (now - changedAt));
+}
+
 /** Exactly one primary modifier: Cmd on mac (Ctrl+D is delete-forward there), Ctrl elsewhere. */
 function hasPrimary(e: KeyInfo, mac: boolean): boolean {
   return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;

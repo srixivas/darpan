@@ -22,11 +22,39 @@ export const credentialValueFilter = signal<string | null>(null);
 
 const MAX_SEARCHABLE_BODY_CHARS = 512 * 1024;
 
+/** Most viewed entries kept for the credential-value filter; each can hold large bodies. */
+export const ENTRY_DETAIL_CACHE_MAX = 50;
+
 type CachedEntryDetail = {
   entry: HistoryEntryDto;
-  reqBodyText: string | undefined;
-  resBodyText: string | undefined;
+  /** Decoded on first use: only a credential-value filter ever reads them. */
+  reqBodyText?: string | undefined;
+  resBodyText?: string | undefined;
+  decoded?: boolean;
 };
+
+function decoded(cached: CachedEntryDetail): { req: string | undefined; res: string | undefined } {
+  if (!cached.decoded) {
+    cached.reqBodyText = decodeBodyText(cached.entry.request.body?.base64);
+    cached.resBodyText = decodeBodyText(cached.entry.response?.body?.base64);
+    cached.decoded = true;
+  }
+  return { req: cached.reqBodyText, res: cached.resBodyText };
+}
+
+/** `cache` plus `entry`, newest last; the oldest go once past the bound. */
+export function cacheEntry(
+  cache: ReadonlyMap<number, CachedEntryDetail>,
+  id: number,
+  entry: HistoryEntryDto,
+  max = ENTRY_DETAIL_CACHE_MAX,
+): Map<number, CachedEntryDetail> {
+  const next = new Map(cache);
+  next.delete(id);
+  next.set(id, { entry });
+  while (next.size > max) next.delete(next.keys().next().value as number);
+  return next;
+}
 
 const entryDetailCache = signal<ReadonlyMap<number, CachedEntryDetail>>(new Map());
 
@@ -83,13 +111,7 @@ effect(() => {
 effect(() => {
   const loaded = loadedEntry.value;
   if (!loaded?.entry) return;
-  const next = new Map(entryDetailCache.peek());
-  next.set(loaded.id, {
-    entry: loaded.entry,
-    reqBodyText: decodeBodyText(loaded.entry.request.body?.base64),
-    resBodyText: decodeBodyText(loaded.entry.response?.body?.base64),
-  });
-  entryDetailCache.value = next;
+  entryDetailCache.value = cacheEntry(entryDetailCache.peek(), loaded.id, loaded.entry);
 });
 
 /** Filters History to entries using `value` and switches to the History tab. */
@@ -115,12 +137,12 @@ function cachedEntryContainsCredentialValue(
   if (needle === "") return true;
   if (urlContainsNeedle(summary.url, needle)) return true;
   if (!cached) return false;
-  const { entry, reqBodyText, resBodyText } = cached;
+  const { entry } = cached;
   if (entry.request.headers.some((h) => h.value.includes(needle))) return true;
-  if (reqBodyText?.includes(needle)) return true;
+  if (decoded(cached).req?.includes(needle)) return true;
   if (entry.response) {
     if (entry.response.headers.some((h) => h.value.includes(needle))) return true;
-    if (resBodyText?.includes(needle)) return true;
+    if (decoded(cached).res?.includes(needle)) return true;
   }
   return false;
 }

@@ -138,8 +138,8 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         </details>
       )}
       {original === undefined || currentRaw === undefined ? (
-        <div class="detail-empty" data-testid="raw-loading">
-          Loading…
+        <div class="raw-skeleton" data-testid="raw-loading" role="status" aria-busy="true">
+          <span>Loading…</span>
         </div>
       ) : viewMode === "params" ? (
         <ParamsPanel

@@ -254,6 +254,26 @@ describe("sendActive, handleRepeaterResult, clearPendingRepeaterSends, and histo
     expect(s.activeRepeaterTab()?.cursor).toBe(1);
   });
 
+  it("stops waiting after the send timeout and ignores a late reply", async () => {
+    stubChrome();
+    vi.useFakeTimers();
+    try {
+      const s = await loadModules();
+      const tab = s.newTab({ raw: "GET /slow HTTP/1.1\r\nHost: example.com\r\n\r\n" });
+      expect(s.sendActive()).toBe(true);
+      const first = sent[0];
+      if (first?.type !== "repeater.send") throw new Error("expected repeater.send");
+      vi.advanceTimersByTime(s.SEND_TIMEOUT_MS + 1);
+      expect(s.repeaterPendingIds.value.has(tab.id)).toBe(false);
+      expect(s.activeRepeaterTab()?.history[0]?.result.error).toMatch(/No reply/);
+      s.handleRepeaterResult(first.id, makeResult());
+      expect(s.activeRepeaterTab()?.history).toHaveLength(1);
+      expect(s.sendActive()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clearPendingRepeaterSends clears pending state, records optional reason, and ignores late replies", async () => {
     stubChrome();
     const s = await loadModules();

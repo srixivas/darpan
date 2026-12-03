@@ -7,7 +7,8 @@ import type {
   UiSettingsDto,
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
-import { applyQueueDelta, applyQueueState, resetQueueVersion, results } from "./intercept-state";
+import { acceptResult, rollbackInflight } from "./inflight-actions";
+import { applyQueueDelta, applyQueueState, resetQueueVersion } from "./intercept-state";
 import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
 import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
@@ -105,13 +106,14 @@ function handle(msg: BgToUi): void {
       acceptRaw(msg.id, msg.text);
       break;
     case "intercept.result":
-      results.value = [...results.value, msg.result];
+      acceptResult(msg.result);
       break;
     case "repeater.result":
       handleRepeaterResult(msg.id, msg.result);
       break;
     case "error":
       forgetRequest();
+      rollbackInflight(msg.message);
       lastError.value = msg.message;
       break;
   }

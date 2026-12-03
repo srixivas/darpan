@@ -13,7 +13,11 @@ import {
 } from "../../components/credential-highlight";
 import { useHighlightSpan, type HighlightSpan } from "../../components/highlight-span";
 import { bodyKindOfRaw, rawLanguage } from "../../format/raw-lang";
+import { registerPendingEdit } from "../../state/pending-edit";
 import { credentialRules } from "../../state/credential-rules";
+
+/** Typing pauses this long before the draft is reported. */
+export const EDIT_REPORT_MS = 150;
 
 type Props = {
   /** Text the editor opens with (the draft, or the original). */
@@ -43,6 +47,15 @@ export function RawEditor({
   change.current = onChange;
 
   useEffect(() => {
+    // Reporting a keystroke copies the whole text and updates every surface; do it once typing
+    // pauses, and right away when something is about to read the draft.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = (): void => {
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      if (view.current) change.current(view.current.state.doc.toString());
+    };
     const v = new EditorView({
       parent: host.current as HTMLElement,
       state: EditorState.create({
@@ -66,8 +79,11 @@ export function RawEditor({
           ]),
           keymap.of([...editorKeymap]),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) change.current(u.state.doc.toString());
+            if (!u.docChanged) return;
+            clearTimeout(timer);
+            timer = setTimeout(flush, EDIT_REPORT_MS);
           }),
+          EditorView.domEventHandlers({ blur: () => flush() }),
           editorTheme(),
           cred.current.of(
             credentialDirection
@@ -80,7 +96,10 @@ export function RawEditor({
     view.current = v;
     const unfollow = followTheme(v);
     const unfollowCred = followCredentialRules(v, cred.current, () => lastCredDir.current);
+    const unregister = registerPendingEdit(flush);
     return () => {
+      flush();
+      unregister();
       unfollowCred();
       unfollow();
       v.destroy();

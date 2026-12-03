@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   QUIET_MS,
   ariaShortcut,
   decide,
   isMacPlatform,
   isQuiet,
+  runWhenQuiet,
   shortcutLabel,
   shortcutRows,
   type KeyInfo,
@@ -175,5 +176,23 @@ describe("labels", () => {
         "?",
       ]),
     );
+  });
+});
+
+describe("runWhenQuiet", () => {
+  it("acts at once outside the quiet window", () => {
+    const act = vi.fn();
+    const schedule = vi.fn();
+    runWhenQuiet(1_000, 1_000 - QUIET_MS, act, schedule);
+    expect(act).toHaveBeenCalledOnce();
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("defers inside the window for exactly the time left, and does not drop the key", () => {
+    const act = vi.fn();
+    const schedule = vi.fn();
+    runWhenQuiet(1_100, 1_000, act, schedule);
+    expect(act).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledWith(act, QUIET_MS - 100);
   });
 });
