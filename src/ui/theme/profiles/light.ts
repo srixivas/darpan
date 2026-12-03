@@ -16,7 +16,7 @@ export const light: Profile = {
     "on-accent": "#ffffff",
     focus: "#0969da",
     danger: "#cf222e",
-    warn: "#9a6700",
+    warn: "#875b00",
     ok: "#1a7f37",
     info: "#0969da",
     s1xx: "#6e7781",

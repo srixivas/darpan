@@ -1,6 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect, attachTo, historyRow } from "./fixtures";
 import { openSurface } from "./surfaces-helpers";
+import { contrastRatio } from "../../src/ui/theme/contrast";
 
 const theme = (page: Page) => page.locator("html").getAttribute("data-theme");
 const colorScheme = (page: Page) =>
@@ -10,6 +11,19 @@ const editorBackground = (page: Page) =>
     .locator(".cm-editor")
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor);
+const pillColors = (pill: Locator) =>
+  pill.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const toHex = (rgb: string) =>
+      `#${
+        rgb
+          .match(/\d+/g)
+          ?.slice(0, 3)
+          .map((value) => Number(value).toString(16).padStart(2, "0"))
+          .join("") ?? ""
+      }`;
+    return [toHex(style.color), toHex(style.backgroundColor)] as const;
+  });
 
 async function pick(page: Page, id: string): Promise<void> {
   await page.getByTestId("tab-settings").click();
@@ -106,4 +120,26 @@ test("monochrome shows status with a symbol", async ({ context, server, openUi }
     .locator(".pill")
     .evaluate((el) => getComputedStyle(el, "::before").content);
   expect(symbol).toContain("✓");
+});
+
+test("status pill text stays readable across light, dark, high contrast and monochrome", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await context.newPage();
+  await target.goto(`${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.reload();
+  const pill = historyRow(ui, "/page").locator(".c-status .pill");
+  await expect(pill).toBeVisible();
+
+  for (const id of ["darpan-dark", "light", "high-contrast", "monochrome"]) {
+    await pick(ui, id);
+    await ui.getByTestId("tab-history").click();
+    await expect(pill).toBeVisible();
+    const [foreground, background] = await pillColors(pill);
+    expect(contrastRatio(foreground, background), id).toBeGreaterThanOrEqual(4.5);
+  }
 });

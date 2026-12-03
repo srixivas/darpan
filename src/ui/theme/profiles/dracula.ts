@@ -2,7 +2,7 @@ import type { Profile } from "../tokens";
 
 /**
  * Official Dracula palette. The published comment colour #6272a4 is only about 3.3:1 on the
- * background, so `muted` and comments use #8390b7, the minimal lightening that reaches 4.5:1.
+ * background, so `muted` and comments use #b1b8d2 for readable contrast on raised rows and chips.
  */
 export const dracula: Profile = {
   id: "dracula",
@@ -15,7 +15,7 @@ export const dracula: Profile = {
     border: "#44475a",
     "border-strong": "#6272a4",
     text: "#f8f8f2",
-    muted: "#8390b7",
+    muted: "#b1b8d2",
     accent: "#bd93f9",
     "on-accent": "#282a36",
     focus: "#8be9fd",

@@ -9,7 +9,12 @@ const BODY: [TokenName, TokenName][] = [
   ["text", "raised"],
   ["text", "selected"],
   ["text", "warn-bg"],
+  ["text", "chip-bg"],
+  ["text", "input-bg"],
   ["muted", "bg"],
+  ["muted", "panel"],
+  ["muted", "raised"],
+  ["muted", "chip-bg"],
   ["ed-text", "ed-bg"],
   ["ed-gutter-fg", "ed-gutter-bg"],
   ["ed-selection", "ed-text"],
@@ -26,9 +31,16 @@ const BODY: [TokenName, TokenName][] = [
 ];
 const PILL_KEYS = TOKEN_NAMES.filter((n) => n.startsWith("pill-") && n !== "pill-fg");
 const PILLS: [TokenName, TokenName][] = PILL_KEYS.map((n) => ["pill-fg", n]);
-const UI: [TokenName, TokenName][] = [
-  ["accent", "bg"],
-  ["focus", "bg"],
+const SEMANTIC_TEXT: [TokenName, TokenName][] = [
+  ["danger", "bg"], // attach errors, destructive actions
+  ["info", "bg"], // Repeater informational note
+  ["warn", "bg"], // Intercept warnings and queue full state
+  ["warn", "warn-bg"], // Repeater warnings on their tinted surface
+  ["on-accent", "accent"], // primary action labels
+];
+const LEGACY_STATUS_AND_CONTROL: [TokenName, TokenName][] = [
+  ["accent", "bg"], // active tab/accent border on the page surface
+  ["focus", "bg"], // focus outlines on the page surface
   ["danger", "bg"],
   ["warn", "bg"],
   ["ok", "bg"],
@@ -38,11 +50,15 @@ const UI: [TokenName, TokenName][] = [
   ["s3xx", "bg"],
   ["s4xx", "bg"],
   ["s5xx", "bg"],
-  ["marker-intercepted", "bg"],
-  ["marker-edited", "bg"],
   ["dot-on", "bg"],
   ["dot-off", "bg"],
-  ["on-accent", "accent"],
+];
+const NON_TEXT_ROLES: [TokenName, TokenName][] = [
+  ...(["marker-intercepted", "marker-edited", "focus"] as const).flatMap((fg) =>
+    (["bg", "panel", "raised", "selected"] as const).map(
+      (bg) => [fg, bg] as [TokenName, TokenName],
+    ),
+  ),
 ];
 
 describe("profiles", () => {
@@ -57,7 +73,9 @@ describe("profiles", () => {
     const t = getProfile(id).tokens;
     const failures = [
       ...[...BODY, ...PILLS].filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
-      ...UI.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
+      ...SEMANTIC_TEXT.filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
+      ...LEGACY_STATUS_AND_CONTROL.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
+      ...NON_TEXT_ROLES.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
     ].map(([a, b]) => `${a}/${b} ${contrastRatio(t[a], t[b]).toFixed(2)}`);
     expect(failures).toEqual([]);
   });
