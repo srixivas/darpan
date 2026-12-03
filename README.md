@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/assets/darpan-hero.png" alt="Darpan, an ornate Indian mirror" width="320">
+  <img src="docs/assets/darpan-hero.png" alt="Darpan mirror emblem" width="320">
 </p>
 
 <h1 align="center">Darpan</h1>
 
-<p align="center"><em>दर्पण — mirror</em></p>
+<p align="center"><em>A mirror for browser traffic.</em></p>
 
 <p align="center"><strong>Inspect, intercept and edit HTTP traffic directly in Chrome.</strong></p>
 
@@ -22,6 +22,10 @@
 - **Three surfaces**: toolbar popup, side panel and a full dashboard tab, all in sync.
 
 The workflow takes inspiration from Postman's request workbench and the traffic inspection tools in Burp Suite and Caido. Darpan has its own interface and uses Chrome's network stack directly.
+
+## 🪞 The name
+
+[Darpan](https://www.rekhtadictionary.com/meaning-of-darpan?lang=hi) (दर्पण, also written دَرْپَن in Urdu) is a Sanskrit-rooted word for **mirror**. It can also suggest a reflection or true portrayal in [Hindi usage](https://www.hindwidictionary.com/meaning-of-darpan). The name even appears on a [character in _Far Cry 4_](https://primagames.com/eguides/far-cry-4-eguide/introduction/ajaay-and-friends). For this tool, it means a mirror for browser traffic: see each exchange as Chrome sees it, then pause or edit it while testing.
 
 ## 🪞 Why no proxy, no certificates
 
