@@ -45,6 +45,12 @@ const html =
 export const routes = new Map<string, Handler>([
   ["ANY /echo", (req, res) => json(res, echo(req))],
   ["GET /json", (_req, res) => json(res, { ok: true, items: [1, 2, 3] })],
+  [
+    "GET /slow",
+    (_req, res) => {
+      setTimeout(() => json(res, { ok: true, delayed: true }), 2_000);
+    },
+  ],
   ["POST /graphql", (_req, res) => json(res, { data: { ok: true } })],
   // A JSON body declared as HTML, to exercise the type-mismatch label.
   ["GET /mislabeled", (_req, res) => send(res, 200, "text/html", '{"ok":true}')],
