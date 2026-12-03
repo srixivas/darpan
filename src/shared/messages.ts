@@ -47,6 +47,7 @@ export type UiToBg =
   /** First message on every connection: which surface this page is. */
   | { type: "hello"; surface: Surface }
   | { type: "ui.setIconAction"; mode: IconAction }
+  | { type: "ui.ackResponsibleUse"; version: number }
   | { type: "attach"; tabId: number }
   | { type: "detach" }
   /** The user closed the "interception paused" notice. */
@@ -134,6 +135,8 @@ export function isUiToBg(value: unknown): value is UiToBg {
       return isSurface(value["surface"]);
     case "ui.setIconAction":
       return isIconAction(value["mode"]);
+    case "ui.ackResponsibleUse":
+      return isPositiveInt(value["version"]);
     case "attach":
       return isPositiveInt(value["tabId"]);
     case "getEntry":
@@ -173,7 +176,8 @@ export function isUiToBg(value: unknown): value is UiToBg {
   }
 }
 
-const isUiSettings = (v: unknown): boolean => isObject(v) && isIconAction(v["iconAction"]);
+const isUiSettings = (v: unknown): boolean =>
+  isObject(v) && isIconAction(v["iconAction"]) && isBool(v["responsibleUseAcked"]);
 
 const isVersionedIntercept = (v: unknown): boolean =>
   isObject(v) && isInt(v["v"]) && isIntercept(v);

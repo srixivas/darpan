@@ -1,4 +1,4 @@
-import { send, dismissError, lastError, session } from "../state/bg-client";
+import { send, dismissError, lastError, requestAttach, session } from "../state/bg-client";
 import { intercept } from "../state/intercept-state";
 
 /** The last background error, dismissible, and the notice that interception paused unattended. */
@@ -10,11 +10,7 @@ export function BgError() {
   return (
     <>
       {reattach !== undefined && (
-        <button
-          type="button"
-          data-testid="reattach"
-          onClick={() => send({ type: "attach", tabId: reattach })}
-        >
+        <button type="button" data-testid="reattach" onClick={() => requestAttach(reattach)}>
           Reattach
         </button>
       )}

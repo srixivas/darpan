@@ -102,9 +102,11 @@ function setup(opts: { dashboardOpen?: () => Promise<boolean> } = {}) {
     dismissNotice: vi.fn(),
   };
   let iconAction: IconAction = "popup";
+  let responsibleUseAcked = false;
   const ui = {
-    get: () => ({ iconAction }),
+    get: () => ({ iconAction, responsibleUseAcked }),
     setIconAction: vi.fn((mode: IconAction) => Promise.resolve(void (iconAction = mode))),
+    acceptResponsibleUse: vi.fn(() => Promise.resolve(void (responsibleUseAcked = true))),
   };
   const repeaterResult: RepeaterResultDto = {
     status: 200,
@@ -237,7 +239,7 @@ describe("requests", () => {
         state: { kind: "detached" },
         entries: [toSummary(mkEntry(1, 200))],
         intercept: emptyIntercept,
-        ui: { iconAction: "popup" },
+        ui: { iconAction: "popup", responsibleUseAcked: false },
       },
     ]);
   });
@@ -861,7 +863,7 @@ describe("intercept", () => {
     a.send({ type: "ui.setIconAction", mode: "sidepanel" });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.ui.setIconAction).toHaveBeenCalledWith("sidepanel");
-    const msg = { type: "ui.state", ui: { iconAction: "sidepanel" } };
+    const msg = { type: "ui.state", ui: { iconAction: "sidepanel", responsibleUseAcked: false } };
     expect(a.sent).toContainEqual(msg);
     expect(b.sent).toContainEqual(msg);
   });
@@ -882,7 +884,31 @@ describe("intercept", () => {
     h.ui.setIconAction.mockRejectedValueOnce(new Error("quota"));
     a.send({ type: "ui.setIconAction", mode: "dashboard" });
     await vi.advanceTimersByTimeAsync(0);
-    expect(b.sent).toContainEqual({ type: "ui.state", ui: { iconAction: "popup" } });
+    expect(b.sent).toContainEqual({
+      type: "ui.state",
+      ui: { iconAction: "popup", responsibleUseAcked: false },
+    });
+  });
+
+  it("ui.ackResponsibleUse persists acceptance and broadcasts ui.state to every surface", async () => {
+    const h = setup();
+    const a = h.connect();
+    const b = h.connect();
+    a.send({ type: "ui.ackResponsibleUse", version: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.ui.acceptResponsibleUse).toHaveBeenCalledWith(1);
+    const msg = { type: "ui.state", ui: { iconAction: "popup", responsibleUseAcked: true } };
+    expect(a.sent).toContainEqual(msg);
+    expect(b.sent).toContainEqual(msg);
+  });
+
+  it("a failing ui.ackResponsibleUse is reported to the sender", async () => {
+    const h = setup();
+    const a = h.connect();
+    h.ui.acceptResponsibleUse.mockRejectedValueOnce(new Error("Invalid acknowledgement version."));
+    a.send({ type: "ui.ackResponsibleUse", version: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.sent).toContainEqual({ type: "error", message: "Invalid acknowledgement version." });
   });
 
   it("a failing state broadcast is logged and reported, not thrown", async () => {
