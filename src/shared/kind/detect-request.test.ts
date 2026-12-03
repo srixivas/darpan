@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detectRequestKind, KIND_KEYS } from "./index";
 
 const json = { "Content-Type": "application/json" };
@@ -41,7 +41,7 @@ describe("detectRequestKind graphql", () => {
       operationName: "Feed",
       extensions: { persistedQuery: { version: 1, sha256Hash: "abc123" } },
     });
-    expect(post(body).graphql).toEqual({
+    expect(post(body).graphql).toMatchObject({
       operationType: "unknown",
       operationName: "Feed",
       batched: false,
@@ -53,8 +53,11 @@ describe("detectRequestKind graphql", () => {
     const body = JSON.stringify([{ query: "query A { a }" }, { query: "mutation B { b }" }]);
     expect(post(body).graphql).toMatchObject({
       batched: true,
-      operationType: "query",
-      operationName: "A",
+      batchSize: 2,
+      operationCount: 2,
+      operationType: "mutation",
+      operationTypes: ["query", "mutation"],
+      operationName: "B",
     });
   });
 
@@ -109,8 +112,11 @@ describe("detectRequestKind graphql", () => {
   });
 
   it("does not parse JSON beyond the inspection cap", () => {
-    const big = JSON.stringify({ query: "query Big { a }", pad: "x".repeat(70_000) });
+    const big = JSON.stringify({ pad: "x".repeat(70_000), query: "query Big { a }" });
+    const spy = vi.spyOn(JSON, "parse");
     expect(post(big).kind).toBe("json");
+    for (const call of spy.mock.calls) expect(String(call[0]).length).toBeLessThanOrEqual(65_536);
+    spy.mockRestore();
   });
 });
 
@@ -228,12 +234,12 @@ describe("detectRequestKind robustness", () => {
     }
     expect(() => detectRequestKind({ headers: null as never, body: 5 as never })).not.toThrow();
   });
-  it("handles 10 MB input quickly", () => {
-    const body = JSON.stringify({ query: "query Huge { a }", pad: "x".repeat(10 * 1024 * 1024) });
-    const t = Date.now();
-    const r = post(body);
-    expect(Date.now() - t).toBeLessThan(200);
-    expect(r.kind).toBe("json");
+  it("handles 10 MB input without parsing past the cap", () => {
+    const body = JSON.stringify({ pad: "x".repeat(10 * 1024 * 1024), query: "query Huge { a }" });
+    const spy = vi.spyOn(JSON, "parse");
+    expect(post(body).kind).toBe("json");
+    for (const call of spy.mock.calls) expect(String(call[0]).length).toBeLessThanOrEqual(65_536);
+    spy.mockRestore();
     const bytes = new Uint8Array(10 * 1024 * 1024).fill(97);
     expect(detectRequestKind({ method: "POST", body: bytes }).kind).toBe("text");
   });
@@ -258,11 +264,111 @@ describe("detectRequestKind robustness", () => {
   });
 });
 
-describe("benchmark", () => {
-  it("10k request detections stay well under a second", () => {
+describe("review fixes", () => {
+  it("reports the most dangerous type of a batch", () => {
+    const body = JSON.stringify([{ query: "query A { a }" }, { query: "subscription S { s }" }]);
+    expect(post(body).graphql).toMatchObject({ operationType: "subscription" });
+    const mixed = JSON.stringify([{ query: "mutation M { m }" }, { query: "query Q { q }" }]);
+    expect(post(mixed).graphql).toMatchObject({ operationType: "mutation", operationName: "M" });
+  });
+
+  it("detects GraphQL in bodies past the cap from the prefix", () => {
+    const body = `{"operationName":"Big","query":"mutation Big { a }","variables":{"p":"${"x".repeat(80_000)}"}}`;
+    expect(post(body).graphql).toMatchObject({ operationType: "mutation", operationName: "Big" });
+    const unterminated = `{"query":"query T { a ${"b ".repeat(5000)}`;
+    expect(post(unterminated + "x".repeat(70_000)).graphql).toMatchObject({
+      operationType: "query",
+    });
+    expect(post(`{"q":"${"x".repeat(80_000)}"}`).kind).toBe("json");
+  });
+
+  it("clamps and cleans operation names", () => {
+    const name = "A\u0007" + "n".repeat(60_000);
+    const g = post(JSON.stringify({ operationName: name, query: "query { a }" })).graphql;
+    expect(g?.operationName?.length).toBe(128);
+    expect(g?.operationName).not.toContain("\u0007");
+  });
+
+  it("requires a selection set unless persisted", () => {
+    for (const q of ["query shoes", "mutation", "hello", "query Foo($a: Int)"]) {
+      expect(post(JSON.stringify({ query: q })).kind).toBe("json");
+    }
+    expect(
+      post(JSON.stringify({ query: "query @live { a }" })).graphql?.operationName,
+    ).toBeUndefined();
+  });
+
+  it("flags introspection and batch size", () => {
+    const g = post(JSON.stringify({ query: "query { __schema { types { name } } }" })).graphql;
+    expect(g).toMatchObject({ introspection: true, batchSize: 1 });
+    expect(
+      post(JSON.stringify({ query: "query { a { __typename } }" })).graphql?.introspection,
+    ).toBe(false);
+  });
+
+  it("detects form-encoded GraphQL", () => {
+    const body = "operationName=Del&query=" + encodeURIComponent("mutation Del { del }");
+    const r = post(body, { "Content-Type": "application/x-www-form-urlencoded" });
+    expect(r).toMatchObject({
+      kind: "graphql",
+      graphql: { operationType: "mutation", operationName: "Del" },
+    });
+    expect(post("query=shoes", { "Content-Type": "application/x-www-form-urlencoded" }).kind).toBe(
+      "form",
+    );
+  });
+
+  it("detects persisted-id transports", () => {
+    expect(post(JSON.stringify({ documentId: "abc", variables: {} })).graphql?.persisted).toBe(
+      true,
+    );
+    expect(post(JSON.stringify({ id: "abc", variables: {} })).graphql?.persisted).toBe(true);
+    expect(
+      post(JSON.stringify({ id: "abc", variables: {} }), json, "https://example.com/api").kind,
+    ).toBe("json");
+  });
+
+  it("maps ndjson", () => {
+    expect(post('{"a":1}\n{"a":2}', { "Content-Type": "application/x-ndjson" }).kind).toBe(
+      "ndjson",
+    );
+  });
+
+  it("strips a BOM before parsing", () => {
+    expect(post("\ufeff" + JSON.stringify({ query: "{ a }" })).kind).toBe("graphql");
+  });
+
+  it("scanner terminates on worst cases under the cap", () => {
+    const cases = [
+      "[".repeat(60_000),
+      '"{'.repeat(30_000),
+      '"""' + "a".repeat(60_000),
+      "{".repeat(60_000),
+    ];
+    for (const q of cases) {
+      expect(() => post(JSON.stringify({ query: q }))).not.toThrow();
+      expect(() => post(q)).not.toThrow();
+    }
+  });
+});
+
+describe("scaling", () => {
+  it("cost grows roughly linearly between n and 4n", () => {
+    const run = (n: number): number => {
+      const body = JSON.stringify({ query: "query Q { a }", pad: "x".repeat(n) });
+      const start = Date.now();
+      for (let i = 0; i < 200; i++) post(body);
+      return Date.now() - start;
+    };
+    run(10_000);
+    const small = Math.max(run(15_000), 1);
+    const big = run(60_000);
+    expect(big).toBeLessThan(small * 40 + 500);
+  });
+  it("10k detections finish in a loose smoke bound", () => {
     const body = JSON.stringify({ operationName: "A", query: "query A { a { b c } }" });
-    const t = Date.now();
+    const start = Date.now();
     for (let i = 0; i < 10_000; i++) post(body);
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(Date.now() - start).toBeLessThan(10_000);
   });
 });

@@ -1,8 +1,16 @@
-import { inspectBody, isRecord, parseJsonBody, type InspectedBody } from "./body";
-import { graphqlFromDocument, graphqlFromJson, graphqlFromUrl } from "./graphql";
+import { inspectBody, parseJsonBody, type InspectedBody } from "./body";
+import {
+  graphqlFromDocument,
+  graphqlFromJson,
+  graphqlFromParams,
+  graphqlFromUrl,
+  parseQueryString,
+} from "./graphql";
+import { graphqlFromRequestPrefix, graphqlResponsePrefix } from "./graphql-prefix";
+import { graphqlResponseInfo } from "./graphql-response";
 import { headerValue, parseMediaType } from "./headers";
 import { isJsonRpc } from "./jsonrpc";
-import { isMismatch, mimeFamily } from "./mime";
+import { baseFamily, isMismatch, mimeFamily } from "./mime";
 import { sniffKind } from "./sniff";
 import type { GraphqlInfo, KindInput, KindKey, RequestKind, ResponseKind } from "./types";
 
@@ -31,7 +39,13 @@ function common(input: KindInput): Common {
   const family = mimeFamily(mime);
   const body = inspectBody(input.body);
   const sniffed = body.empty ? null : sniffKind(body.head);
-  return { mime, family, body, sniffed, mismatch: !body.empty && isMismatch(family, sniffed) };
+  return {
+    mime,
+    family,
+    body,
+    sniffed,
+    mismatch: !body.empty && isMismatch(baseFamily(mime), sniffed),
+  };
 }
 
 interface Base {
@@ -70,9 +84,14 @@ function detectRequest(input: KindInput): RequestKind {
   let gql: GraphqlInfo | null = null;
   let parsed: unknown;
   if (mime === "application/graphql") gql = graphqlFromDocument(body.text);
-  else if (c.family === "json" || (c.family === null && c.sniffed === "json")) {
-    parsed = parseJsonBody(body);
-    gql = graphqlFromJson(parsed);
+  else if (mime === "application/x-www-form-urlencoded") {
+    gql = graphqlFromParams(parseQueryString(body.text));
+  } else if (c.family === "json" || (c.family === null && c.sniffed === "json")) {
+    if (body.truncated) gql = graphqlFromRequestPrefix(body.text);
+    else {
+      parsed = parseJsonBody(body);
+      gql = graphqlFromJson(parsed, input.url);
+    }
   }
   if (!gql && (input.method ?? "GET").toUpperCase() === "GET") gql = graphqlFromUrl(input.url);
   if (gql) return result(c, "graphql", { graphql: gql });
@@ -80,7 +99,9 @@ function detectRequest(input: KindInput): RequestKind {
 
   if (mime === "application/x-www-form-urlencoded") return result(c, "form");
   if (mime?.startsWith("multipart/")) return result(c, "multipart");
-  if (c.family === "json" || c.family === "xml" || c.family === "text") return result(c, c.family);
+  if (c.family === "json" || c.family === "ndjson" || c.family === "xml" || c.family === "text") {
+    return result(c, c.family);
+  }
   if (c.family === "binary" || c.family === "image" || c.family === "pdf")
     return result(c, "binary");
   if (c.family) return result(c, "other");
@@ -95,24 +116,10 @@ function detectRequest(input: KindInput): RequestKind {
   );
 }
 
-function graphqlResponse(parsed: unknown, mime: string | null, url?: string): boolean {
-  if (!isRecord(parsed)) return false;
-  const keys = Object.keys(parsed);
-  if (keys.length === 0 || keys.length > 3) return false;
-  if (!keys.every((k) => k === "data" || k === "errors" || k === "extensions")) return false;
-  const hasData = "data" in parsed;
-  const errors = parsed["errors"];
-  if (!hasData && !Array.isArray(errors)) return false;
-  if (
-    Array.isArray(errors) &&
-    !errors.every((e) => isRecord(e) && typeof e["message"] === "string")
-  )
-    return false;
-  const data = parsed["data"];
-  if (hasData && data !== null && !isRecord(data)) return false;
-  if (mime === "application/graphql-response+json") return true;
-  if (url && /graphql/i.test(url.slice(0, 2048))) return true;
-  return Array.isArray(errors) && (hasData || "extensions" in parsed);
+function isGraphqlHinted(mime: string | null, url: string | undefined): boolean {
+  return (
+    mime === "application/graphql-response+json" || (!!url && /graphql/i.test(url.slice(0, 2048)))
+  );
 }
 
 export function detectResponseKind(input: KindInput): ResponseKind {
@@ -132,14 +139,17 @@ function detectResponse(input: KindInput): ResponseKind {
     return result(c, "soap");
   }
   if (c.family === "json" || (c.family === null && c.sniffed === "json")) {
+    const hinted = isGraphqlHinted(mime, input.url);
+    if (body.truncated) {
+      const partial = hinted ? graphqlResponsePrefix(body.text) : null;
+      if (partial)
+        return result(c, "graphql", { graphql: { ...partial, batched: false, batchSize: 1 } });
+      return result(c, "json");
+    }
     const parsed = parseJsonBody(body);
     if (parsed !== undefined) {
-      if (graphqlResponse(parsed, mime, input.url)) {
-        const errors = (parsed as Record<string, unknown>)["errors"];
-        return result(c, "graphql", {
-          graphql: { hasErrors: Array.isArray(errors) && errors.length > 0 },
-        });
-      }
+      const gql = graphqlResponseInfo(parsed, hinted);
+      if (gql) return result(c, "graphql", { graphql: gql });
       if (isJsonRpc(parsed, "response")) return result(c, "json-rpc");
     }
     return result(c, "json");

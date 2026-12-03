@@ -7,6 +7,7 @@ export const KIND_KEYS = [
   "sse",
   "websocket-upgrade",
   "json",
+  "ndjson",
   "form",
   "multipart",
   "xml",
@@ -43,14 +44,27 @@ export interface KindInput {
 export type GraphqlOperationType = "query" | "mutation" | "subscription" | "unknown";
 
 export interface GraphqlInfo {
+  /** Most dangerous type present: mutation > subscription > query > unknown. */
   operationType: GraphqlOperationType;
+  /** Distinct operation types seen, in first-seen order. */
+  operationTypes: GraphqlOperationType[];
+  /** Operations found across all payloads (at least 1). */
+  operationCount: number;
+  /** Payloads in the request (1 when not batched). */
+  batchSize: number;
+  /** Name of the first operation with the reported type; capped at 128 chars. */
   operationName?: string;
   batched: boolean;
   persisted: boolean;
+  /** `__schema` or `__type` selected at the top level. */
+  introspection: boolean;
 }
 
 export interface GraphqlResponseInfo {
-  hasErrors: boolean;
+  /** Omitted when the body was too large to know. */
+  hasErrors?: boolean;
+  batched: boolean;
+  batchSize: number;
 }
 
 interface KindBase {

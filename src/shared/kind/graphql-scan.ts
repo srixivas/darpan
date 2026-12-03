@@ -5,6 +5,11 @@ export interface GraphqlOperation {
   operationName?: string;
 }
 
+export interface GraphqlScan {
+  ops: GraphqlOperation[];
+  introspection: boolean;
+}
+
 const MAX_OPERATIONS = 64;
 
 const isNameStart = (c: number): boolean =>
@@ -13,10 +18,13 @@ const isNameChar = (c: number): boolean => isNameStart(c) || (c >= 48 && c <= 57
 
 /**
  * Linear scan for top-level operations. Skips comments, strings, block strings,
- * fragments and everything nested in braces/parens. Not a GraphQL parser.
+ * fragments and everything nested in braces/parens. An operation only counts
+ * once its selection set `{` is seen, so prose like "query shoes" is rejected.
+ * Not a GraphQL parser.
  */
-export function scanGraphqlOperations(src: string): GraphqlOperation[] {
+export function scanGraphql(src: string): GraphqlScan {
   const ops: GraphqlOperation[] = [];
+  let introspection = false;
   let depth = 0;
   let inFragment = false;
   let pending: GraphqlOperation | null = null;
@@ -30,7 +38,6 @@ export function scanGraphqlOperations(src: string): GraphqlOperation[] {
       if (src.startsWith('"""', i)) {
         const end = src.indexOf('"""', i + 3);
         i = end < 0 ? n : end + 3;
-        // Escaped \""" inside block strings is rare; a miss only shortens the scan.
       } else {
         i++;
         while (i < n && src.charCodeAt(i) !== 34 && src.charCodeAt(i) !== 10) {
@@ -41,34 +48,39 @@ export function scanGraphqlOperations(src: string): GraphqlOperation[] {
     } else if (c === 123 || c === 40 || c === 91) {
       if (c === 123 && depth === 0) {
         if (inFragment) inFragment = false;
-        else if (pending) pending = null;
-        else ops.push({ operationType: "query" });
+        else ops.push(pending ?? { operationType: "query" });
+        pending = null;
       }
       depth++;
       i++;
     } else if (c === 125 || c === 41 || c === 93) {
       if (depth > 0) depth--;
       i++;
-    } else if (depth === 0 && isNameStart(c)) {
+    } else if (c === 64 || c === 36) {
+      // Directive and variable names are not operation names.
+      i++;
+      while (i < n && isNameChar(src.charCodeAt(i))) i++;
+    } else if (isNameStart(c) && depth <= 1) {
       const start = i;
       while (i < n && isNameChar(src.charCodeAt(i))) i++;
       const word = src.slice(start, i);
-      if (pending) {
+      if (depth === 1) {
+        if (word === "__schema" || word === "__type") introspection = true;
+      } else if (pending) {
         if (pending.operationName === undefined) pending.operationName = word;
       } else if (!inFragment) {
         if (word === "fragment") inFragment = true;
         else if (word === "query" || word === "mutation" || word === "subscription") {
           pending = { operationType: word };
-          ops.push(pending);
         } else if (ops.length === 0) {
-          return ops;
+          return { ops, introspection };
         }
       }
     } else {
       i++;
     }
   }
-  return ops;
+  return { ops, introspection };
 }
 
 /** Pick the named operation if present, else the first. */

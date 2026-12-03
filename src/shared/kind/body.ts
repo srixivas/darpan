@@ -15,7 +15,8 @@ const EMPTY: InspectedBody = { text: "", head: new Uint8Array(0), truncated: fal
 export function inspectBody(body: KindBody | undefined): InspectedBody {
   if (body === undefined || body === null || body.length === 0) return EMPTY;
   if (typeof body === "string") {
-    const text = body.length > MAX_INSPECT_BYTES ? body.slice(0, MAX_INSPECT_BYTES) : body;
+    let text = body.length > MAX_INSPECT_BYTES ? body.slice(0, MAX_INSPECT_BYTES) : body;
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     const head = new TextEncoder().encode(text.slice(0, SNIFF_BYTES)).subarray(0, SNIFF_BYTES);
     return { text, head, truncated: body.length > MAX_INSPECT_BYTES, empty: false };
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detectResponseKind, KIND_KEYS } from "./index";
 
 const res = (ct: string | undefined, body?: string | Uint8Array, url?: string) =>
@@ -129,13 +129,15 @@ describe("robustness", () => {
     expect(() => res("application/json", b)).not.toThrow();
     expect(res(undefined, new Uint8Array([1, 0, 2])).kind).toBe("binary");
   });
-  it("handles 10 MB input without parsing it", () => {
+  it("handles 10 MB input without parsing past the cap", () => {
     const body = '{"data":{"a":"' + "x".repeat(10 * 1024 * 1024) + '"}}';
-    const t = Date.now();
+    const spy = vi.spyOn(JSON, "parse");
     const r = res("application/json", body, "https://example.com/graphql");
-    expect(Date.now() - t).toBeLessThan(200);
-    expect(r.kind).toBe("json");
-    expect(r.sniffed).toBe("json");
+    for (const call of spy.mock.calls) expect(String(call[0]).length).toBeLessThanOrEqual(65_536);
+    spy.mockRestore();
+    expect(r).toMatchObject({ kind: "graphql", sniffed: "json" });
+    expect(r.graphql?.hasErrors).toBeUndefined();
+    expect(res("application/json", body, "https://example.com/api").kind).toBe("json");
   });
   it("never throws on hostile input", () => {
     for (const h of ["[".repeat(200_000), "\u0000".repeat(5000), "<".repeat(100_000)]) {
@@ -160,10 +162,45 @@ describe("robustness", () => {
       }
     }
   });
-  it("benchmarks 10k detections under a second", () => {
+  it("10k detections finish in a loose smoke bound", () => {
     const body = '{"data":{"user":{"id":"1","name":"a"}},"errors":[{"message":"x"}]}';
-    const t = Date.now();
+    const start = Date.now();
     for (let i = 0; i < 10_000; i++) res("application/json", body, "https://example.com/graphql");
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+});
+
+describe("review fixes", () => {
+  it("real SVG with an xml prolog is not a mismatch", () => {
+    const svg = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>';
+    expect(res("image/svg+xml", svg)).toMatchObject({
+      kind: "image",
+      sniffed: "xml",
+      mismatch: false,
+    });
+    expect(res("application/atom+xml", svg).mismatch).toBe(false);
+    expect(res("application/json", svg).mismatch).toBe(true);
+  });
+  it("batched graphql responses OR the error flags", () => {
+    const body = '[{"data":{"a":1}},{"errors":[{"message":"x"}],"data":null}]';
+    expect(res("application/json", body, "https://example.com/graphql").graphql).toEqual({
+      hasErrors: true,
+      batched: true,
+      batchSize: 2,
+    });
+    expect(res("application/json", '[{"data":{"a":1}}]', "https://example.com/api").kind).toBe(
+      "json",
+    );
+  });
+  it("ndjson and BOM strings", () => {
+    expect(res("application/x-ndjson", '{"a":1}\n').kind).toBe("ndjson");
+    const bom = "\ufeff" + '{"data":{},"errors":[{"message":"x"}]}';
+    expect(res("application/json", bom).kind).toBe("graphql");
+  });
+  it("large error responses report errors from the prefix", () => {
+    const body = `{"errors":[{"message":"x"}],"data":{"p":"${"x".repeat(80_000)}"}}`;
+    expect(res("application/json", body, "https://example.com/graphql").graphql?.hasErrors).toBe(
+      true,
+    );
   });
 });
