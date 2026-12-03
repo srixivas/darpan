@@ -1,33 +1,16 @@
-import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { online, send, session } from "../state/bg-client";
-import { isAttachableUrl } from "../state/layout";
+import {
+  selectedTab as selected,
+  tabOptions as options,
+  watchTabs,
+  refreshTabs,
+} from "../state/attach-tabs";
 import { describeSession } from "./attach-state";
 import { BgError } from "./BgError";
 
-type TabOption = { id: number; label: string };
-
-const options = signal<TabOption[]>([]);
-const selected = signal<number | null>(null);
-
-async function refreshTabs(): Promise<void> {
-  const tabs = await chrome.tabs.query({});
-  options.value = tabs.flatMap((t) => {
-    const url = t.url ?? "";
-    if (t.id === undefined || !isAttachableUrl(url)) return [];
-    return [{ id: t.id, label: `${t.title || url} — ${url}` }];
-  });
-  if (!options.value.some((o) => o.id === selected.value))
-    selected.value = options.value[0]?.id ?? null;
-}
-
 export function AttachBar() {
-  useEffect(() => {
-    void refreshTabs();
-    const onFocus = () => void refreshTabs();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  useEffect(() => watchTabs(), []);
 
   const s = session.value;
   const busy = s.kind === "attached" || s.kind === "attaching";

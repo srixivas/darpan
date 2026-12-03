@@ -20,8 +20,7 @@ import { stripMarker } from "./repeater/request";
 import { createUiPortHub } from "./ui-port";
 import { chromeIconApi, chromeIconStore } from "./ui/chrome-icon";
 import { createIconAction } from "./ui/icon-action";
-
-const UI_PATH = "src/ui/index.html";
+import { openDashboard } from "./ui/open-dashboard";
 
 // Everything below runs synchronously at top level so every chrome.* listener (including the
 // dispatcher's Fetch.requestPaused) exists before the service worker's first event is dispatched.
@@ -119,6 +118,6 @@ createUiPortHub({
 
 chrome.action.onClicked.addListener(() => {
   void icon.current().then((mode) => {
-    if (mode === "dashboard") void chrome.tabs.create({ url: chrome.runtime.getURL(UI_PATH) });
+    if (mode === "dashboard") void openDashboard();
   });
 });

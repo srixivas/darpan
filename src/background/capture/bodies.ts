@@ -25,17 +25,25 @@ export async function fetchRequestBody(
   }
 }
 
+/** A body over the per-entry cap keeps its first bytes and says so (whole base64 groups only). */
+function capBody(body: Body, maxBytes: number): Body {
+  const maxChars = Math.floor(maxBytes / 3) * 4;
+  if (body.base64.length <= maxChars) return body;
+  return { base64: body.base64.slice(0, maxChars), truncated: true };
+}
+
 /** Never throws: failures become `unavailable` so the UI can show why. */
 export async function fetchResponseBody(
   cdp: Cdp,
   target: CdpTarget,
   requestId: string,
+  maxBytes: number,
 ): Promise<Body> {
   try {
     const { body, base64Encoded } = await cdp.send(target, "Network.getResponseBody", {
       requestId,
     });
-    return bodyFromCdp(body, base64Encoded);
+    return capBody(bodyFromCdp(body, base64Encoded), maxBytes);
   } catch (err) {
     return { base64: "", unavailable: reason(err) };
   }

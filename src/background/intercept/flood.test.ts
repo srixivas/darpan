@@ -44,6 +44,7 @@ function harness(maxQueue?: number) {
     badge: () => undefined,
     now: () => 1,
     log: () => undefined,
+    writeIntervalMs: 0,
     ...(maxQueue !== undefined && { maxQueue }),
   });
   const pause = (requestId: string, o: Partial<Protocol.Fetch.RequestPausedEvent> = {}) =>

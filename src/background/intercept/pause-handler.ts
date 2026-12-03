@@ -5,12 +5,16 @@ import type { Scope } from "../../shared/filter/scope";
 import type { Body } from "../../shared/http";
 import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
-import type { PausedQueue } from "./queue";
+import { DEFAULT_MAX_QUEUE, type PausedQueue } from "./queue";
 import { continueAt } from "./release";
 import { loadResponseBody, responseId, skipReadReason, toResponseItem } from "./response";
 import type { PausedItem } from "./types";
 
-const MAX_FLAGS = 256;
+// A batch forward flags up to a whole queue (and a redirect keeps its flag one hop longer), so the
+// bound must exceed the queue or a large batch silently loses its response interception.
+const MAX_FLAGS = DEFAULT_MAX_QUEUE * 2;
+/** Most a pause may queue past the cap when it is a response someone asked to intercept. */
+const FLAGGED_RESERVE = 50;
 
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
@@ -156,7 +160,9 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
       if (!response && carryOver(target, p)) return;
       const want = wanted(target, p);
       if (!want.queue) return continueNow(target, p);
-      if (queue.full()) {
+      // A response someone asked for keeps a little headroom past the cap, so a flood of plain
+      // requests cannot silently cancel it.
+      if (queue.full(response && want.flagged ? FLAGGED_RESERVE : 0)) {
         // A flood must not grow the queue without bound; the UI shows how many went through.
         queue.overflowed();
         return continueNow(target, p);

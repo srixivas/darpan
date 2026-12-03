@@ -85,6 +85,7 @@ test/e2e/         Playwright specs
 
 - Check `ROADMAP.md` first and claim an item (status + `in-progress` issue label) before starting it;
   never start an item another agent has claimed. Remove the item when its PR merges.
+- Every GitHub issue uses `.github/ISSUE_TEMPLATE/task.md` (Problem, Solution, Impact, Flow, Things to take care of, Acceptance criteria, References); with `gh issue create`, pass a body file in that format.
 - One branch and one pull request per phase/feature: `phase/<n>-<slug>` or `feat/<slug>`.
 - Conventional commit messages (`feat:`, `fix:`, `test:`, `chore:`, `refactor:`), small and focused.
 - Before a PR: `npm run check` green, e2e green, review done (see the agent team below).

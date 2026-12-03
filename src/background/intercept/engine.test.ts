@@ -58,6 +58,7 @@ function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void
     badge,
     log,
     now: () => 1000,
+    writeIntervalMs: 0,
   });
   return {
     engine,
