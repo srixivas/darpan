@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCdp, type CdpTarget, type DebuggerApi } from "./cdp";
 import { createSessionManager } from "./manager";
-import type { AttachApi, SessionState, SessionStore, TabInfo } from "./state";
+import type { AttachApi, SessionState, SessionStore, TabEvents, TabInfo } from "./state";
 
 type Sent = { target: CdpTarget; method: string; params?: object };
 type Handler = (target: CdpTarget, method: string, params?: unknown) => void;
@@ -35,11 +35,18 @@ function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
       Promise.resolve({ title: `Tab ${id}`, url: `https://example.com/${id}` }),
     ),
   };
+  const replaced = new Set<(added: number, removed: number) => void>();
+  const discarded = new Set<(tabId: number) => void>();
+  const tabEvents: TabEvents = {
+    onReplaced: (l) => (replaced.add(l), () => replaced.delete(l)),
+    onDiscarded: (l) => (discarded.add(l), () => discarded.delete(l)),
+  };
   const manager = createSessionManager({
     cdp: createCdp(api, opts),
     attachApi,
     store,
     tabs,
+    tabEvents,
     ...(opts.extras && { childSetupExtras: opts.extras }),
   });
   return {
@@ -51,6 +58,8 @@ function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
     setRespond: (r: typeof respond) => (respond = r),
     emit: (target: CdpTarget, method: string, params?: unknown) =>
       handlers.forEach((h) => h(target, method, params)),
+    emitReplaced: (added: number, removed: number) => replaced.forEach((h) => h(added, removed)),
+    emitDiscarded: (tabId: number) => discarded.forEach((h) => h(tabId)),
     emitDetach: (target: CdpTarget, reason = "target_closed") =>
       detaches.forEach((h) => h(target, reason)),
   };
@@ -254,6 +263,83 @@ describe("detach", () => {
     await flush();
     expect(h.manager.getState()).toEqual({ kind: "detached", reason: "tab-closed" });
     expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it.each([
+    ["target_closed", "tab-closed"],
+    ["canceled_by_user", "user-canceled"],
+    ["replaced_with_devtools", "devtools"],
+    ["something_new", "unknown"],
+  ])("maps the debugger reason %s to %s", async (reason, expected) => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDetach({ tabId: 1 }, reason);
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: expected });
+  });
+
+  it("reports a discarded tab whose detach came after the discard", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDiscarded(1);
+    h.emitDetach({ tabId: 1 });
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded" });
+  });
+
+  it("corrects tab-closed to discarded when the discard event comes second", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDetach({ tabId: 1 });
+    h.emitDiscarded(1);
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded" });
+  });
+
+  it("does not mark an unrelated discard", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDiscarded(2);
+    expect(h.manager.getState().kind).toBe("attached");
+    h.emitDetach({ tabId: 1 });
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "tab-closed" });
+  });
+
+  it("re-attaches to the new tab id when the attached tab is replaced", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitReplaced(5, 1);
+    await flush();
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 5 });
+    h.emitDetach({ tabId: 1 });
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 5 });
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-attaches when the replace event follows the detach", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitDetach({ tabId: 1 });
+    h.emitReplaced(5, 1);
+    await flush();
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 5 });
+  });
+
+  it("ignores the replacement of a tab it does not own", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.emitReplaced(5, 2);
+    await flush();
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 1 });
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-attach after a user detach of the replaced tab id", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    await h.manager.detach();
+    h.emitReplaced(5, 1);
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "user" });
   });
 
   it("ignores onDetach for other tabs", async () => {

@@ -12,6 +12,7 @@ import {
   chromeAttachApi,
   chromeInterceptSettings,
   chromeSessionStore,
+  chromeTabEvents,
   chromeTabInfo,
 } from "./session/adapters";
 import { chromeDebuggerApi } from "./session/chrome-debugger";
@@ -37,6 +38,7 @@ const manager = createSessionManager({
   attachApi: chromeAttachApi(),
   store: chromeSessionStore(),
   tabs: chromeTabInfo(),
+  tabEvents: chromeTabEvents(),
   // Only called for child targets, which arrive after the engines below exist.
   childSetupExtras: (child) => dispatcher.childExtras(child),
 });

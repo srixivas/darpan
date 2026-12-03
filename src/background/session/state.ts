@@ -1,9 +1,11 @@
+import type { DetachReason } from "../../shared/dto";
+
 export type ContextType = "page" | "iframe" | "worker" | "service_worker" | "other";
 
 export type ChildTarget = { sessionId: string; type: string; url: string };
 
 export type SessionState =
-  | { kind: "detached"; reason?: "user" | "tab-closed" | "restricted" | "replaced" }
+  | { kind: "detached"; reason?: DetachReason }
   | { kind: "attaching"; tabId: number }
   | { kind: "attached"; tabId: number; title: string; url: string; children: ChildTarget[] }
   | { kind: "error"; tabId?: number; message: string };
@@ -17,6 +19,12 @@ export interface AttachApi {
 export interface SessionStore {
   load(): Promise<{ tabId: number } | null>;
   save(rec: { tabId: number } | null): Promise<void>;
+}
+
+/** Tab lifecycle events the debugger does not explain: a swapped-in tab id and a discarded tab. */
+export interface TabEvents {
+  onReplaced(l: (addedTabId: number, removedTabId: number) => void): () => void;
+  onDiscarded(l: (tabId: number) => void): () => void;
 }
 
 export interface TabInfo {
