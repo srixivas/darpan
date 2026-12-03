@@ -73,9 +73,30 @@ export function QueueList() {
         value={filterText.value}
         onInput={(e) => setFilter(e.currentTarget.value)}
       />
-      <div class="queue-actions">
+      <div class="queue-actions" data-testid="queue-bulk-actions" aria-label="Queue actions">
         <button
           type="button"
+          class="secondary bulk-all"
+          data-testid="forward-all-button"
+          disabled={queue.length === 0}
+          title={
+            queue.length === 0
+              ? "Nothing is paused"
+              : "Forward everything paused; also turns request interception off"
+          }
+          onClick={() =>
+            forwardMany(
+              queue.map((i) => i.id),
+              true,
+            )
+          }
+        >
+          <span>Forward all ({queue.length})</span>
+          <small>Stops request interception</small>
+        </button>
+        <button
+          type="button"
+          class="secondary"
           data-testid="forward-selected-button"
           disabled={checked.length === 0}
           title={selecting ? undefined : "Tick items first"}
@@ -85,6 +106,7 @@ export function QueueList() {
         </button>
         <button
           type="button"
+          class="danger"
           data-testid="drop-selected-button"
           disabled={checked.length === 0}
           title={selecting ? undefined : "Tick items first"}
@@ -94,6 +116,7 @@ export function QueueList() {
         </button>
         <button
           type="button"
+          class="secondary"
           data-testid="forward-matching-button"
           disabled={ids.length === 0 || noFilter}
           title={
@@ -105,6 +128,7 @@ export function QueueList() {
         </button>
         <button
           type="button"
+          class="danger"
           data-testid="drop-matching-button"
           disabled={ids.length === 0 || noFilter}
           title={

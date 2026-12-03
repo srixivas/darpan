@@ -22,10 +22,12 @@ export function InterceptTab() {
     <div class="intercept">
       <InterceptBar />
       <ShortcutSheet />
-      <QueueFullBanner />
-      <BulkConfirm />
-      <ElsewhereConfirm />
-      <ResultsPanel />
+      <div class="intercept-notices" role="region" aria-label="Interception status">
+        <QueueFullBanner />
+        <BulkConfirm />
+        <ElsewhereConfirm />
+        <ResultsPanel />
+      </div>
       <ScopeEditor />
       <div class="intercept-body">
         <QueueList />

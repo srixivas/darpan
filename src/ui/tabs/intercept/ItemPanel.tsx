@@ -174,77 +174,84 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           onChange={(text) => (drafts.value = setDraft(drafts.value, item, text, original))}
         />
       )}
-      <div class="item-actions">
-        <button
-          type="button"
-          data-testid="forward-button"
-          title={`Forward (${shortcutLabel("forward", mac)})`}
-          aria-keyshortcuts={ariaShortcut("forward", mac)}
-          onClick={() => forward(item)}
-        >
-          Forward <Kbd action="forward" />
-        </button>
-        {isRequest && (
-          <label
-            title={
-              responsesOff ? "Response interception is Off; choose Marked only or All" : undefined
-            }
-          >
-            <input
-              type="checkbox"
-              data-testid="intercept-response-checkbox"
-              disabled={responsesOff}
-              checked={!responsesOff && wantResponse.value.has(item.id)}
-              onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
-            />{" "}
-            Intercept response to this request
-          </label>
-        )}
-        {isRequest && (
+      <div class="item-actions" data-testid="item-actions">
+        <div class="item-actions-main">
           <button
             type="button"
-            data-testid="forward-intercept-response-button"
-            disabled={responsesOff}
-            title={
-              responsesOff
-                ? "Response interception is Off; choose Marked only or All"
-                : `Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`
-            }
-            aria-keyshortcuts={responsesOff ? undefined : ariaShortcut("forwardIntercept", mac)}
-            onClick={() => forward(item, true)}
+            class="primary"
+            data-testid="forward-button"
+            title={`Forward (${shortcutLabel("forward", mac)})`}
+            aria-keyshortcuts={ariaShortcut("forward", mac)}
+            onClick={() => forward(item)}
           >
-            Forward + intercept response <Kbd action="forwardIntercept" />
+            Forward <Kbd action="forward" />
           </button>
-        )}
-        <button
-          type="button"
-          data-testid="drop-button"
-          title={`Drop (${shortcutLabel("drop", mac)})`}
-          aria-keyshortcuts={ariaShortcut("drop", mac)}
-          onClick={() => drop(item)}
-        >
-          Drop <Kbd action="drop" />
-        </button>
-        <CopyCurlButton source={() => curlSource(item, original)} disabled={!isRequest} />
-        <button
-          type="button"
-          data-testid="send-to-repeater"
-          disabled={!isRequest || currentRaw === undefined}
-          title={
-            isRequest
-              ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
-              : "Only requests can be sent to Repeater"
-          }
-          aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
-          onClick={() => {
-            if (currentRaw === undefined) return;
-            sendToRepeater(currentRaw, repeaterNameForRequest(item.method, item.url), {
-              scheme: item.url.startsWith("http://") ? "http" : "https",
-            });
-          }}
-        >
-          Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
-        </button>
+          <button
+            type="button"
+            class="danger"
+            data-testid="drop-button"
+            title={`Drop (${shortcutLabel("drop", mac)})`}
+            aria-keyshortcuts={ariaShortcut("drop", mac)}
+            onClick={() => drop(item)}
+          >
+            Drop <Kbd action="drop" />
+          </button>
+        </div>
+        <div class="item-actions-extra">
+          {isRequest && (
+            <label
+              title={
+                responsesOff ? "Response interception is Off; choose Marked only or All" : undefined
+              }
+            >
+              <input
+                type="checkbox"
+                data-testid="intercept-response-checkbox"
+                disabled={responsesOff}
+                checked={!responsesOff && wantResponse.value.has(item.id)}
+                onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
+              />{" "}
+              Intercept response to this request
+            </label>
+          )}
+          {isRequest && (
+            <button
+              type="button"
+              data-testid="forward-intercept-response-button"
+              disabled={responsesOff}
+              title={
+                responsesOff
+                  ? "Response interception is Off; choose Marked only or All"
+                  : `Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`
+              }
+              aria-keyshortcuts={responsesOff ? undefined : ariaShortcut("forwardIntercept", mac)}
+              onClick={() => forward(item, true)}
+            >
+              Forward + intercept response <Kbd action="forwardIntercept" />
+            </button>
+          )}
+          <CopyCurlButton source={() => curlSource(item, original)} disabled={!isRequest} />
+          <button
+            type="button"
+            class="secondary"
+            data-testid="send-to-repeater"
+            disabled={!isRequest || currentRaw === undefined}
+            title={
+              isRequest
+                ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
+                : "Only requests can be sent to Repeater"
+            }
+            aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
+            onClick={() => {
+              if (currentRaw === undefined) return;
+              sendToRepeater(currentRaw, repeaterNameForRequest(item.method, item.url), {
+                scheme: item.url.startsWith("http://") ? "http" : "https",
+              });
+            }}
+          >
+            Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
+          </button>
+        </div>
       </div>
     </section>
   );

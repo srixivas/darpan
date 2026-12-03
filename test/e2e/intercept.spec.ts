@@ -817,6 +817,10 @@ test("single keys do nothing outside the queue list, and ? opens the shortcut sh
   await ui.keyboard.press("d");
   await expect(queueItem(ui, "key=none")).toHaveCount(1);
   expect(await isPending(target, "k")).toBe(true);
+  // The typed letters are a malformed header, which Forward rightly refuses; remove them so
+  // the final Forward does not depend on where the click put the caret.
+  await ui.keyboard.press("Backspace");
+  await ui.keyboard.press("Backspace");
 
   await queueItem(ui, "key=none").click();
   await expect(ui.getByTestId("shortcuts-sheet")).toHaveCount(0);

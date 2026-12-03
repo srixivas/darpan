@@ -7,11 +7,59 @@
 
 .intercept-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 12px;
   padding: 6px 16px;
   border-bottom: 1px solid var(--border);
+}
+
+.intercept-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.intercept-bar > button,
+.queue-actions > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.intercept button.secondary {
+  background: transparent;
+}
+
+.intercept button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.intercept button.danger:not(:disabled):hover {
+  background: var(--danger);
+  color: var(--panel);
+}
+
+.intercept button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.intercept-notices {
+  flex: 0 0 44px;
+  min-height: 0;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.intercept-notices > :is(.bulk-confirm, .results, .queue-full) {
+  min-height: 100%;
+}
+
+.intercept .results[hidden] {
+  display: none;
 }
 
 .response-mode {
@@ -90,8 +138,25 @@
 
 .queue-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 4px;
+  overflow-x: auto;
+  padding: 2px 1px 4px;
+}
+
+.queue-actions .bulk-all {
+  display: grid;
+  gap: 1px;
+  border-color: var(--accent);
+  color: var(--accent);
+  text-align: left;
+}
+
+.queue-actions .bulk-all small {
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .queue-list {
@@ -151,10 +216,40 @@
 
 .item-actions {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 16px;
   padding: 6px 16px;
+}
+
+/* Forward and Drop never wrap or scroll, so they keep one place whatever the width. */
+.item-actions-main {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.item-actions-extra {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.item-actions button {
+  white-space: nowrap;
+}
+
+.pane-bar {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.pane-bar > .q-url {
+  min-width: 2ch;
 }
 
 .warnings {
