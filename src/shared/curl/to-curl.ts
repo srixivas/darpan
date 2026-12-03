@@ -1,5 +1,6 @@
 import { base64ToBytes, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Header, HttpRequest } from "../http/types";
+import { hasUnredactedBody, redactSecrets } from "../redact";
 
 // RFC 9110 token. Anything else in a method or header name is not safe to show as a plain word.
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -64,16 +65,19 @@ function bodyOf(req: HttpRequest): Body | null {
     : { kind: "binary", bytes };
 }
 
-export function toCurl(req: HttpRequest, opts: { includeCookies?: boolean } = {}): string {
-  const includeCookies = opts.includeCookies ?? true;
+/** Secrets (credential headers, token query params) are redacted unless `includeSecrets` is set. */
+export function toCurl(source: HttpRequest, opts: { includeSecrets?: boolean } = {}): string {
+  const req = opts.includeSecrets === true ? source : redactSecrets(source);
   const notes: string[] = [];
+  if (opts.includeSecrets !== true && hasUnredactedBody(source)) {
+    notes.push("# body not redacted (binary/multipart/unparseable)");
+  }
   if (!TOKEN.test(req.method)) notes.push("# WARNING: unusual method");
 
   const headers: Header[] = [];
   let skipped = false;
   for (const h of req.headers) {
     if (h.name.startsWith(":")) continue; // HTTP/2 pseudo-header
-    if (!includeCookies && h.name.toLowerCase() === "cookie") continue;
     // curl computes the length of the body it sends.
     if (h.name.toLowerCase() === "content-length") continue;
     if (!TOKEN.test(h.name) || h.value.includes("\0")) skipped = true;

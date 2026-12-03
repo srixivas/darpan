@@ -25,7 +25,7 @@ describe("parseCurl", () => {
     { ...base, method: "POST", body: { base64: bytesToBase64(new Uint8Array([1, 255])) } },
     { ...base, headers: [{ name: "Cookie", value: "s=1" }] },
   ])("round trips $method request", (req) =>
-    expect(parseCurl(toCurl(req))).toEqual({ ok: true, value: req }),
+    expect(parseCurl(toCurl(req, { includeSecrets: true }))).toEqual({ ok: true, value: req }),
   );
 
   it("parses common options and joins data", () => {

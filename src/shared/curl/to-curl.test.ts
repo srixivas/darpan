@@ -55,7 +55,7 @@ describe("toCurl", () => {
 
   it("pipes NUL-containing bodies through printf, never $'…'", () => {
     const body = { base64: bytesToBase64(new Uint8Array([0, 1, 0xff, 0x41])) };
-    const out = toCurl({ ...base, method: "POST", body });
+    const out = toCurl({ ...base, method: "POST", body }, { includeSecrets: true });
     expect(out).toMatch(/^printf '%b' '\\0000\\0001\\0377A' \| curl /);
     expect(out).toContain("--data-binary @-");
     expect(out).not.toMatch(/\$'[^']*\\x00/);
@@ -68,7 +68,7 @@ describe("toCurl", () => {
 
   it("printf form escapes quote, backslash and keeps following digits literal", () => {
     const body = { base64: bytesToBase64(new Uint8Array([0, 0x31, 0x27, 0x5c])) };
-    const out = toCurl({ ...base, method: "POST", body });
+    const out = toCurl({ ...base, method: "POST", body }, { includeSecrets: true });
     expect(out).toMatch(/^printf '%b' '\\00001\\0047\\0134' \| curl /);
   });
 
@@ -144,10 +144,43 @@ describe("toCurl", () => {
     expect(out).not.toContain(":authority");
   });
 
-  it("can drop cookies", () => {
-    const h = [{ name: "Cookie", value: "s=1" }];
-    expect(toCurl({ ...base, headers: h })).toContain("Cookie");
-    expect(toCurl({ ...base, headers: h }, { includeCookies: false })).not.toContain("Cookie");
+  it("redacts body credentials and marks bodies it cannot inspect", () => {
+    const json = {
+      ...base,
+      method: "POST",
+      headers: [{ name: "Content-Type", value: "application/json" }],
+    };
+    const out = toCurl({ ...json, body: text('{"password":"hunter2","u":"a"}') });
+    expect(out).toContain('{"password":"<redacted>","u":"a"}');
+    expect(out).not.toContain("hunter2");
+    expect(out).not.toContain("not redacted");
+    const mp = toCurl({
+      ...base,
+      method: "POST",
+      headers: [{ name: "Content-Type", value: "multipart/form-data; boundary=b" }],
+      body: text("--b--"),
+    });
+    expect(mp).toContain("# body not redacted (binary/multipart");
+    expect(
+      toCurl({ ...base, method: "POST", body: text("x") }, { includeSecrets: true }),
+    ).not.toContain("not redacted");
+  });
+
+  it("redacts secrets by default and keeps them only on opt-in", () => {
+    const req = {
+      ...base,
+      headers: [
+        { name: "Cookie", value: "s=abc123" },
+        { name: "Authorization", value: "Bearer abc" },
+      ],
+    };
+    const safe = toCurl(req);
+    expect(safe).toContain("Cookie: s=<redacted>");
+    expect(safe).toContain("Authorization: Bearer <redacted>");
+    expect(safe).not.toContain("abc");
+    const full = toCurl(req, { includeSecrets: true });
+    expect(full).toContain("s=abc123");
+    expect(full).toContain("Bearer abc");
   });
 
   it("notes an unavailable body", () => {
