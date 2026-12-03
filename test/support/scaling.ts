@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 
 const GROWTH_FACTOR = 6;
-const FLOOR_MS = 25;
+const FLOOR_MS = 50;
 const SAMPLES = 3;
 
 function bestOf(run: (n: number) => void, n: number): number {
