@@ -1,7 +1,9 @@
+import type { AuthColumn } from "./auth-grid";
 import type { StatusClass } from "./types";
 
 export type Facet =
   | { kind: "class"; value: StatusClass }
+  | { kind: "auth"; authn: boolean; column: AuthColumn }
   | { kind: "code" | "host" | "method" | "mime"; value: string };
 
 /** Quotes a value only when the filter lexer would otherwise split or misread it. */
@@ -19,6 +21,10 @@ export function queryFor(facet: Facet): string | null {
     case "class":
       if (facet.value === "failed") return "is:failed";
       return facet.value === "other" ? null : `status:${facet.value}`;
+    case "auth": {
+      const who = facet.authn ? "auth:yes" : "auth:no";
+      return `${who} ${facet.column === "failed" ? "is:failed" : `status:${facet.column}`}`;
+    }
     case "code":
       return /^\d{3}$/.test(facet.value) ? `status:${facet.value}` : null;
     case "host":

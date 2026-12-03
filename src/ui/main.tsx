@@ -16,6 +16,7 @@ import "./app/narrow.css";
 import "./app/popup.css";
 import "./app/settings.css";
 import "./app/dashboard.css";
+import "./app/auth.css";
 import "./app/credentials.css";
 import { initCredentialRules } from "./state/credential-rules";
 import { detectSurface } from "./state/surface";

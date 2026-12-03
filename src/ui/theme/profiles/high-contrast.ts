@@ -47,6 +47,8 @@ export const highContrast: Profile = {
     "pill-idle": "#bfbfbf",
     "pill-text": "#cfcfcf",
     "pill-bin": "#ababab",
+    "pill-authn": "#ffe066",
+    "pill-unauthn": "#ababab",
     "marker-intercepted": "#ffd400",
     "marker-edited": "#ffd400",
     selected: "#1b3a8c",

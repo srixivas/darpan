@@ -53,6 +53,8 @@ export const solarizedLight: Profile = {
     "pill-idle": "#595e69",
     "pill-text": "#676d79",
     "pill-bin": "#464a53",
+    "pill-authn": "#7c691d",
+    "pill-unauthn": "#464a53",
     "marker-intercepted": "#9a7400",
     "marker-edited": "#cb4b16",
     selected: "#cfe0e3",

@@ -46,6 +46,8 @@ export const light: Profile = {
     "pill-idle": "#666666",
     "pill-text": "#707070",
     "pill-bin": "#525252",
+    "pill-authn": "#826e1c",
+    "pill-unauthn": "#525252",
     "marker-intercepted": "#9a6700",
     "marker-edited": "#9a6700",
     selected: "#cfe3ff",

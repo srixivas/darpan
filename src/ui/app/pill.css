@@ -104,3 +104,11 @@
 .pill-bin {
   background: var(--pill-bin);
 }
+
+.pill-authn {
+  background: var(--pill-authn);
+}
+
+.pill-unauthn {
+  background: var(--pill-unauthn);
+}

@@ -9,6 +9,7 @@ import {
 } from "../../state/dashboard-state";
 import { filterInput } from "../../state/history-filter";
 import { ClassPatterns } from "./classes";
+import { AuthCard } from "./AuthCard";
 import { Breakdown } from "./Breakdown";
 import { ClassLegend, RateChart } from "./RateChart";
 import { SummaryCards } from "./SummaryCards";
@@ -60,6 +61,7 @@ export function DashboardTab() {
           <SummaryCards stats={v.stats} now={v.now} />
           <RateChart bins={v.bins} minutes={range.value} />
           <ClassLegend byClass={v.stats.byClass} />
+          <AuthCard auth={v.stats.auth} />
           <div class="breakdowns">
             <Breakdown
               kind="code"

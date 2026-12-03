@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "capture:readme": "npm run build && DARPAN_CAPTURE_README=1 playwright test test/e2e/readme-capture.spec.ts",
     "tokens": "UPDATE_TOKENS=1 vitest run test/theme",
     "test:e2e": "npm run build && playwright test",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",

@@ -1,9 +1,10 @@
 import type { HistorySummaryDto } from "../dto";
+import type { AuthStats } from "./auth-grid";
 
 /** The slice of a history row the aggregator reads. */
 export type StatsEntry = Pick<
   HistorySummaryDto,
-  "id" | "startedAt" | "durationMs" | "state" | "status" | "method" | "url" | "mimeType"
+  "id" | "startedAt" | "durationMs" | "state" | "status" | "method" | "url" | "mimeType" | "auth"
 >;
 
 /** `other` is anything still pending or informational (1xx). */
@@ -36,6 +37,8 @@ export type StatsSnapshot = {
   p50: number | null;
   p95: number | null;
   byClass: readonly number[];
+  /** Authn / unauthn totals and the auth x status cross-tab (session totals). */
+  auth: AuthStats;
   hosts: Counted[];
   methods: Counted[];
   codes: Counted[];

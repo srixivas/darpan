@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { MAX_QUERY_CHARS, compile, globMatch, regexSources, type FilterEntry } from "./query";
 
 type Over = { [K in keyof Omit<FilterEntry, "flags">]?: FilterEntry[K] | undefined } & {
@@ -106,6 +107,22 @@ describe("terms", () => {
     expect(run("-has:body", entry({ hasBody: false }))).toBe(true);
     expect(run("has:cookie", entry({ hasCookie: true }))).toBe(true);
     expect(run("has:cookie", entry())).toBe(false);
+  });
+
+  it("auth: matches the classified state, with aliases", () => {
+    const authn = entry({ auth: { state: "authn", signals: [] } });
+    const plain = entry({ auth: { state: "unauthn", signals: [] } });
+    for (const q of ["auth:yes", "auth:authn", "AUTH:Yes"]) {
+      expect(run(q, authn)).toBe(true);
+      expect(run(q, plain)).toBe(false);
+    }
+    for (const q of ["auth:no", "auth:unauthn", "-auth:yes"]) {
+      expect(run(q, plain)).toBe(true);
+      expect(run(q, authn)).toBe(false);
+    }
+    expect(run("auth:no", entry())).toBe(true);
+    expect(run("auth:no status:2xx", entry({ status: 200 }))).toBe(true);
+    expect(errors("auth:maybe")[0]?.message).toMatch(/Unknown "auth:"/);
   });
 
   it("has:params looks for a non-empty query string", () => {
@@ -252,10 +269,7 @@ describe("errors", () => {
     // Even a pattern at the repeat limit runs against a capped slice of a hostile URL.
     const r = compile("re:^a*a*a*b$");
     if (!r.ok) throw new Error("compile");
-    const hostile = entry({ url: "a".repeat(100_000) });
-    const t = Date.now();
-    r.matches(hostile);
-    expect(Date.now() - t).toBeLessThan(100);
+    expectNearLinear((n) => r.matches(entry({ url: "a".repeat(n) })), 25_000);
   });
 
   it("rejects bad and risky regexes", () => {
@@ -274,13 +288,10 @@ describe("hostile input", () => {
   });
 
   it("parses a maximal query quickly", () => {
-    const q = Array(MAX_QUERY_CHARS / 2)
-      .fill("a")
-      .join(" ")
-      .slice(0, MAX_QUERY_CHARS);
-    const t = Date.now();
-    expect(compile(q).ok).toBe(true);
-    expect(Date.now() - t).toBeLessThan(200);
+    expectNearLinear((n) => {
+      const q = Array(n).fill("a").join(" ").slice(0, n);
+      expect(compile(q).ok).toBe(true);
+    }, MAX_QUERY_CHARS / 4);
   });
 
   it("handles pathological quoting and dashes", () => {
@@ -290,9 +301,9 @@ describe("hostile input", () => {
   });
 
   it("glob matching is not exponential", () => {
-    const t = Date.now();
-    expect(globMatch("*a*a*a*a*a*a*a*a*a*b", "a".repeat(2000))).toBe(false);
-    expect(Date.now() - t).toBeLessThan(200);
+    expectNearLinear((n) => {
+      expect(globMatch("*a*a*a*a*a*a*a*a*a*b", "a".repeat(n))).toBe(false);
+    }, 500);
   });
 
   it("rejects oversized wildcard patterns", () => {
@@ -318,15 +329,18 @@ describe("hostile input", () => {
   });
 
   it("filters 20k rows fast", () => {
-    const rows = Array.from({ length: 20_000 }, (_, i) =>
-      entry({ url: `https://h${i % 50}.example.com/p/${i}?q=${i}`, status: 200 + (i % 5) }),
-    );
     const r = compile("host:h7.* status:2xx -path:/p/1 re:q=\\d+");
     if (!r.ok) throw new Error("compile");
-    const t = Date.now();
-    const n = rows.filter(r.matches).length;
-    expect(n).toBeGreaterThan(0);
-    expect(Date.now() - t).toBeLessThan(1000);
+    const make = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        entry({ url: `https://h${i % 50}.example.com/p/${i}?q=${i}`, status: 200 + (i % 5) }),
+      );
+    expect(make(20_000).filter(r.matches).length).toBeGreaterThan(0);
+    const cache = new Map<number, ReturnType<typeof make>>([
+      [5000, make(5000)],
+      [20_000, make(20_000)],
+    ]);
+    expectNearLinear((n) => void (cache.get(n) ?? []).filter(r.matches), 5000);
   });
 });
 

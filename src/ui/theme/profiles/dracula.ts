@@ -50,6 +50,8 @@ export const dracula: Profile = {
     "pill-idle": "#a9afbc",
     "pill-text": "#babfc9",
     "pill-bin": "#929aaa",
+    "pill-authn": "#f9e38b",
+    "pill-unauthn": "#929aaa",
     "marker-intercepted": "#ffb86c",
     "marker-edited": "#f1fa8c",
     selected: "#44475a",

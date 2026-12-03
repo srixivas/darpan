@@ -1,4 +1,5 @@
 import type { Scope } from "./filter/scope";
+import type { AuthResult } from "./auth/types";
 import type { Body, Header, HttpRequest, HttpResponse } from "./http";
 
 /** Plain-data mirrors of the background session/capture types, safe to structured-clone over a port. */
@@ -45,11 +46,13 @@ export type HistorySummaryDto = {
   hasBody?: boolean;
   /** The request sent a Cookie header or the response set a cookie. */
   hasCookie?: boolean;
+  /** Whether the request carried credentials, and which kinds (labels only, never values). */
+  auth?: AuthResult;
 };
 
 export type HistoryEntryDto = Omit<
   HistorySummaryDto,
-  "method" | "url" | "status" | "responseBytes" | "hasBody" | "hasCookie"
+  "method" | "url" | "status" | "responseBytes" | "hasBody" | "hasCookie" | "auth"
 > & {
   request: HttpRequest;
   response?: HttpResponse;

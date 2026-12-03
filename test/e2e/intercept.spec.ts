@@ -10,6 +10,7 @@ import {
   queueItem,
   rewriteEditor,
   selectItem,
+  enableIntercept,
   setToggle,
   startFetch,
   type PageResult,
@@ -33,7 +34,7 @@ test("edited request reaches the server with the new header and body", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   await startFetch(target, "a", "/echo?edit=1", { method: "POST", body: "a=1" });
@@ -67,7 +68,7 @@ test("Base64 decode replaces the selected Intercept editor text", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
   await startFetch(target, "convert", "/echo?convert=1", { method: "POST", body: "Y2hhbmdlZA==" });
   await selectItem(ui, "convert=1");
@@ -96,7 +97,7 @@ test("selecting an item does not mark it as edited", async ({ context, server, o
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   await startFetch(target, "e", "/echo?noedit=1");
   await selectItem(ui, "noedit=1");
   await expect(ui.getByRole("img", { name: "edited" })).toHaveCount(0);
@@ -112,7 +113,7 @@ test("drop rejects the page fetch and nothing reaches the server", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   await startFetch(target, "d", "/echo?drop=1", { method: "POST", body: "x=1" });
@@ -132,7 +133,7 @@ test("forward all releases every queued request and switches interception off", 
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   for (const k of ["1", "2", "3"]) await startFetch(target, k, `/echo?all=${k}`);
@@ -215,7 +216,7 @@ test("CORS preflight is never queued but the PUT is", async ({ context, server, 
     const target = await openTarget(context, `${server.url}/page`);
     const ui = await openUi();
     await attachAndOpenIntercept(ui, target);
-    await setToggle(ui, "intercept-toggle", true);
+    await enableIntercept(ui, target);
 
     await startFetch(target, "p", `${other.url}/cors`, {
       method: "PUT",
@@ -279,7 +280,7 @@ test("a paused request completes after the extension service worker restarts", a
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
 
   await startFetch(target, "sw", "/echo?restart=1");
   await expect(queueItem(ui, "restart=1")).toHaveCount(1);
@@ -323,7 +324,7 @@ test("copy as curl puts the edited request on the clipboard", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
 
   await startFetch(target, "c", "/echo?curl=1", { method: "POST", body: "k=v" });
   await selectItem(ui, "curl=1");
@@ -356,7 +357,7 @@ test("a flagged request pauses its response while a concurrent request completes
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   await setToggle(ui, "intercept-responses-marked", true);
 
   await startFetch(target, "A", "/echo?resp=A");
@@ -520,7 +521,7 @@ test("per-request response intercept controls are disabled when response mode is
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   await setToggle(ui, "intercept-responses-off", true);
 
   await startFetch(target, "o", "/echo?respoff=1");
@@ -643,7 +644,7 @@ test("History marks intercepted and edited requests after an edited forward", as
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
 
   await startFetch(target, "e", "/echo?marks=edit", { method: "POST", body: "a=1" });
   await selectItem(ui, "marks=edit");
@@ -672,7 +673,7 @@ test("bulk: forward selected, forward matching and the unsent-edits confirm", as
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   for (const k of ["a", "b", "c"]) await startFetch(target, k, `/echo?bulk=${k}`);
@@ -735,7 +736,7 @@ test("bulk: forward originals discards the draft", async ({ context, server, ope
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   await startFetch(target, "o", "/echo?orig=1");
@@ -761,7 +762,7 @@ test("shortcut F on the focused queue list forwards the request", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   await startFetch(target, "f", "/echo?key=f");
@@ -785,7 +786,7 @@ test("shortcut D on the focused queue list drops the request", async ({
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   server.reset();
 
   await startFetch(target, "d", "/echo?key=d");
@@ -806,7 +807,7 @@ test("single keys do nothing outside the queue list, and ? opens the shortcut sh
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
 
   await startFetch(target, "k", "/echo?key=none");
   await selectItem(ui, "key=none");

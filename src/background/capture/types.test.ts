@@ -62,6 +62,17 @@ it("toSummary reports body and cookie presence without carrying them", () => {
   expect(toSummary(empty).hasBody).toBe(false);
 });
 
+it("toSummary classifies auth with labels only", () => {
+  expect(toSummary(base).auth).toEqual({ state: "unauthn", signals: [] });
+  const req = {
+    ...base,
+    request: { ...base.request, headers: [{ name: "Authorization", value: "Bearer s3cret" }] },
+  };
+  const auth = toSummary(req).auth;
+  expect(auth).toEqual({ state: "authn", signals: [{ kind: "authorization", scheme: "Bearer" }] });
+  expect(JSON.stringify(toSummary(req))).not.toContain("s3cret");
+});
+
 it("toSummary counts a request body whose fetch failed", () => {
   const failed = { ...base, flags: { ...base.flags, requestBodyIncomplete: true } };
   expect(toSummary(failed).hasBody).toBe(true);

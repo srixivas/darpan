@@ -43,6 +43,8 @@
   --pill-idle: #999999;
   --pill-text: #a8a8a8;
   --pill-bin: #858585;
+  --pill-authn: #e0ce85;
+  --pill-unauthn: #858585;
   --marker-intercepted: #f2b866;
   --marker-edited: #f2b866;
   --selected: #22314d;
@@ -116,6 +118,8 @@
   --pill-idle: #666666;
   --pill-text: #707070;
   --pill-bin: #525252;
+  --pill-authn: #826e1c;
+  --pill-unauthn: #525252;
   --marker-intercepted: #9a6700;
   --marker-edited: #9a6700;
   --selected: #cfe3ff;
@@ -189,6 +193,8 @@
   --pill-idle: #a9afbc;
   --pill-text: #babfc9;
   --pill-bin: #929aaa;
+  --pill-authn: #f9e38b;
+  --pill-unauthn: #929aaa;
   --marker-intercepted: #ffb86c;
   --marker-edited: #f1fa8c;
   --selected: #44475a;
@@ -262,6 +268,8 @@
   --pill-idle: #8f8f8f;
   --pill-text: #fafafa;
   --pill-bin: #858585;
+  --pill-authn: #f5f5f5;
+  --pill-unauthn: #858585;
   --marker-intercepted: #d0d0d0;
   --marker-edited: #d0d0d0;
   --selected: #383838;
@@ -335,6 +343,8 @@
   --pill-idle: #8c93a1;
   --pill-text: #949ba8;
   --pill-bin: #8c93a1;
+  --pill-authn: #d2b74b;
+  --pill-unauthn: #8c93a1;
   --marker-intercepted: #b58900;
   --marker-edited: #2aa198;
   --selected: #0a3a4a;
@@ -408,6 +418,8 @@
   --pill-idle: #595e69;
   --pill-text: #676d79;
   --pill-bin: #464a53;
+  --pill-authn: #7c691d;
+  --pill-unauthn: #464a53;
   --marker-intercepted: #9a7400;
   --marker-edited: #cb4b16;
   --selected: #cfe0e3;
@@ -481,6 +493,8 @@
   --pill-idle: #bfbfbf;
   --pill-text: #cfcfcf;
   --pill-bin: #ababab;
+  --pill-authn: #ffe066;
+  --pill-unauthn: #ababab;
   --marker-intercepted: #ffd400;
   --marker-edited: #ffd400;
   --selected: #1b3a8c;
