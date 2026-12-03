@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { VirtualTable } from "../../components/VirtualTable";
+import { ROW_HEIGHT, VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
@@ -77,13 +77,26 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       }
     } else if (restoreMenuFocusRef.current) {
       restoreMenuFocusRef.current = false;
-      const row = listRef.current?.querySelector<HTMLElement>(
-        `[data-id='${selectedHistoryId.value}']`,
-      );
-      (
-        row?.querySelector<HTMLElement>("[tabindex='0']") ??
-        listRef.current?.querySelector<HTMLElement>("[role='rowgroup']")
-      )?.focus();
+      const list = listRef.current;
+      const rowId = selectedHistoryId.value;
+      const rowCell = () => list?.querySelector<HTMLElement>(`[data-id='${rowId}'] [tabindex='0']`);
+      if (rowCell()) rowCell()?.focus();
+      else {
+        const scroller = list?.querySelector<HTMLElement>("[role='rowgroup']");
+        scroller?.focus();
+        const index = rowId === null ? -1 : visibleIds.value.indexOf(rowId);
+        if (scroller && index >= 0) {
+          scroller.scrollTop = index * ROW_HEIGHT;
+          let attempts = 0;
+          const focusRevealedRow = (): void => {
+            if (listRef.current !== list || selectedHistoryId.value !== rowId) return;
+            const cell = rowCell();
+            if (cell) cell.focus();
+            else if (++attempts < 3) requestAnimationFrame(focusRevealedRow);
+          };
+          requestAnimationFrame(focusRevealedRow);
+        }
+      }
     }
   }, [contextMenu]);
 
