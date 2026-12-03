@@ -20,6 +20,97 @@ test("attach, reload, and inspect a JSON response", async ({ context, server, op
   await expect(response).toContainText('"items"');
 });
 
+test("History row context menu supports keyboard navigation and restores row focus", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate(() => fetch("/json?menu=keyboard").then((r) => r.text()));
+  const row = historyRow(ui, "/json?menu=keyboard");
+  const cell = row.locator(".c-host");
+  await cell.focus();
+  await ui.keyboard.press("Shift+F10");
+  const menu = ui.getByTestId("history-context-menu");
+  const item = ui.getByTestId("history-context-repeater");
+  await expect(menu).toBeVisible();
+  await expect(item).toBeFocused();
+  await ui.keyboard.press("ArrowDown");
+  await expect(item).toBeFocused();
+  await ui.keyboard.press("Home");
+  await ui.keyboard.press("End");
+  await ui.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+
+  const filter = ui.getByTestId("filter-input");
+  await ui.keyboard.press("ContextMenu");
+  await expect(item).toBeFocused();
+  await filter.click();
+  await expect(menu).toHaveCount(0);
+  await expect(filter).toBeFocused();
+
+  await cell.focus();
+  await ui.keyboard.press("ContextMenu");
+  await expect(item).toBeFocused();
+  await ui.keyboard.press("Enter");
+  await expect(ui.getByTestId("tab-repeater")).toHaveAttribute("aria-selected", "true");
+  await expect(ui.getByTestId("repeater-request-editor")).toContainText("GET /json?menu=keyboard");
+
+  await ui.getByTestId("tab-history").click();
+  await cell.focus();
+  await ui.keyboard.press("Shift+F10");
+  await expect(item).toBeFocused();
+  await ui.keyboard.press("Space");
+  await expect(ui.getByTestId("tab-repeater")).toHaveAttribute("aria-selected", "true");
+});
+
+test("History context menu stays inside a narrow viewport", async ({ context, server, openUi }) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await ui.setViewportSize({ width: 360, height: 720 });
+  await attachTo(ui, target);
+  await target.evaluate(() => fetch("/json?menu=narrow").then((r) => r.text()));
+  const row = historyRow(ui, "/json?menu=narrow");
+  const rowBox = await row.boundingBox();
+  if (!rowBox) throw new Error("History row is not visible");
+  await row.click({ button: "right", position: { x: rowBox.width - 4, y: 8 } });
+  const menu = ui.getByTestId("history-context-menu");
+  await expect(menu.getByTestId("history-context-repeater")).toBeFocused();
+  const box = await menu.boundingBox();
+  if (!box) throw new Error("History context menu is not visible");
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  expect(box.y + box.height).toBeLessThanOrEqual(720);
+  await ui.keyboard.press("Escape");
+  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+});
+
+test("Escape restores the same History row after new traffic virtualizes it", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate(() => fetch("/json?menu=first").then((r) => r.text()));
+  const row = historyRow(ui, "/json?menu=first");
+  await row.locator(".c-host").focus();
+  await ui.keyboard.press("Shift+F10");
+  await expect(ui.getByTestId("history-context-repeater")).toBeFocused();
+
+  await target.evaluate(() =>
+    Promise.all(Array.from({ length: 60 }, (_, i) => fetch(`/json?menu=new-${i}`))),
+  );
+  await expect(historyRow(ui, "/json?menu=new-59")).toHaveCount(1);
+  await expect(row).toHaveCount(0);
+  await ui.keyboard.press("Escape");
+  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+});
+
 test("service worker fetches carry the SW badge", async ({ context, server, openUi }) => {
   const target = await openTarget(context, `${server.url}/sw-page`);
   await target.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
