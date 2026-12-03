@@ -1,4 +1,4 @@
-import { RESPONSE_MODES } from "./dto";
+import { REQUESTS_PHASES, RESPONSE_MODES } from "./dto";
 import { KIND_KEYS } from "./kind/types";
 import { isScope } from "./filter/scope-guard";
 
@@ -154,6 +154,9 @@ const isResponseMode = oneOf(...RESPONSE_MODES);
 const isInterceptState = (v: unknown): boolean =>
   isObject(v) &&
   isBool(v["requests"]) &&
+  oneOf(...REQUESTS_PHASES)(v["requestsPhase"]) &&
+  isInt(v["seq"]) &&
+  opt(v["requestsError"], isStr) &&
   isBool(v["responses"]) &&
   isResponseMode(v["responseMode"]) &&
   isInt(v["overflow"]) &&

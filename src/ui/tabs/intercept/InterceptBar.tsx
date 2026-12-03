@@ -1,6 +1,7 @@
 import { ResponseModeRadios } from "../../components/ResponseModeRadios";
-import { online, send, session } from "../../state/bg-client";
-import { disableRequests, forwardMany } from "../../state/intercept-actions";
+import { RequestsToggle } from "../../components/RequestsToggle";
+import { session } from "../../state/bg-client";
+import { forwardMany } from "../../state/intercept-actions";
 import { intercept, sheetOpen } from "../../state/intercept-state";
 import { NoTabNote } from "./NoTabNote";
 
@@ -9,23 +10,7 @@ export function InterceptBar() {
   const detached = session.value.kind !== "attached";
   return (
     <div class="intercept-bar">
-      <label>
-        <input
-          type="checkbox"
-          data-testid="intercept-toggle"
-          disabled={!online.value}
-          checked={state.requests}
-          onChange={(e) => {
-            if (e.currentTarget.checked) send({ type: "intercept.set", requests: true });
-            else {
-              // The box follows the background's state, so a cancelled confirm leaves it ticked.
-              e.currentTarget.checked = true;
-              disableRequests();
-            }
-          }}
-        />{" "}
-        Intercept requests
-      </label>
+      <RequestsToggle />
       <ResponseModeRadios />
       {(state.requests || state.responses) && detached && <NoTabNote />}
       <span class="spacer" />

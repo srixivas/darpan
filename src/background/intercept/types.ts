@@ -1,5 +1,5 @@
 import type { Protocol } from "devtools-protocol";
-import type { ResponseMode } from "../../shared/dto";
+import type { RequestsPhase, ResponseMode } from "../../shared/dto";
 import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
@@ -35,7 +35,13 @@ export type PausedItem = {
 };
 
 export type InterceptState = {
+  /** Requests are being paused right now: phase "on" or "disabling". */
   requests: boolean;
+  requestsPhase: RequestsPhase;
+  /** Grows with every state change; a snapshot older than one already shown is stale. */
+  seq: number;
+  /** Why the last enable failed; cleared by the next toggle. */
+  requestsError?: string;
   responses: boolean;
   responseMode: ResponseMode;
   scope: Scope;
@@ -115,7 +121,8 @@ export type FetchPauseHandler = (
 
 export type InterceptFetchBridge = {
   onPaused(handler: FetchPauseHandler): void;
-  sync(patterns: Protocol.Fetch.RequestPattern[]): Promise<void>;
+  /** `strict`: reject when Fetch.enable fails on a target that is still attached. */
+  sync(patterns: Protocol.Fetch.RequestPattern[], opts?: { strict?: boolean }): Promise<void>;
   reapply(): Promise<void>;
   disable(targets: CdpTarget[]): Promise<void>;
 };

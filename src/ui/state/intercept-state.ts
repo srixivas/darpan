@@ -25,9 +25,30 @@ export function effectiveResponseMode(
   return pendingResponseMode.value ?? state.responseMode;
 }
 
+/**
+ * The user ticked "Intercept requests" and the background has not answered yet. A snapshot taken
+ * before the click can still arrive; it must not untick the box, so the box shows the click until
+ * a snapshot proves the background saw it (enabling/on, or a failed enable).
+ */
+export const enablePending = signal(false);
+
+/** The box shows what the user wants, not what the wire has reached: transitions are pending. */
+export function requestsWanted(state: InterceptStateDto = intercept.value.state): boolean {
+  return enablePending.value || state.requestsPhase === "on" || state.requestsPhase === "enabling";
+}
+
+/** A change is under way; further clicks wait for it. */
+export function requestsBusy(state: InterceptStateDto = intercept.value.state): boolean {
+  return (
+    enablePending.value || state.requestsPhase === "enabling" || state.requestsPhase === "disabling"
+  );
+}
+
 export const intercept = signal<InterceptSnapshotDto>({
   state: {
     requests: false,
+    requestsPhase: "off",
+    seq: 0,
     responses: false,
     responseMode: "marked",
     scope: DEFAULT_SCOPE,
@@ -68,7 +89,14 @@ export const elsewhereConfirm = signal<ElsewhereConfirm | null>(null);
 /** When the selection last changed because the queue did, not the user. */
 export const autoSelectedAt = signal(0);
 
-export function applyIntercept(next: InterceptSnapshotDto): void {
+/**
+ * `fresh` marks a full snapshot (connect or reconnect), which restarts the sequence: the worker
+ * may have restarted and count from zero again. A later update older than what is shown is stale.
+ */
+export function applyIntercept(next: InterceptSnapshotDto, fresh = false): void {
+  if (!fresh && next.state.seq < intercept.value.state.seq) return;
+  const { requestsPhase: phase, requestsError: error } = next.state;
+  if (fresh || phase !== "off" || error !== undefined) enablePending.value = false;
   // Only items the filter shows can become the selection.
   const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
   const prevIds = visible(intercept.value.queue);

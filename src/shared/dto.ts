@@ -65,8 +65,17 @@ export type HistoryEntryDto = Omit<
 export const RESPONSE_MODES = ["off", "marked", "all"] as const;
 export type ResponseMode = (typeof RESPONSE_MODES)[number];
 
+export const REQUESTS_PHASES = ["off", "enabling", "on", "disabling"] as const;
+export type RequestsPhase = (typeof REQUESTS_PHASES)[number];
+
 export type InterceptStateDto = {
+  /** Requests are being paused right now (phase "on" or "disabling"). */
   requests: boolean;
+  requestsPhase: RequestsPhase;
+  /** Grows with every state change; a snapshot older than one already shown is stale. */
+  seq: number;
+  /** Why the last enable failed. */
+  requestsError?: string;
   responses: boolean;
   responseMode: ResponseMode;
   scope: Scope;

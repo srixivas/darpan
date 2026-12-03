@@ -1,6 +1,6 @@
 import { ResponseModeRadios } from "../components/ResponseModeRadios";
-import { online, send, session } from "../state/bg-client";
-import { disableRequests } from "../state/intercept-actions";
+import { RequestsToggle } from "../components/RequestsToggle";
+import { session } from "../state/bg-client";
 import { intercept } from "../state/intercept-state";
 import { NoTabNote } from "../tabs/intercept/NoTabNote";
 import { PANEL_FAILED_NOTE, openPanelForIntercept, panelFailed } from "./panel-guard";
@@ -13,25 +13,7 @@ export function PopupToggles() {
   const { state } = intercept.value;
   return (
     <div class="intercept-bar">
-      <label>
-        <input
-          type="checkbox"
-          data-testid="intercept-toggle"
-          disabled={!online.value}
-          checked={state.requests}
-          onChange={(e) => {
-            if (e.currentTarget.checked) {
-              openPanelForIntercept();
-              send({ type: "intercept.set", requests: true });
-            } else {
-              // The box follows the background's state, so it stays ticked until that arrives.
-              e.currentTarget.checked = true;
-              disableRequests();
-            }
-          }}
-        />{" "}
-        Intercept requests
-      </label>
+      <RequestsToggle onEnable={openPanelForIntercept} />
       <ResponseModeRadios
         onBeforeSend={(mode) => {
           if (mode === "all") openPanelForIntercept();

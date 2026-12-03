@@ -54,6 +54,8 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
 
   let es: InterceptState = {
     requests: false,
+    requestsPhase: "off",
+    seq: 0,
     responses: false,
     responseMode: "off",
     scope: DEFAULT_SCOPE,
@@ -68,7 +70,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     recover: vi.fn(async (tabId: number) => void log.push(`recover ${tabId}`)),
     setEnabled: vi.fn(async (on: boolean) => {
       log.push(`setEnabled ${on}`);
-      es = { ...es, requests: on };
+      es = { ...es, requests: on, requestsPhase: on ? "on" : "off" };
       changeListeners.forEach((l) => l());
     }),
     setResponses: vi.fn(async (on: boolean, mode?: ResponseMode) => {
@@ -87,7 +89,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     }),
     forwardAll: vi.fn(async () => {
       log.push("forwardAll");
-      es = { ...es, requests: false };
+      es = { ...es, requests: false, requestsPhase: "off" };
     }),
     forward: vi.fn(),
     drop: vi.fn(),
@@ -438,12 +440,61 @@ describe("UI commands", () => {
     h.setEngineState({ scope: SCOPE, requests: false });
     await h.binding.setEnabled(true);
     await h.binding.detach();
-    expect(h.binding.getState()).toEqual({
+    expect(h.binding.getState()).toMatchObject({
       requests: true,
+      requestsPhase: "on",
       responses: false,
       responseMode: "marked",
       scope: SCOPE,
       overflow: 0,
     });
+  });
+});
+
+describe("request phases", () => {
+  async function attachedHarness() {
+    const h = harness({ restoreTo: 5 });
+    await h.binding.start();
+    h.binding.uiConnected();
+    await flush();
+    return h;
+  }
+
+  it("shows a wish the engine has not reached as enabling, then on", async () => {
+    const h = await attachedHarness();
+    let finish: () => void = () => undefined;
+    h.engine.setEnabled.mockImplementationOnce(async (on: boolean) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      h.setEngineState({ requests: on, requestsPhase: on ? "on" : "off" });
+    });
+    const seq = h.binding.getState().seq;
+    const done = h.binding.setEnabled(true);
+    expect(h.binding.getState()).toMatchObject({ requests: false, requestsPhase: "enabling" });
+    expect(h.binding.getState().seq).toBeGreaterThan(seq);
+    await flush();
+    finish();
+    await done;
+    expect(h.binding.getState()).toMatchObject({ requests: true, requestsPhase: "on" });
+  });
+
+  it("drops the wish when the engine could not enable, so nothing stays enabling", async () => {
+    const h = await attachedHarness();
+    h.engine.setEnabled.mockImplementationOnce(async () => {
+      h.setEngineState({ requests: false, requestsPhase: "off", requestsError: "no debugger" });
+    });
+    await h.binding.setEnabled(true);
+    expect(h.binding.getState()).toMatchObject({
+      requests: false,
+      requestsPhase: "off",
+      requestsError: "no debugger",
+    });
+  });
+
+  it("shows a wish to turn off as disabling while the engine is still on", async () => {
+    const h = await attachedHarness();
+    await h.binding.setEnabled(true);
+    h.engine.setEnabled.mockImplementationOnce(() => new Promise(() => undefined));
+    void h.binding.setEnabled(false);
+    expect(h.binding.getState()).toMatchObject({ requests: true, requestsPhase: "disabling" });
   });
 });

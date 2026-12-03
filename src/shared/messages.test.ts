@@ -53,6 +53,8 @@ const paused = {
 const intercept = {
   state: {
     requests: false,
+    requestsPhase: "off",
+    seq: 0,
     responses: false,
     responseMode: "off",
     scope: DEFAULT_SCOPE,

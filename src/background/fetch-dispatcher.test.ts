@@ -398,3 +398,26 @@ describe("fetch dispatcher coordination", () => {
     expect(disables.some((s) => s.target.sessionId === undefined)).toBe(true);
   });
 });
+
+describe("strict Intercept enable through the dispatcher", () => {
+  it("fails the enable when a child session rejects Fetch.enable, and undoes it", async () => {
+    const h = setup();
+    h.setCommand(async (s) => {
+      if (s.method === "Fetch.enable" && s.target.sessionId === "F1") throw new Error("gone");
+      return {};
+    });
+    await h.intercept.setEnabled(true);
+    expect(h.intercept.getState()).toMatchObject({
+      requests: false,
+      requestsPhase: "off",
+      requestsError: "gone",
+    });
+    expect(h.sent.filter((s) => s.method === "Fetch.disable").length).toBeGreaterThan(0);
+  });
+
+  it("enables normally when every session accepts", async () => {
+    const h = setup();
+    await h.intercept.setEnabled(true);
+    expect(h.intercept.getState()).toMatchObject({ requests: true, requestsPhase: "on" });
+  });
+});

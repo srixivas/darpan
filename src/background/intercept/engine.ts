@@ -1,5 +1,5 @@
 import type { Protocol } from "devtools-protocol";
-import type { ResponseMode } from "../../shared/dto";
+import type { RequestsPhase, ResponseMode } from "../../shared/dto";
 import { DEFAULT_SCOPE, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
@@ -9,7 +9,14 @@ import { createPausedQueue } from "./queue";
 import { releasePersisted } from "./recovery";
 import { eachId, notPaused, releaseItem, type Outcome } from "./release";
 import { createSerial } from "./serial";
-import { CHILD_FETCH_TYPES, fetchPatterns, fetchTargets, sameTab } from "./targets";
+import {
+  CHILD_FETCH_TYPES,
+  fetchPatterns,
+  fetchTargets,
+  liveFailure,
+  sameTab,
+  targetsKey,
+} from "./targets";
 import type * as T from "./types";
 
 export type * from "./types";
@@ -19,7 +26,12 @@ const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] $
 export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine {
   const { cdp } = deps;
   const log = deps.log ?? defaultLog;
+  // What the user asked for; patterns and the pause handler follow it at once. The phase says
+  // how far the wire has got: "on" is reported only after Fetch.enable succeeded everywhere.
   let requests = false;
+  let phase: RequestsPhase = "off";
+  let requestsError: string | undefined;
+  let seq = 0;
   let responseMode: ResponseMode = "marked";
   const responses = (): boolean => responseMode === "all";
   let scope: Scope = DEFAULT_SCOPE;
@@ -43,8 +55,11 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const patterns = (): Protocol.Fetch.RequestPattern[] =>
     fetchPatterns(scope, requests, responses());
 
-  async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<void> {
-    await Promise.allSettled(fetchTargets(deps.sessions()).map(send));
+  async function eachSession(send: (t: CdpTarget) => Promise<unknown>, strict = false) {
+    const targets = fetchTargets(deps.sessions());
+    const results = await Promise.allSettled(targets.map(send));
+    const failed = strict ? liveFailure(targets, results, deps.sessions()) : undefined;
+    if (failed) throw failed.reason;
   }
 
   /** Puts the wire in line with the state: enable with the current patterns, or disable. */
@@ -52,12 +67,20 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     const list = patterns();
     // Fetch.disable also releases pauses, but continuing first keeps the queue and store in step.
     if (list.length === 0) await releaseAll();
-    if (deps.fetch) {
-      await deps.fetch.sync(list);
-      return;
+    if (list.length === 0) return disableAll();
+    // A child that attached while the enable ran may have been missed by the target list it used;
+    // go again until the list holds still, so "on" never leaves a session unenforced.
+    for (let tries = 0; tries < 3; tries++) {
+      const before = targetsKey(deps.sessions());
+      if (deps.fetch) await deps.fetch.sync(list, { strict: true });
+      else await eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }), true);
+      if (targetsKey(deps.sessions()) === before) return;
     }
-    if (list.length > 0) return eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }));
-    await eachSession((t) => cdp.send(t, "Fetch.disable"));
+  }
+
+  async function disableAll(): Promise<void> {
+    if (deps.fetch) await deps.fetch.sync([]);
+    else await eachSession((t) => cdp.send(t, "Fetch.disable"));
   }
 
   /** Runs a release for a queued id at most once at a time. */
@@ -159,14 +182,44 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     queue.changed();
   }
 
-  /** Shared by request toggles: recover first on the first enable, then sync the wire. */
-  async function toggle(set: () => void, on: boolean, stage: T.Stage): Promise<void> {
+  function changed(): void {
+    seq++;
+    notify();
+  }
+
+  /**
+   * Request toggles. The state walks off -> enabling -> on (or on -> disabling -> off) and the
+   * final phase is broadcast only once the wire matches; a failed enable lands back on "off" with
+   * the error, so the UI never claims interception the browser is not enforcing.
+   */
+  async function toggle(on: boolean, stage: T.Stage): Promise<void> {
     const tabId = deps.tabId();
     if (on && !recovered && tabId !== null) await recoverNow(tabId);
-    set();
-    notify();
-    if (!on) await releaseStage(stage);
-    await apply();
+    requests = on;
+    requestsError = undefined;
+    const settled: RequestsPhase = on ? "on" : "off";
+    if (phase !== settled) {
+      phase = on ? "enabling" : "disabling";
+      changed();
+    }
+    try {
+      if (!on) await releaseStage(stage);
+      await apply();
+      phase = settled;
+    } catch (err) {
+      if (!on) {
+        // The wish is off whatever went wrong; never leave "disabling" showing.
+        phase = "off";
+        changed();
+        throw err;
+      }
+      requestsError = errorMessage(err);
+      requests = false;
+      phase = "off";
+      // Targets that did get Fetch.enable must not keep pausing.
+      await apply().catch((e: unknown) => log("undoing a failed enable failed", e));
+    }
+    changed();
   }
 
   async function applyResponseMode(next: ResponseMode): Promise<void> {
@@ -174,14 +227,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     if (next === "all") {
       if (!recovered && tabId !== null) await recoverNow(tabId);
       responseMode = "all";
-      notify();
+      changed();
       await apply();
       return;
     }
     const hadAll = responseMode === "all";
     responseMode = next;
     if (next === "off") handler.forget();
-    notify();
+    changed();
     if (hadAll || next === "off") await releaseStage("response");
     if (hadAll) await apply();
   }
@@ -203,19 +256,22 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
 
   return {
     getState: () => ({
-      requests,
+      requests: phase === "on" || phase === "disabling",
+      requestsPhase: phase,
+      seq,
+      ...(requestsError !== undefined && { requestsError }),
       responses: responses(),
       responseMode,
       scope,
       overflow: queue.overflow(),
     }),
     queue: () => queue.items(),
-    setEnabled: (on) => serial(() => toggle(() => (requests = on), on, "request")),
+    setEnabled: (on) => serial(() => toggle(on, "request")),
     setResponses: (on, mode) => serial(() => applyResponseMode(mode ?? (on ? "all" : "off"))),
     setScope: (next) =>
       serial(async () => {
         scope = next;
-        notify();
+        changed();
         if (patterns().length > 0) await apply();
       }),
     forward,
@@ -225,7 +281,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     forwardAll: () =>
       serial(async () => {
         await releaseAll();
-        await toggle(() => (requests = false), false, "request");
+        await toggle(false, "request");
       }),
     releaseAll,
     recover: (tabId) => serial(() => recoverNow(tabId)),

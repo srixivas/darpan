@@ -24,3 +24,26 @@ export const fetchPatterns = (
   ...(requests ? patternsFor(scope, "Request") : []),
   ...(responses ? patternsFor(scope, "Response") : []),
 ];
+
+const idOf = (t: CdpTarget): string => t.sessionId ?? "root";
+
+/** Stable key of the sessions that need Fetch; a change while enabling means a child was missed. */
+export const targetsKey = (sessions: Array<{ target: CdpTarget; type: string }>): string =>
+  fetchTargets(sessions).map(idOf).sort().join(",");
+
+/**
+ * The first rejected send to a target that is still attached, or undefined. A target that went
+ * away while the send ran has nothing left to enforce, so its failure does not count.
+ */
+export function liveFailure(
+  targets: CdpTarget[],
+  results: PromiseSettledResult<unknown>[],
+  live: Array<{ target: CdpTarget; type: string }>,
+): { reason: unknown } | undefined {
+  const alive = new Set(fetchTargets(live).map(idOf));
+  for (const [i, r] of results.entries()) {
+    const target = targets[i];
+    if (r.status === "rejected" && target && alive.has(idOf(target))) return { reason: r.reason };
+  }
+  return undefined;
+}

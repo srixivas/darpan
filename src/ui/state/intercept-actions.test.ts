@@ -31,6 +31,8 @@ function setQueue(queue: PausedItemDto[]): void {
   intercept.value = {
     state: {
       requests: true,
+      requestsPhase: "on",
+      seq: 0,
       responses: false,
       responseMode: "off",
       scope: DEFAULT_SCOPE,

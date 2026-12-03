@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
-import { CHILD_FETCH_TYPES, fetchTargets } from "./intercept/targets";
+import { CHILD_FETCH_TYPES, fetchTargets, liveFailure } from "./intercept/targets";
 import type { FetchPauseHandler, InterceptFetchBridge } from "./intercept/types";
 import type { MarkerSecret } from "./repeater/marker-secret";
 import { MARKER_PARAM } from "./repeater/request";
@@ -73,7 +73,7 @@ export function createFetchDispatcher(deps: {
   let interceptPatterns: Protocol.Fetch.RequestPattern[] = [];
   let repeaterPatterns: Protocol.Fetch.RequestPattern[] = [];
 
-  async function applyNow(requireRoot: boolean): Promise<void> {
+  async function applyNow(requireRoot: boolean, strict = false): Promise<void> {
     const list = mergePatterns(interceptPatterns, repeaterPatterns);
     const targets = fetchTargets(deps.sessions());
     if (list.length > 0) {
@@ -84,6 +84,8 @@ export function createFetchDispatcher(deps: {
       if (requireRoot && results[0]?.status === "rejected") {
         throw results[0].reason;
       }
+      const failed = strict ? liveFailure(targets, results, deps.sessions()) : undefined;
+      if (failed) throw failed.reason;
       return;
     }
     await Promise.allSettled(targets.map((t) => cdp.send(t, "Fetch.disable")));
@@ -138,9 +140,9 @@ export function createFetchDispatcher(deps: {
       onPaused: (h) => {
         interceptHandler = h;
       },
-      sync(patterns) {
+      sync(patterns, opts) {
         interceptPatterns = patterns;
-        return serial(() => applyNow(false));
+        return serial(() => applyNow(false, opts?.strict === true));
       },
       reapply() {
         return serial(() =>

@@ -225,6 +225,8 @@ describe("toInterceptDto", () => {
   it("copies state and maps the queue", () => {
     const state = {
       requests: true,
+      requestsPhase: "on" as const,
+      seq: 0,
       responses: false,
       responseMode: "off" as const,
       scope: DEFAULT_SCOPE,
@@ -240,6 +242,8 @@ describe("toInterceptDto", () => {
   it("marks items some surface holds a draft of", () => {
     const state = {
       requests: true,
+      requestsPhase: "on" as const,
+      seq: 0,
       responses: false,
       responseMode: "off" as const,
       scope: DEFAULT_SCOPE,
