@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { detectRequestKind, KIND_KEYS } from "./index";
 
 const json = { "Content-Type": "application/json" };
@@ -354,21 +355,15 @@ describe("review fixes", () => {
 
 describe("scaling", () => {
   it("cost grows roughly linearly between n and 4n", () => {
-    const run = (n: number): number => {
+    expectNearLinear((n) => {
       const body = JSON.stringify({ query: "query Q { a }", pad: "x".repeat(n) });
-      const start = Date.now();
-      for (let i = 0; i < 200; i++) post(body);
-      return Date.now() - start;
-    };
-    run(10_000);
-    const small = Math.max(run(15_000), 1);
-    const big = run(60_000);
-    expect(big).toBeLessThan(small * 40 + 500);
+      for (let i = 0; i < 50; i++) post(body);
+    }, 15_000);
   });
-  it("10k detections finish in a loose smoke bound", () => {
+  it("detection cost grows linearly with the number of calls", () => {
     const body = JSON.stringify({ operationName: "A", query: "query A { a { b c } }" });
-    const start = Date.now();
-    for (let i = 0; i < 10_000; i++) post(body);
-    expect(Date.now() - start).toBeLessThan(10_000);
+    expectNearLinear((n) => {
+      for (let i = 0; i < n; i++) post(body);
+    }, 2500);
   });
 });

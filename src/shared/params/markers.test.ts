@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { detectBadges, hasDoubleEncoded, inferValueType, isJwt, isLikelyBase64 } from "./markers";
 
 describe("markers", () => {
@@ -61,11 +62,10 @@ describe("markers", () => {
     });
 
     it("handles >1 MB hostile inputs in linear time", () => {
-      const largePlain = "A".repeat(1_200_000);
-      const start = Date.now();
-      expect(detectBadges(largePlain)).toEqual([]);
-      expect(detectBadges(`${"eyJ".padEnd(1_200_000, "a")}.b.c`)).toEqual([]);
-      expect(Date.now() - start).toBeLessThan(200);
+      expectNearLinear((n) => {
+        expect(detectBadges("A".repeat(n))).toEqual([]);
+        expect(detectBadges(`${"eyJ".padEnd(n, "a")}.b.c`)).toEqual([]);
+      }, 300_000);
     });
   });
 

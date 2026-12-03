@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { applyHttpParamEdits, parseHttpParams } from "./index";
 import type { ParamAdapter } from "./types";
 
@@ -70,18 +71,17 @@ describe("parseHttpParams & applyHttpParamEdits", () => {
   });
 
   it("processes >1 MB bodies cleanly within linear time bounds", () => {
-    const bigVal = "x".repeat(1_200_000);
-    const bigForm = `POST /big HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\na=${bigVal}&b=2`;
-    const bigJson = `POST /big HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{"blob":"${bigVal}","n":1}`;
-
-    const start = Date.now();
-    const formRes = parseHttpParams(bigForm);
-    const jsonRes = parseHttpParams(bigJson);
-    expect(formRes.rows.length).toBe(2);
-    expect(formRes.rows[1]?.value).toBe("2");
-    expect(jsonRes.rows.length).toBe(2);
-    expect(jsonRes.rows[1]?.value).toBe("1");
-    expect(Date.now() - start).toBeLessThan(300);
+    expectNearLinear((n) => {
+      const bigVal = "x".repeat(n);
+      const bigForm = `POST /big HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\na=${bigVal}&b=2`;
+      const bigJson = `POST /big HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{"blob":"${bigVal}","n":1}`;
+      const formRes = parseHttpParams(bigForm);
+      const jsonRes = parseHttpParams(bigJson);
+      expect(formRes.rows.length).toBe(2);
+      expect(formRes.rows[1]?.value).toBe("2");
+      expect(jsonRes.rows.length).toBe(2);
+      expect(jsonRes.rows[1]?.value).toBe("1");
+    }, 300_000);
   });
 
   it("supports modular custom adapters, extraTabs location routing, and extensible badges/types", () => {
