@@ -51,3 +51,19 @@ describe("queryFor", () => {
     expect(queryFor({ kind: "code", value: "abc" })).toBeNull();
   });
 });
+
+describe("auth cells", () => {
+  const auth = (state: "authn" | "unauthn") => ({ state, signals: [] });
+  it("builds queries that select the cell", () => {
+    expect(queryFor({ kind: "auth", authn: false, column: "2xx" })).toBe("auth:no status:2xx");
+    expect(queryFor({ kind: "auth", authn: true, column: "401" })).toBe("auth:yes status:401");
+    expect(queryFor({ kind: "auth", authn: true, column: "failed" })).toBe("auth:yes is:failed");
+  });
+
+  it("selects only the matching rows", () => {
+    const f: Facet = { kind: "auth", authn: false, column: "403" };
+    expect(select(f, row({ status: 403, auth: auth("unauthn") }))).toBe(true);
+    expect(select(f, row({ status: 403, auth: auth("authn") }))).toBe(false);
+    expect(select(f, row({ status: 401, auth: auth("unauthn") }))).toBe(false);
+  });
+});
