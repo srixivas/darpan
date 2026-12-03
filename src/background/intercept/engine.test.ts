@@ -134,8 +134,9 @@ describe("enable / disable", () => {
       { target: { tabId: 1, sessionId: "F" }, method: "Fetch.enable", params: { patterns } },
       { target: { tabId: 1, sessionId: "SW" }, method: "Fetch.enable", params: { patterns } },
     ]);
-    expect(h.engine.getState()).toEqual({
+    expect(h.engine.getState()).toMatchObject({
       requests: true,
+      requestsPhase: "on",
       responses: false,
       responseMode: "marked",
       scope: DEFAULT_SCOPE,
@@ -169,7 +170,7 @@ describe("enable / disable", () => {
     expect(h.engine.getState().requests).toBe(false);
   });
 
-  it("a failing session does not stop the others", async () => {
+  it("a failing child leaves the enable on, reports it uncovered and keeps the others", async () => {
     const h = harness();
     await h.engine.recover(1);
     h.clearSent();
@@ -177,7 +178,14 @@ describe("enable / disable", () => {
       s.target.sessionId === "F" ? Promise.reject(new Error("x")) : Promise.resolve({}),
     );
     await h.engine.setEnabled(true);
-    expect(methods(h.sent)).toHaveLength(3);
+    expect(methods(h.sent)).toEqual(Array(3).fill("Fetch.enable"));
+    expect(h.engine.getState()).toMatchObject({
+      requests: true,
+      requestsPhase: "on",
+      uncovered: 1,
+    });
+    expect(h.engine.getState().requestsError).toBeUndefined();
+    expect(h.log).toHaveBeenCalledWith(expect.stringContaining("iframe"), expect.any(Error));
   });
 
   it("a scope change while enabled re-enables with new patterns and keeps the queue", async () => {
@@ -1238,5 +1246,229 @@ describe("bulk releases wait for releases in flight", () => {
     expect(sent).toContain("Fetch.failRequest");
     expect(sent.indexOf("Fetch.failRequest")).toBeLessThan(sent.indexOf("Fetch.disable"));
     expect(h.engine.getState()).toMatchObject({ requests: false, responses: false });
+  });
+});
+
+describe("request toggle phases", () => {
+  /** Phases seen by every broadcast, in order, with consecutive repeats dropped. */
+  function watch(h: ReturnType<typeof harness>): string[] {
+    const seen: string[] = [];
+    h.engine.onChange(() => {
+      const { requestsPhase } = h.engine.getState();
+      if (seen.at(-1) !== requestsPhase) seen.push(requestsPhase);
+    });
+    return seen;
+  }
+
+  /** Holds every Fetch.enable until `release` is called. */
+  function gateEnable(h: ReturnType<typeof harness>): { release: () => void } {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    h.setRespond((s) =>
+      s.method === "Fetch.enable" ? gate.then(() => ({})) : Promise.resolve({}),
+    );
+    return { release };
+  }
+
+  it("reports on only after Fetch.enable resolved", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    const seen = watch(h);
+    const gate = gateEnable(h);
+    const done = h.engine.setEnabled(true);
+    await flush();
+    expect(h.engine.getState()).toMatchObject({ requests: false, requestsPhase: "enabling" });
+    expect(seen).toEqual(["enabling"]);
+    gate.release();
+    await done;
+    expect(seen).toEqual(["enabling", "on"]);
+    expect(h.engine.getState()).toMatchObject({ requests: true, requestsPhase: "on" });
+  });
+
+  it("pauses requests that arrive while enabling", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    const gate = gateEnable(h);
+    const done = h.engine.setEnabled(true);
+    await flush();
+    h.pause();
+    gate.release();
+    await done;
+    expect(h.engine.queue()).toHaveLength(1);
+  });
+
+  it("a failed enable ends off with the error and never reports on", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    const seen = watch(h);
+    h.setRespond((s) =>
+      s.method === "Fetch.enable" && !s.target.sessionId
+        ? Promise.reject(new Error("no debugger"))
+        : Promise.resolve({}),
+    );
+    await h.engine.setEnabled(true);
+    expect(seen).toEqual(["enabling", "off"]);
+    expect(h.engine.getState()).toMatchObject({
+      requests: false,
+      requestsPhase: "off",
+      requestsError: "no debugger",
+    });
+    expect(methods(h.sent).filter((m) => m === "Fetch.disable").length).toBeGreaterThan(0);
+  });
+
+  it("the next toggle clears the error", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    h.setRespond(() => Promise.reject(new Error("boom")));
+    await h.engine.setEnabled(true);
+    h.setRespond(() => Promise.resolve({}));
+    await h.engine.setEnabled(true);
+    expect(h.engine.getState().requestsError).toBeUndefined();
+    expect(h.engine.getState().requestsPhase).toBe("on");
+  });
+
+  it("a double toggle settles on the last request", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    const seen = watch(h);
+    const gate = gateEnable(h);
+    const first = h.engine.setEnabled(true);
+    const second = h.engine.setEnabled(false);
+    await flush();
+    gate.release();
+    await Promise.all([first, second]);
+    expect(h.engine.getState()).toMatchObject({ requests: false, requestsPhase: "off" });
+    expect(seen.at(-1)).toBe("off");
+  });
+
+  it("reports off only after queued pauses were continued", async () => {
+    const h = await enabled();
+    h.pause();
+    const seen = watch(h);
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    h.setRespond((s) =>
+      s.method === "Fetch.continueRequest" ? gate.then(() => ({})) : Promise.resolve({}),
+    );
+    const done = h.engine.setEnabled(false);
+    await flush();
+    expect(seen).toEqual(["disabling"]);
+    expect(h.engine.getState()).toMatchObject({ requests: true, requestsPhase: "disabling" });
+    finish();
+    await done;
+    expect(seen).toEqual(["disabling", "off"]);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("enables a child that attached while enabling before reporting on", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    const seen = watch(h);
+    const gate = gateEnable(h);
+    const done = h.engine.setEnabled(true);
+    await flush();
+    h.setSessions([
+      ...[{ target: { tabId: 1 }, type: "page" }],
+      { target: { tabId: 1, sessionId: "F2" }, type: "iframe" },
+    ]);
+    gate.release();
+    await done;
+    const enabledOn = h.sent
+      .filter((s) => s.method === "Fetch.enable")
+      .map((s) => s.target.sessionId ?? "root");
+    expect(enabledOn).toContain("F2");
+    expect(seen).toEqual(["enabling", "on"]);
+  });
+});
+
+describe("uncovered children", () => {
+  const failOn = (h: ReturnType<typeof harness>, ids: string[], err: () => unknown) =>
+    h.setRespond((s) =>
+      s.method === "Fetch.enable" && ids.includes(s.target.sessionId ?? "root")
+        ? Promise.reject(err())
+        : Promise.resolve({}),
+    );
+
+  it("a root failure fails the enable and undoes the children", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    failOn(h, ["root"], () => new Error("no debugger"));
+    await h.engine.setEnabled(true);
+    expect(h.engine.getState()).toMatchObject({
+      requests: false,
+      requestsPhase: "off",
+      requestsError: "no debugger",
+      uncovered: 0,
+    });
+    expect(methods(h.sent)).toContain("Fetch.disable");
+  });
+
+  it("a child that times out is uncovered, not fatal", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    failOn(h, ["SW"], () => new CdpTimeoutError("Fetch.enable", 5000));
+    await h.engine.setEnabled(true);
+    expect(h.engine.getState()).toMatchObject({ requestsPhase: "on", uncovered: 1 });
+  });
+
+  it("a child that detached meanwhile is not counted", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    h.setRespond((s) => {
+      if (s.target.sessionId !== "F") return Promise.resolve({});
+      h.setSessions([{ target: { tabId: 1 }, type: "page" }]);
+      return Promise.reject(new Error("Session with given id not found"));
+    });
+    await h.engine.setEnabled(true);
+    expect(h.engine.getState()).toMatchObject({ requestsPhase: "on", uncovered: 0 });
+  });
+
+  it("reports the children it could not confirm when the session list keeps changing", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    let n = 0;
+    h.setRespond((s) => {
+      if (s.method === "Fetch.enable" && !s.target.sessionId) {
+        h.setSessions([
+          { target: { tabId: 1 }, type: "page" },
+          { target: { tabId: 1, sessionId: `N${n++}` }, type: "iframe" },
+        ]);
+      }
+      return Promise.resolve({});
+    });
+    await h.engine.setEnabled(true);
+    expect(n).toBe(3);
+    expect(h.engine.getState()).toMatchObject({ requestsPhase: "on" });
+    expect(h.engine.getState().uncovered).toBeGreaterThan(0);
+  });
+
+  it("retries uncovered children once after a delay", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      await h.engine.recover(1);
+      let healthy = false;
+      h.setRespond((s) =>
+        s.target.sessionId === "F" && !healthy
+          ? Promise.reject(new Error("x"))
+          : Promise.resolve({}),
+      );
+      await h.engine.setEnabled(true);
+      expect(h.engine.getState().uncovered).toBe(1);
+      healthy = true;
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(h.engine.getState()).toMatchObject({ requestsPhase: "on", uncovered: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets an uncovered child that detached", async () => {
+    const h = harness();
+    await h.engine.recover(1);
+    failOn(h, ["F"], () => new Error("x"));
+    await h.engine.setEnabled(true);
+    h.emitTargetDetached("F");
+    expect(h.engine.getState().uncovered).toBe(0);
   });
 });

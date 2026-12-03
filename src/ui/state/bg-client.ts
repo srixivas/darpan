@@ -58,7 +58,7 @@ function handle(msg: BgToUi): void {
       history.value = applySnapshot(msg.entries);
       emitHistoryChange({ kind: "reset" });
       synced.value = true;
-      if (msg.intercept) applyIntercept(msg.intercept);
+      if (msg.intercept) applyIntercept(msg.intercept, true);
       if (msg.ui) uiSettings.value = msg.ui;
       break;
     case "ui.state":

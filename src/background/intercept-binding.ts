@@ -40,6 +40,8 @@ export function bindIntercept(deps: {
   let uis = 0;
   let current: number | null = null;
   let restoring = false;
+  // Counts the user's toggles, so a snapshot taken after one always outranks one taken before.
+  let wishSeq = 0;
   let relistTab: number | null = null;
   // Lifecycle steps run in order: recover before enable, release before detach.
   const serial = createSerial();
@@ -83,6 +85,37 @@ export function bindIntercept(deps: {
     if (relisted) await engine.setResponses(on, mode);
   }
 
+  /**
+   * The engine's state with the user's wish laid over it. While requests can be enforced the
+   * engine is the truth: a wish it has not reached yet shows as enabling/disabling, never as done.
+   * Without a tab or a UI nothing is enforced and the wish is all there is to show.
+   */
+  function withWish(e: InterceptState): InterceptState {
+    const w = wish.get();
+    const enforced = loaded && uis > 0 && attachedTab() !== null;
+    const seq = e.seq + wishSeq;
+    if (!enforced) {
+      return { ...e, ...w, requestsPhase: w.requests ? "on" : "off", seq };
+    }
+    const engineWants = e.requestsPhase === "on" || e.requestsPhase === "enabling";
+    // A failed enable keeps the wish (a later attach retries it) but is shown as it is: off.
+    const failed = e.requestsPhase === "off" && e.requestsError !== undefined;
+    const phase =
+      failed || w.requests === engineWants
+        ? e.requestsPhase
+        : w.requests
+          ? "enabling"
+          : "disabling";
+    return {
+      ...e,
+      responses: w.responses,
+      responseMode: w.responseMode,
+      requests: phase === "on" || phase === "disabling",
+      requestsPhase: phase,
+      seq,
+    };
+  }
+
   /** Brings the engine in line with the wish, once there is a tab and someone to forward pauses. */
   async function sync(): Promise<void> {
     const tab = attachedTab();
@@ -91,7 +124,7 @@ export function bindIntercept(deps: {
     await engine.recover(tab);
     const now = engine.getState();
     const wanted = wish.get();
-    if (wanted.requests || now.requests) await turnRequests(wanted.requests);
+    if (wanted.requests || now.requestsPhase !== "off") await turnRequests(wanted.requests);
     if (wanted.responseMode !== "off" || now.responseMode !== "off") {
       await turnResponses(wanted.responseMode);
     }
@@ -101,7 +134,7 @@ export function bindIntercept(deps: {
   async function quiesce(): Promise<void> {
     const now = engine.getState();
     if (now.responseMode === "all") await engine.setResponses(false, "marked");
-    if (now.requests) await engine.setEnabled(false);
+    if (now.requestsPhase !== "off") await engine.setEnabled(false);
     await engine.releaseAll();
   }
 
@@ -170,7 +203,7 @@ export function bindIntercept(deps: {
       if (uis > 0) return Promise.resolve();
       return serial(engineOff);
     },
-    getState: (): InterceptState => ({ ...engine.getState(), ...wish.get() }),
+    getState: (): InterceptState => withWish(engine.getState()),
     queue: () => engine.queue(),
     onChange(l) {
       const offWish = wish.onChange(l);
@@ -182,11 +215,13 @@ export function bindIntercept(deps: {
     },
     recover: (tabId) => engine.recover(tabId),
     setEnabled(on) {
+      wishSeq++;
       wish.set({ ...wish.get(), requests: on });
       return serial(() => turnRequests(on));
     },
     setResponses(on, mode) {
       const resolved = mode ?? (on ? "all" : "off");
+      wishSeq++;
       wish.set({ ...wish.get(), responses: resolved === "all", responseMode: resolved });
       return serial(() => turnResponses(resolved));
     },
@@ -195,6 +230,7 @@ export function bindIntercept(deps: {
       return engine.setScope(scope);
     },
     forwardAll() {
+      wishSeq++;
       wish.set({ ...wish.get(), requests: false });
       return serial(() => engine.forwardAll());
     },
