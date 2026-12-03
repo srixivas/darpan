@@ -3,7 +3,7 @@ import { createAggregator } from "./aggregator";
 import { authColumnsOf } from "./auth-grid";
 import type { StatsEntry } from "./types";
 
-const entry = (id: number, status: number | undefined, authn: boolean, state = "complete") =>
+const entry = (id: number, status: number | undefined, authn: boolean | null, state = "complete") =>
   ({
     id,
     startedAt: 1000,
@@ -11,7 +11,7 @@ const entry = (id: number, status: number | undefined, authn: boolean, state = "
     status,
     method: "GET",
     url: "https://example.com/",
-    auth: { state: authn ? "authn" : "unauthn", signals: [] },
+    ...(authn === null ? {} : { auth: { state: authn ? "authn" : "unauthn", signals: [] } }),
   }) as StatsEntry;
 
 describe("auth cross-tab", () => {
@@ -43,7 +43,7 @@ describe("auth cross-tab", () => {
 
   it("treats rows without a classification as unauthn", () => {
     const a = createAggregator({ clock: () => 2000 });
-    a.apply([{ ...entry(1, 200, true), auth: undefined }]);
+    a.apply([entry(1, 200, null)]);
     expect(a.snapshot().auth.totals).toEqual([0, 1]);
   });
 });
