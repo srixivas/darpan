@@ -1,4 +1,5 @@
 import type { HistorySummaryDto } from "../dto";
+import type { KindKey } from "../kind/types";
 
 /** The slice of a history row a query can see. A `HistorySummaryDto` satisfies it. */
 export type FilterEntry = Pick<
@@ -13,9 +14,12 @@ export type FilterEntry = Pick<
   | "hasBody"
   | "hasCookie"
   | "auth"
+  | "kind"
 >;
 
-export type HasKind = "params" | "body" | "cookie";
+export type HasKind = "params" | "body" | "cookie" | "mismatch" | "introspection";
+/** GraphQL operation types a filter can name. */
+export type GqlOp = "query" | "mutation" | "subscription";
 export type IsKind = "edited" | "intercepted" | "failed" | "preflight";
 
 /** Inclusive status range. */
@@ -31,6 +35,9 @@ export type Term =
   | { t: "has"; kind: HasKind }
   | { t: "is"; kind: IsKind }
   | { t: "auth"; state: "authn" | "unauthn" }
+  | { t: "kind"; key: KindKey }
+  | { t: "op"; op: GqlOp }
+  | { t: "gql"; value: string }
   | { t: "scope" };
 
 export type Node =

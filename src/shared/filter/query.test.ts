@@ -394,3 +394,62 @@ describe("external regex answers", () => {
     expect(answered.matches(entry())).toBe(true);
   });
 });
+
+describe("kind terms", () => {
+  const gql = (op: "query" | "mutation" | "subscription", name?: string, extra = {}) =>
+    entry({
+      kind: { req: "graphql", res: "json", gql: { op, ...(name ? { name } : {}), ...extra } },
+    });
+
+  it("kind: matches the request or the response kind", () => {
+    expect(run("kind:graphql", gql("query"))).toBe(true);
+    expect(run("kind:json", gql("query"))).toBe(true);
+    expect(run("kind:html", gql("query"))).toBe(false);
+    expect(run("kind:GraphQL", gql("query"))).toBe(true);
+    expect(run("-kind:graphql", entry({ kind: { req: "none", res: "html" } }))).toBe(true);
+  });
+
+  it("rows without a classification match no kind", () => {
+    expect(run("kind:none", entry())).toBe(false);
+    expect(run("-kind:json", entry())).toBe(true);
+  });
+
+  it("rejects an unknown kind and lists the valid ones", () => {
+    expect(errors("kind:nope")[0]?.message).toContain("graphql");
+    expect(errors("kind:")[0]?.message).toContain("Missing value");
+  });
+
+  it("op: matches the GraphQL operation type", () => {
+    expect(run("op:mutation", gql("mutation"))).toBe(true);
+    expect(run("op:query", gql("mutation"))).toBe(false);
+    expect(run("op:subscription", gql("subscription"))).toBe(true);
+    expect(run("op:mutation", entry())).toBe(false);
+    expect(errors("op:update")[0]?.message).toContain("mutation");
+  });
+
+  it("gql: is a case-insensitive substring of the operation name", () => {
+    expect(run("gql:deleteu", gql("mutation", "DeleteUser"))).toBe(true);
+    expect(run("gql:other", gql("mutation", "DeleteUser"))).toBe(false);
+    expect(run("gql:x", gql("query"))).toBe(false);
+    expect(run('gql:"a b"', gql("query", "A b c"))).toBe(true);
+  });
+
+  it("combines with other terms", () => {
+    expect(run("kind:graphql op:mutation", gql("mutation"))).toBe(true);
+    expect(run("kind:graphql op:mutation", gql("query"))).toBe(false);
+  });
+
+  it("has:mismatch and has:introspection read the kind summary", () => {
+    const m = entry({
+      kind: {
+        req: "none",
+        res: "html",
+        mismatch: { side: "response", declared: "text/html", looks: "json" },
+      },
+    });
+    expect(run("has:mismatch", m)).toBe(true);
+    expect(run("has:mismatch", entry())).toBe(false);
+    expect(run("has:introspection", gql("query", undefined, { introspection: true }))).toBe(true);
+    expect(run("has:introspection", gql("query"))).toBe(false);
+  });
+});

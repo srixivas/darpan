@@ -1,5 +1,6 @@
 import { regexRisk } from "./regex-safety";
-import type { FilterError, HasKind, IsKind, StatusRange, Term } from "./query-types";
+import { KIND_KEYS, type KindKey } from "../kind/types";
+import type { FilterError, GqlOp, HasKind, IsKind, StatusRange, Term } from "./query-types";
 import type { Token } from "./query-lex";
 
 /** Few enough repeating quantifiers that matching a capped field stays polynomial and small. */
@@ -7,7 +8,15 @@ const MAX_REGEX_REPEATS = 3;
 /** Bounds the worst case of wildcard matching. */
 const MAX_GLOB_CHARS = 128;
 const IS_KINDS: readonly IsKind[] = ["edited", "intercepted", "failed", "preflight"];
-export const HAS_KINDS: readonly string[] = ["params", "body", "cookie"];
+export const HAS_KINDS: readonly string[] = [
+  "params",
+  "body",
+  "cookie",
+  "mismatch",
+  "introspection",
+];
+export const GQL_OPS: readonly GqlOp[] = ["query", "mutation", "subscription"];
+export const KIND_FILTER_VALUES: readonly string[] = KIND_KEYS;
 
 type Built = { term: Term } | { error: string };
 
@@ -39,6 +48,12 @@ export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
       return buildHas(v.toLowerCase());
     case "auth":
       return buildAuth(v.toLowerCase());
+    case "kind":
+      return buildKind(v.toLowerCase());
+    case "op":
+      return buildOp(v.toLowerCase());
+    case "gql":
+      return { term: { t: "gql", value: v.toLowerCase() } };
     case "is": {
       const kind = v.toLowerCase();
       return (IS_KINDS as readonly string[]).includes(kind)
@@ -77,6 +92,18 @@ function buildAuth(value: string): Built {
   return state === undefined
     ? fail(`Unknown "auth:" value "${clip(value)}". Use ${AUTH_FILTER_VALUES.join(", ")}`)
     : { term: { t: "auth", state } };
+}
+
+function buildKind(value: string): Built {
+  return KIND_FILTER_VALUES.includes(value)
+    ? { term: { t: "kind", key: value as KindKey } }
+    : fail(`Unknown "kind:" value "${clip(value)}". Use ${KIND_FILTER_VALUES.join(", ")}`);
+}
+
+function buildOp(value: string): Built {
+  return (GQL_OPS as readonly string[]).includes(value)
+    ? { term: { t: "op", op: value as GqlOp } }
+    : fail(`Unknown "op:" value "${clip(value)}". Use ${GQL_OPS.join(", ")}`);
 }
 
 function buildHas(kind: string): Built {
