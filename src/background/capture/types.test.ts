@@ -1,5 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { summarizeKinds } from "../../shared/kind";
 import { toSummary, type HistoryEntry } from "./types";
+
+vi.mock("../../shared/kind", async (original) => {
+  const actual = await original<typeof import("../../shared/kind")>();
+  return { ...actual, summarizeKinds: vi.fn(actual.summarizeKinds) };
+});
 
 it("toSummary flattens request/response fields", () => {
   const e: HistoryEntry = {
@@ -104,4 +110,23 @@ it("toSummary keeps kind labels and never body values", () => {
     mismatch: { side: "response", declared: "text/html", looks: "json" },
   });
   expect(JSON.stringify(summary)).not.toContain("secret");
+});
+
+it("toSummary detects kinds once per unchanged entry and again when a body lands", () => {
+  const spy = vi.mocked(summarizeKinds);
+  const entry = { ...base, request: { ...base.request, method: "POST" } };
+  spy.mockClear();
+  toSummary(entry);
+  toSummary(entry);
+  expect(spy).toHaveBeenCalledTimes(1);
+  entry.response = {
+    status: 200,
+    statusText: "OK",
+    httpVersion: "HTTP/1.1",
+    headers: [],
+    body: { base64: btoa("{}") },
+  };
+  toSummary(entry);
+  toSummary(entry);
+  expect(spy).toHaveBeenCalledTimes(2);
 });

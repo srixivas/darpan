@@ -71,8 +71,11 @@ test("kind labels show in History, the filters, the detail pane and the Dashboar
 
   // Dashboard: counts and a click that filters History.
   await ui.getByTestId("tab-dashboard").click();
-  await expect(ui.getByTestId("kind-graphql").getByTestId("kind-count")).toHaveText("2");
-  await expect(ui.getByTestId("kind-form").getByTestId("kind-count")).toHaveText("1");
+  await expect(ui.getByTestId("kind-req-graphql").getByTestId("kind-count")).toHaveText("2");
+  await expect(ui.getByTestId("kind-req-form").getByTestId("kind-count")).toHaveText("1");
+  await expect(ui.getByTestId("kind-res-json").getByTestId("kind-count")).toHaveText("1");
+  await expect(ui.getByTestId("kind-res-html").getByTestId("kind-count")).toHaveText("1");
+  await expect(ui.getByTestId("kind-op-unknown")).toContainText("0");
   await expect(ui.getByTestId("kind-op-mutation")).toContainText("1");
   await expect(ui.getByTestId("kind-mismatch")).toContainText("1");
   await ui.getByTestId("kind-op-mutation").click();

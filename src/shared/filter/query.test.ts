@@ -434,6 +434,10 @@ describe("kind terms", () => {
     expect(run('gql:"a b"', gql("query", "A b c"))).toBe(true);
   });
 
+  it("a quoted kind-like word is plain text", () => {
+    expect(run('"op:foo"', entry({ url: "https://a.test/op:foo" }))).toBe(true);
+  });
+
   it("combines with other terms", () => {
     expect(run("kind:graphql op:mutation", gql("mutation"))).toBe(true);
     expect(run("kind:graphql op:mutation", gql("query"))).toBe(false);
