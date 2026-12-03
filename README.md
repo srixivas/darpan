@@ -27,7 +27,9 @@ Darpan is not affiliated with or endorsed by Postman, PortSwigger (Burp Suite), 
 
 ## 🪞 The name
 
-[Darpan](https://www.rekhtadictionary.com/meaning-of-darpan?lang=hi) (दर्पण, also written دَرْپَن in Urdu) is a Sanskrit-rooted word for **mirror**. It can also suggest a reflection or true portrayal in [Hindi usage](https://www.hindwidictionary.com/meaning-of-darpan). For this tool, it means a mirror for browser traffic: see each exchange as Chrome sees it, then pause or edit it while testing.
+**Darpan** is rooted in Sanskrit; the word means _mirror_.
+
+Darpan holds a mirror up to the browser. Every request and response the page makes is reflected back to you as it happens, exactly as the browser's own network stack sees it. You can look closely at the reflection, pause it, change it, and send it on, all without stepping outside the browser and without proxies or certificates.
 
 ## 🪞 Why no proxy, no certificates
 
@@ -250,7 +252,7 @@ Read [AGENTS.md](AGENTS.md) for the conventions. [test/e2e/MANUAL.md](test/e2e/M
 
 ## 🗺️ Roadmap
 
-See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including one called "Sheesh Mahal"), persistent history and export, and WebSocket frames.
+See [BACKLOG.md](BACKLOG.md). Highlights: a Repeater, themes (including a mirror-glass skin called "Mirror Hall"), persistent history and export, and WebSocket frames.
 
 ## ⚖️ Responsible use
 
