@@ -7,10 +7,10 @@
   "engines": {
     "node": ">=22.13"
   },
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "vite build --watch --mode development",
-    "build": "vite build",
+    "build": "node scripts/third-party-notices.mjs && vite build",
     "typecheck": "tsc -p src/shared && tsc -p src/background && tsc -p src/ui && tsc -p . && tsc -p test/e2e",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
