@@ -35,7 +35,12 @@ function harness(maxQueue?: number) {
     tabId: () => 1,
     sessions: () => [{ target: { tabId: 1 }, type: "page" }],
     store,
-    collector: { markIntercept: () => undefined, pendingResponseExtra: () => undefined },
+    collector: {
+      markIntercept: () => undefined,
+      pendingResponseExtra: () => undefined,
+      initiatorFor: () => undefined,
+      onInitiator: () => () => undefined,
+    },
     badge: () => undefined,
     now: () => 1,
     log: () => undefined,

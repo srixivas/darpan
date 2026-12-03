@@ -4,6 +4,7 @@ import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
 import type { HttpRequest, HttpResponse } from "../../shared/http";
+import type { RequestInitiator } from "../../shared/initiator";
 
 export type Stage = "request" | "response";
 
@@ -32,6 +33,8 @@ export type PausedItem = {
   mustTerminate?: boolean;
   /** A body read is running; until it completes the pause is persisted as `terminate`. */
   readPending?: boolean;
+  /** How Chrome initiated this request, when correlated from capture. */
+  initiator?: RequestInitiator;
 };
 
 export type InterceptState = {
@@ -137,7 +140,10 @@ export type InterceptDeps = {
   tabId(): number | null;
   sessions(): Array<{ target: CdpTarget; type: string }>;
   store: PausedStore;
-  collector: Pick<Collector, "markIntercept" | "pendingResponseExtra">;
+  collector: Pick<
+    Collector,
+    "markIntercept" | "pendingResponseExtra" | "initiatorFor" | "onInitiator"
+  >;
   badge: (count: number) => void;
   now(): number;
   fetch?: InterceptFetchBridge;

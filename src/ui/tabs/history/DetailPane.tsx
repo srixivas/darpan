@@ -1,6 +1,7 @@
 import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { AuthLine } from "../../components/AuthLine";
+import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
@@ -66,6 +67,7 @@ export function DetailPane({
       </div>
       <AuthLine request={entry.request} />
       <KindLine request={entry.request} response={entry.response} />
+      <InitiatorLine key={entry.id} initiator={entry.initiator} />
       {request && (
         <MessagePane
           key={`${entry.id}-request`}

@@ -74,7 +74,7 @@
 
 .intercept-body {
   display: grid;
-  grid-template-columns: minmax(280px, 40%) 1fr;
+  grid-template-columns: minmax(280px, 40%) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }

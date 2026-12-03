@@ -13,6 +13,8 @@ export type RouteState = { limit: number; limitedHits: number };
 export type Handler = (req: ReceivedRequest, res: ServerResponse, state: RouteState) => void;
 
 const PAGE_HTML = `<!doctype html><title>page</title><script>fetch('/json')</script>`;
+const INITIATOR_HTML = `<!doctype html><title>initiator</title><script src="/initiator-app.js"></script><button id="btn-fetch" type="button" onclick="triggerNamedFetch()">Fetch</button>`;
+const INITIATOR_APP_JS = `function triggerNamedFetch() {\n  return fetch('/echo?from=named');\n}\n`;
 
 function staticFile(name: string): string {
   return readFileSync(new URL(`./static/${name}`, import.meta.url), "utf8");
@@ -128,6 +130,8 @@ export const routes = new Map<string, Handler>([
     },
   ],
   ["GET /page", html(PAGE_HTML)],
+  ["GET /initiator-test", html(INITIATOR_HTML)],
+  ["GET /initiator-app.js", (_req, res) => send(res, 200, "text/javascript", INITIATOR_APP_JS)],
   ["GET /sw-page", html(staticFile("sw-page.html"))],
   ["GET /sw.js", (_req, res) => send(res, 200, "text/javascript", staticFile("sw.js"))],
 ]);

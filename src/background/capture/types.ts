@@ -4,6 +4,7 @@ import { summarizeKinds, type KindSummary } from "../../shared/kind";
 import type { Cdp } from "../session/cdp";
 import type { ContextType } from "../session/state";
 import type { Body, Header, HttpRequest, HttpResponse } from "../../shared/http";
+import type { RequestInitiator } from "../../shared/initiator";
 
 export type InterceptMark = { edited?: boolean; responseEdited?: boolean };
 
@@ -27,6 +28,7 @@ export type HistoryEntry = {
   encodedBytes?: number;
   state: EntryState;
   error?: string;
+  initiator?: RequestInitiator;
   flags: {
     preflight: boolean;
     fromCache: boolean;
@@ -41,7 +43,7 @@ export type HistoryEntry = {
   };
 };
 
-export type HistorySummary = Omit<HistoryEntry, "request" | "response"> & {
+export type HistorySummary = Omit<HistoryEntry, "request" | "response" | "initiator"> & {
   method: string;
   url: string;
   status?: number;
@@ -96,6 +98,7 @@ function kindOf(e: HistoryEntry): KindSummary {
 
 export function toSummary(e: HistoryEntry): HistorySummary {
   const { request, response, ...rest } = e;
+  delete rest.initiator;
   const summary: HistorySummary = {
     ...rest,
     method: request.method,
@@ -140,4 +143,10 @@ export interface Collector {
     requestId: string,
     statusCode: number,
   ): { headers: Record<string, string>; statusCode: number } | undefined;
+  /** Latest normalized initiator for a requestId, matching sessionId first then same-tab fallback. */
+  initiatorFor(requestId: string, sessionId?: string): RequestInitiator | undefined;
+  /** Notifies when a request's initiator is recorded in Network.requestWillBeSent. */
+  onInitiator(
+    cb: (target: { requestId: string; sessionId?: string }, initiator: RequestInitiator) => void,
+  ): () => void;
 }
