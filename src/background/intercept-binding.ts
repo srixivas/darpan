@@ -67,6 +67,12 @@ export function bindIntercept(deps: {
     }
   }
 
+  /** Frees the user's queued requests at once, ahead of the lifecycle lock a slow step may hold. */
+  function releaseQueuedRequests(): void {
+    const ids = engine.queue().flatMap((i) => (i.stage === "request" ? [i.id] : []));
+    if (ids.length > 0) void engine.forwardMany(ids);
+  }
+
   async function turnRequests(on: boolean): Promise<void> {
     const tab = attachedTab();
     const relisted = on && tab !== null && (await relist(tab));
@@ -215,6 +221,7 @@ export function bindIntercept(deps: {
     },
     recover: (tabId) => engine.recover(tabId),
     setEnabled(on) {
+      if (!on) releaseQueuedRequests();
       wishSeq++;
       wish.set({ ...wish.get(), requests: on });
       return serial(() => turnRequests(on));
@@ -230,6 +237,7 @@ export function bindIntercept(deps: {
       return engine.setScope(scope);
     },
     forwardAll() {
+      releaseQueuedRequests();
       wishSeq++;
       wish.set({ ...wish.get(), requests: false });
       return serial(() => engine.forwardAll());

@@ -1,5 +1,6 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
+import { mapLimit } from "./bounded";
 import type { ForwardResult, PausedItem, Stage } from "./types";
 
 export type Outcome = { ok: boolean; warnings: string[]; error?: string };
@@ -70,12 +71,15 @@ export async function releaseItem(
   }
 }
 
-/** Runs `fn` for every id concurrently; one result per id, in order, and never rejects. */
+/** Most releases in flight at once, so 500 queued items don't become 500 simultaneous CDP calls. */
+export const RELEASE_CONCURRENCY = 16;
+
+/** Runs `fn` for every id, a bounded number at a time; one result per id, in order, never rejects. */
 export async function eachId(
   ids: string[],
   fn: (id: string) => Promise<ForwardResult>,
 ): Promise<ForwardResult[]> {
-  const settled = await Promise.allSettled(ids.map(fn));
+  const settled = await mapLimit(ids, RELEASE_CONCURRENCY, fn);
   return settled.map((s, i): ForwardResult =>
     s.status === "fulfilled"
       ? s.value

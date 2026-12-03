@@ -1,4 +1,5 @@
 import type { Protocol } from "devtools-protocol";
+import { within } from "./intercept/bounded";
 import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
 import { CHILD_FETCH_TYPES, fetchTargets, enableOutcome } from "./intercept/targets";
@@ -29,6 +30,10 @@ export interface FetchDispatcher {
 }
 
 const SECRET_WAIT_MS = 2000;
+/** A hung iframe or service-worker child must not hold the dispatcher lock for a whole CDP timeout. */
+const CHILD_SEND_TIMEOUT_MS = 1500;
+
+type FetchMethod = "Fetch.enable" | "Fetch.disable";
 
 /** True for a URL whose marker param carries Repeater's secret; a page's own `__darpan=` does not. */
 function carriesMarker(url: string, secret: string | null): boolean {
@@ -73,6 +78,11 @@ export function createFetchDispatcher(deps: {
   let interceptPatterns: Protocol.Fetch.RequestPattern[] = [];
   let repeaterPatterns: Protocol.Fetch.RequestPattern[] = [];
 
+  const sendBounded = (t: CdpTarget, method: FetchMethod, params?: object) => {
+    const sent = cdp.send(t, method, params as never);
+    return t.sessionId ? within(sent, CHILD_SEND_TIMEOUT_MS, method) : sent;
+  };
+
   /** Returns the ids of attached children whose Fetch.enable failed (strict mode only). */
   async function applyNow(requireRoot: boolean, strict = false): Promise<string[]> {
     const list = mergePatterns(interceptPatterns, repeaterPatterns);
@@ -80,7 +90,7 @@ export function createFetchDispatcher(deps: {
     if (list.length > 0) {
       if (requireRoot && targets.length === 0) throw new Error("not attached to a tab");
       const results = await Promise.allSettled(
-        targets.map((t) => cdp.send(t, "Fetch.enable", { patterns: list })),
+        targets.map((t) => sendBounded(t, "Fetch.enable", { patterns: list })),
       );
       if (requireRoot && results[0]?.status === "rejected") {
         throw results[0].reason;
@@ -91,7 +101,7 @@ export function createFetchDispatcher(deps: {
       for (const c of outcome.uncovered) log(`Fetch.enable failed on a ${c.type} child`, c.reason);
       return outcome.uncovered.map((c) => c.id);
     }
-    await Promise.allSettled(targets.map((t) => cdp.send(t, "Fetch.disable")));
+    await Promise.allSettled(targets.map((t) => sendBounded(t, "Fetch.disable")));
     return [];
   }
 
@@ -159,7 +169,7 @@ export function createFetchDispatcher(deps: {
         return serial(async () => {
           if (mergePatterns(interceptPatterns, repeaterPatterns).length === 0) {
             await Promise.allSettled(
-              targets.map((t) => Promise.resolve().then(() => cdp.send(t, "Fetch.disable"))),
+              targets.map((t) => Promise.resolve().then(() => sendBounded(t, "Fetch.disable"))),
             );
             return;
           }

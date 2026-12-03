@@ -3,6 +3,7 @@ import type { RequestsPhase, ResponseMode } from "../../shared/dto";
 import { DEFAULT_SCOPE, type Scope } from "../../shared/filter/scope";
 import type { CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
+import { settleWithin, within } from "./bounded";
 import { createForwarders } from "./forward";
 import { createPauseHandler } from "./pause-handler";
 import { createPausedQueue } from "./queue";
@@ -23,6 +24,10 @@ export type * from "./types";
 
 /** Pause before the single retry of children whose Fetch.enable failed. */
 const UNCOVERED_RETRY_MS = 1000;
+/** A child that does not answer Fetch.enable/disable in this time counts as uncovered (and is retried). */
+const CHILD_SEND_TIMEOUT_MS = 1500;
+/** The most a bulk release waits for releases already running (a stuck body read can take 5 s). */
+const DRAIN_MS = 1500;
 
 const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] ${msg}`, err);
 
@@ -48,18 +53,26 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     badge: deps.badge,
     ready: persisted,
     ...(deps.maxQueue !== undefined && { cap: deps.maxQueue }),
+    ...(deps.writeIntervalMs !== undefined && { writeIntervalMs: deps.writeIntervalMs }),
   });
   const { remove, notify } = queue;
   // Releases running, by id: a second forward/drop of the same id gets "not paused" instead of a
   // second CDP call, and bulk releases wait for them before Fetch.disable (which can't end a
   // pause with a stuck body read, P3b Q7).
   const inflight = new Map<string, Promise<T.ForwardResult>>();
-  const drain = (): Promise<unknown> => Promise.allSettled([...inflight.values()]);
+  const drain = (): Promise<void> =>
+    settleWithin(Promise.allSettled([...inflight.values()]), DRAIN_MS);
   let recovered = false;
   // Toggles, scope changes and recovery run one at a time, so the wire always matches the state.
   const serial = createSerial();
   const patterns = (): Protocol.Fetch.RequestPattern[] =>
     fetchPatterns(scope, requests, responses());
+
+  /** A hung iframe or service-worker child must not hold the lock for a whole CDP timeout. */
+  const sendBounded = (t: CdpTarget, method: "Fetch.enable" | "Fetch.disable", params?: object) => {
+    const sent = cdp.send(t, method, params as never);
+    return t.sessionId ? within(sent, CHILD_SEND_TIMEOUT_MS, method) : sent;
+  };
 
   /** Sends to every Fetch session; a mandatory-root failure throws, children are best effort. */
   async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<string[]> {
@@ -80,14 +93,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     if (list.length === 0) {
       await releaseAll();
       if (deps.fetch) await deps.fetch.sync([]);
-      else await eachSession((t) => cdp.send(t, "Fetch.disable"));
+      else await eachSession((t) => sendBounded(t, "Fetch.disable"));
       return [];
     }
     const enable = async (): Promise<string[]> => {
       if (deps.fetch) return deps.fetch.sync(list, { strict: true });
       const targets = fetchTargets(deps.sessions());
       const results = await Promise.allSettled(
-        targets.map((t) => cdp.send(t, "Fetch.enable", { patterns: list })),
+        targets.map((t) => sendBounded(t, "Fetch.enable", { patterns: list })),
       );
       const outcome = enableOutcome(targets, results, deps.sessions());
       if (outcome.rootFailure) throw outcome.rootFailure.reason;
@@ -163,7 +176,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     try {
       return await releaseItem(cdp, item, first, warnings);
     } finally {
-      remove((i) => i.id === item.id);
+      queue.removeId(item.id);
     }
   }
 
@@ -201,7 +214,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   /** Continues every queued item (both stages), forgets response flags, waits for every release. */
   async function releaseAll(): Promise<void> {
     handler.forget();
-    await Promise.allSettled(queue.ids().map((id) => forward(id)));
+    await eachId(queue.ids(), (id) => forward(id));
     await drain();
   }
 
@@ -327,7 +340,12 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       overflow: queue.overflow(),
     }),
     queue: () => queue.items(),
-    setEnabled: (on) => serial(() => toggle(on, "request")),
+    setEnabled(on) {
+      // Joins the lock in call order, but turning off frees the queued requests at once rather
+      // than behind a toggle that is waiting on a slow child.
+      const turn = serial(() => toggle(on, "request"));
+      return on ? turn : Promise.all([releaseStage("request"), turn]).then(() => undefined);
+    },
     setResponses: (on, mode) => serial(() => applyResponseMode(mode ?? (on ? "all" : "off"))),
     setScope: (next) =>
       serial(async () => {
@@ -339,11 +357,10 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     drop,
     forwardMany: (ids) => eachId(ids, (id) => forward(id)),
     dropMany: (ids) => eachId(ids, drop),
-    forwardAll: () =>
-      serial(async () => {
-        await releaseAll();
-        await toggle(false, "request");
-      }),
+    forwardAll() {
+      const turn = serial(() => toggle(false, "request"));
+      return Promise.all([releaseAll(), turn]).then(() => undefined);
+    },
     releaseAll,
     recover: (tabId) => serial(() => recoverNow(tabId)),
     onChange: (l) => queue.onChange(l),

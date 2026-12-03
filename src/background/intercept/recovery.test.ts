@@ -96,3 +96,27 @@ describe("releasePersisted", () => {
     expect(r.failed).toEqual([{ fetchRequestId: "a", error: "sync" }]);
   });
 });
+
+describe("releasePersisted under load", () => {
+  it("releases 500 persisted pauses with at most 16 calls in flight", async () => {
+    let active = 0;
+    let peak = 0;
+    const cdp = {
+      send: async (_t: CdpTarget, method: string) => {
+        if (method !== "Fetch.continueRequest") return {};
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise<void>((r) => setTimeout(r, 1));
+        active--;
+        return {};
+      },
+    } as unknown as Cdp;
+    const records: PausedRecord[] = Array.from({ length: 500 }, (_, i) => ({
+      fetchRequestId: `r${i}`,
+      tabId: 1,
+    }));
+    const result = await releasePersisted({ cdp, records, tabId: 1 });
+    expect(result.released).toBe(500);
+    expect(peak).toBeLessThanOrEqual(16);
+  });
+});

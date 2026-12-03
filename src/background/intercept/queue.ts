@@ -5,6 +5,11 @@ import type { PausedItem, PausedStore } from "./types";
 /** Most pauses held at once; past it new pauses are continued at once (a hostile page can flood). */
 export const DEFAULT_MAX_QUEUE = 500;
 
+/** Shortest time between two storage writes: a flood costs a few writes a second, not one each. */
+export const WRITE_INTERVAL_MS = 250;
+/** How soon the overflow count is announced again while a flood keeps adding to it. */
+const OVERFLOW_NOTIFY_MS = 100;
+
 const noop = (): void => undefined;
 
 export interface PausedQueue {
@@ -14,8 +19,13 @@ export interface PausedQueue {
   /** The cap is reached: a new pause must be continued, not added. */
   full(): boolean;
   add(item: PausedItem): void;
-  /** Replaces a queued item in place (same position); a no-op once it has left the queue. */
+  /**
+   * Replaces a queued item in place (same position); a no-op once it has left the queue. Only a
+   * change to what the store keeps (see `toRecord`) is persisted: a loaded body is not.
+   */
   update(id: string, fn: (i: PausedItem) => PausedItem): void;
+  /** Removes one item: O(1). */
+  removeId(id: string): void;
   remove(pred: (i: PausedItem) => boolean): void;
   /** Counts a pause that was continued because the queue was full. */
   overflowed(): void;
@@ -28,38 +38,47 @@ export interface PausedQueue {
   forgetDrafts(owner: object): void;
   /** Persists, badges and notifies the current queue. */
   changed(): void;
-  /** Whether all queue changes made before this call reached the pause store. */
-  saved(): Promise<boolean>;
+  /**
+   * Whether all queue changes made before this call reached the pause store. A write that does not
+   * land within `maxWaitMs` resolves true: the caller goes on, and the store catches up (a record
+   * missed by a worker kill in that window is released by recovery's Fetch.disable).
+   */
+  saved(maxWaitMs?: number): Promise<boolean>;
   /** Notifies listeners without touching the store (state changes). */
   notify(): void;
   onChange(l: () => void): () => void;
 }
 
 /**
- * Pauses in arrival order, at most `cap` of them. Every change is persisted, so a restarted service
- * worker can release what was paused. Writes are coalesced: at most one is in flight and the next
- * one stores the latest snapshot, so a burst of pauses costs one or two writes, never one each.
- * None lands before `ready` (the load of the previous lifetime's records), so those are never
- * overwritten unread. Nothing waits for a write: a release never blocks on storage.
+ * Pauses in arrival order, at most `cap` of them. Changes are persisted so a restarted service
+ * worker can release what was paused. Writes are throttled and coalesced: at most one is in
+ * flight, two are at least `writeIntervalMs` apart, and each stores the latest snapshot. None lands
+ * before `ready` (the load of the previous lifetime's records), so those are never overwritten
+ * unread. A release never blocks on storage.
  */
 export function createPausedQueue(deps: {
   store: PausedStore;
   badge: (count: number) => void;
   ready: Promise<unknown>;
   cap?: number;
+  writeIntervalMs?: number;
 }): PausedQueue {
   const cap = deps.cap ?? DEFAULT_MAX_QUEUE;
+  const interval = deps.writeIntervalMs ?? WRITE_INTERVAL_MS;
   const queue = new Map<string, PausedItem>();
   const listeners = new Set<() => void>();
   const drafts = createDraftMarks();
   const ready = deps.ready.then(noop, noop);
   let dirty = false;
   let writing = false;
+  let writeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastWriteAt = -Infinity;
   let badgeQueued = false;
   let overflow = 0;
+  let overflowTimer: ReturnType<typeof setTimeout> | undefined;
   let version = 0;
   let persistedVersion = 0;
-  const saveWaiters: Array<{ version: number; resolve: (saved: boolean) => void }> = [];
+  const saveWaiters = new Set<{ version: number; resolve: (saved: boolean) => void }>();
 
   function showCount(): void {
     try {
@@ -92,30 +111,49 @@ export function createPausedQueue(deps: {
   const records = () =>
     [...queue.values()].flatMap((i) => ("tabId" in i.target ? [toRecord(i, i.target.tabId)] : []));
 
+  /** Resolves the waiters this write covered; a failed write fails them. */
+  function settleWaiters(savedVersion: number, ok: boolean): void {
+    for (const w of saveWaiters) {
+      if (w.version > savedVersion) continue;
+      saveWaiters.delete(w);
+      w.resolve(ok);
+    }
+  }
+
   async function write(): Promise<void> {
     // Also lets a synchronous burst of changes land before the snapshot is taken.
     await ready;
-    while (dirty) {
-      dirty = false;
-      const savingVersion = version;
-      const saved = await deps.store.save(records()).then(
-        () => true,
-        () => false,
-      );
-      if (saved) persistedVersion = savingVersion;
-    }
+    dirty = false;
+    const savingVersion = version;
+    lastWriteAt = Date.now();
+    const ok = await deps.store.save(records()).then(
+      () => true,
+      () => false,
+    );
+    if (ok) persistedVersion = savingVersion;
     writing = false;
-    for (const waiter of saveWaiters.splice(0)) {
-      waiter.resolve(persistedVersion >= waiter.version);
+    settleWaiters(savingVersion, ok);
+    if (dirty) schedule();
+  }
+
+  function schedule(): void {
+    if (writing || writeTimer !== undefined) return;
+    const wait = lastWriteAt + interval - Date.now();
+    if (wait <= 0) {
+      writing = true;
+      void write();
+      return;
     }
+    writeTimer = setTimeout(() => {
+      writeTimer = undefined;
+      schedule();
+    }, wait);
   }
 
   function persist(): void {
     version++;
     dirty = true;
-    if (writing) return;
-    writing = true;
-    void write();
+    schedule();
   }
 
   function changed(): void {
@@ -123,6 +161,8 @@ export function createPausedQueue(deps: {
     notify();
     badge();
   }
+
+  const stored = (item: PausedItem): string => JSON.stringify(toRecord(item, 0));
 
   // A restarted worker must not keep showing the previous lifetime's count.
   showCount();
@@ -139,7 +179,15 @@ export function createPausedQueue(deps: {
     update(id, fn) {
       const item = queue.get(id);
       if (!item) return;
-      queue.set(id, fn(item));
+      const next = fn(item);
+      queue.set(id, next);
+      if (stored(item) !== stored(next)) changed();
+      else notify();
+    },
+    removeId(id) {
+      if (!queue.delete(id)) return;
+      drafts.clear(id);
+      if (queue.size === 0) overflow = 0;
       changed();
     },
     remove(pred) {
@@ -155,7 +203,12 @@ export function createPausedQueue(deps: {
     },
     overflowed() {
       overflow++;
+      if (overflowTimer !== undefined) return;
       notify();
+      overflowTimer = setTimeout(() => {
+        overflowTimer = undefined;
+        notify();
+      }, OVERFLOW_NOTIFY_MS);
     },
     overflow: () => overflow,
     setDraft(id, owner, edited) {
@@ -166,10 +219,23 @@ export function createPausedQueue(deps: {
       if (drafts.forget(owner)) notify();
     },
     changed,
-    saved() {
+    saved(maxWaitMs = 1000) {
       const target = version;
       if (!writing && !dirty) return Promise.resolve(persistedVersion >= target);
-      return new Promise((resolve) => saveWaiters.push({ version: target, resolve }));
+      return new Promise((resolve) => {
+        const waiter = {
+          version: target,
+          resolve: (saved: boolean) => {
+            clearTimeout(timer);
+            resolve(saved);
+          },
+        };
+        const timer = setTimeout(() => {
+          saveWaiters.delete(waiter);
+          resolve(true);
+        }, maxWaitMs);
+        saveWaiters.add(waiter);
+      });
     },
     notify,
     onChange(l) {

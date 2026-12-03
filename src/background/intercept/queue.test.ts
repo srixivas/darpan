@@ -34,6 +34,7 @@ function setup(opts: { cap?: number; slow?: boolean } = {}) {
     store,
     badge,
     ready: Promise.resolve(),
+    writeIntervalMs: 0,
     ...(opts.cap !== undefined && { cap: opts.cap }),
   });
   const changes = vi.fn();
@@ -143,7 +144,7 @@ describe("paused queue cap", () => {
     expect(s.queue.full()).toBe(true);
   });
 
-  it("counts pauses passed through while full and notifies", () => {
+  it("counts pauses passed through while full and notifies once per window", async () => {
     const s = setup({ cap: 2 });
     s.queue.add(item("a"));
     s.queue.add(item("b"));
@@ -151,6 +152,8 @@ describe("paused queue cap", () => {
     s.queue.overflowed();
     s.queue.overflowed();
     expect(s.queue.overflow()).toBe(2);
+    expect(s.changes).toHaveBeenCalledTimes(1);
+    await new Promise<void>((r) => setTimeout(r, 150));
     expect(s.changes).toHaveBeenCalledTimes(2);
   });
 
@@ -228,5 +231,115 @@ describe("draft marks", () => {
     s.queue.setDraft("x", A, false);
     s.queue.forgetDrafts(A);
     expect(s.changes).not.toHaveBeenCalled();
+  });
+});
+
+describe("paused queue under load", () => {
+  const withInterval = (writeIntervalMs: number, delayMs = 0) => {
+    const saves: number[] = [];
+    const store = {
+      load: () => Promise.resolve([]),
+      save: vi.fn(async () => {
+        saves.push(Date.now());
+        if (delayMs > 0) await new Promise<void>((r) => setTimeout(r, delayMs));
+      }),
+    };
+    const queue = createPausedQueue({
+      store,
+      badge: vi.fn(),
+      ready: Promise.resolve(),
+      writeIntervalMs,
+    });
+    return { queue, store, saves };
+  };
+
+  it("keeps writes bounded under a burst and ends on the latest snapshot", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = withInterval(250, 20);
+      for (let ms = 0; ms < 10_000; ms += 5) {
+        s.queue.add(item(`i${ms}`));
+        await vi.advanceTimersByTimeAsync(5);
+      }
+      await vi.advanceTimersByTimeAsync(1000);
+      // About 4 a second, never one per change (2000 changes).
+      expect(s.store.save.mock.calls.length).toBeLessThanOrEqual(45);
+      const last = s.store.save.mock.calls.length;
+      expect(last).toBeGreaterThan(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not write when only a body arrives, but does when terminate changes", async () => {
+    const s = withInterval(0);
+    s.queue.add({ ...item("a"), stage: "response" });
+    await flush();
+    const before = s.store.save.mock.calls.length;
+    s.queue.update("a", (i) => ({
+      ...i,
+      response: { status: 200, statusText: "", httpVersion: "HTTP/1.1", headers: [] },
+    }));
+    await flush();
+    expect(s.store.save.mock.calls.length).toBe(before);
+    s.queue.update("a", (i) => ({ ...i, mustTerminate: true }));
+    await flush();
+    expect(s.store.save.mock.calls.length).toBe(before + 1);
+  });
+
+  it("resolves a saved() waiter by version while changes keep coming", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = withInterval(250, 20);
+      s.queue.add(item("first"));
+      await vi.advanceTimersByTimeAsync(1);
+      s.queue.add(item("x"));
+      const waiter = s.queue.saved(1000);
+      let done = false;
+      void waiter.then(() => (done = true));
+      for (let i = 0; i < 100; i++) {
+        s.queue.add(item(`flood${i}`));
+        await vi.advanceTimersByTimeAsync(5);
+      }
+      expect(done).toBe(true);
+      await expect(waiter).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up waiting after the bound and lets the caller read anyway", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = {
+        load: () => Promise.resolve([]),
+        save: () => new Promise<void>(() => undefined),
+      };
+      const queue = createPausedQueue({ store, badge: vi.fn(), ready: Promise.resolve() });
+      queue.add(item("a"));
+      const waiter = queue.saved(50);
+      await vi.advanceTimersByTimeAsync(49);
+      let done = false;
+      void waiter.then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(waiter).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removeId removes one item in place and reports the change once", () => {
+    const s = withInterval(0);
+    const changes = vi.fn();
+    s.queue.onChange(changes);
+    for (let i = 0; i < 1000; i++) s.queue.add(item(`r${i}`));
+    changes.mockClear();
+    s.queue.removeId("r500");
+    s.queue.removeId("r500");
+    expect(s.queue.get("r500")).toBeUndefined();
+    expect(s.queue.ids()).toHaveLength(999);
+    expect(changes).toHaveBeenCalledTimes(1);
   });
 });

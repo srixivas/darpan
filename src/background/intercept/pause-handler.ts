@@ -5,12 +5,16 @@ import type { Scope } from "../../shared/filter/scope";
 import type { Body } from "../../shared/http";
 import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
-import type { PausedQueue } from "./queue";
+import { DEFAULT_MAX_QUEUE, type PausedQueue } from "./queue";
 import { continueAt } from "./release";
 import { loadResponseBody, responseId, skipReadReason, toResponseItem } from "./response";
 import type { PausedItem } from "./types";
 
-const MAX_FLAGS = 256;
+// A batch forward flags up to a whole queue (and a redirect keeps its flag one hop longer), so the
+// bound must exceed the queue or a large batch silently loses its response interception.
+const MAX_FLAGS = DEFAULT_MAX_QUEUE * 2;
+/** How long a body read waits for its item to be persisted before reading anyway. */
+const SAVE_WAIT_MS = 50;
 
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
@@ -102,7 +106,7 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
   /** Starts the body read of a queued item marked readPending (see onPaused). */
   function startRead(item: PausedItem): void {
     const read = queue
-      .saved()
+      .saved(SAVE_WAIT_MS)
       .then(async (saved) => {
         if (!saved) {
           setBody(
