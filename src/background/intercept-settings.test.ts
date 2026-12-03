@@ -4,7 +4,10 @@ import { createWish, type InterceptSettings } from "./intercept-settings";
 
 const SCOPE = { ...DEFAULT_SCOPE, methods: ["POST"] };
 
-function settings(stored: { scope?: unknown; toggles?: unknown }, fail = false) {
+function settings(
+  stored: { scope?: unknown; toggles?: unknown; resumeBanner?: boolean },
+  fail = false,
+) {
   const s = {
     load: vi.fn(() =>
       fail
@@ -13,6 +16,8 @@ function settings(stored: { scope?: unknown; toggles?: unknown }, fail = false) 
     ),
     saveScope: vi.fn(() => Promise.resolve()),
     saveToggles: vi.fn(() => Promise.resolve()),
+    loadResumeBanner: vi.fn(() => Promise.resolve(stored.resumeBanner ?? false)),
+    saveResumeBanner: vi.fn(() => Promise.resolve()),
   };
   return s satisfies InterceptSettings;
 }
@@ -77,6 +82,96 @@ describe("createWish", () => {
       responseMode: "all",
     });
     expect(store.saveScope).toHaveBeenCalledWith(DEFAULT_SCOPE);
+  });
+
+  it("resets requests:true on browser startup, preserves scope, and sets resumeBanner", async () => {
+    const store = settings({ scope: SCOPE, toggles: { requests: true, responses: false } });
+    const wish = createWish(store, vi.fn());
+    const applyScope = vi.fn(() => Promise.resolve());
+    wish.onBrowserStartup();
+    await wish.load(applyScope);
+
+    expect(applyScope).toHaveBeenCalledWith(SCOPE);
+    expect(wish.get()).toEqual({ requests: false, responses: false, responseMode: "marked" });
+    expect(wish.resumeBanner()).toBe(true);
+    expect(store.saveToggles).toHaveBeenCalledWith({
+      requests: false,
+      responses: false,
+      responseMode: "marked",
+    });
+    expect(store.saveResumeBanner).toHaveBeenCalledWith(true);
+  });
+
+  it("handles onBrowserStartup arriving after load already resolved", async () => {
+    const store = settings({ scope: SCOPE, toggles: { requests: true, responses: false } });
+    const wish = createWish(store, vi.fn());
+    await wish.load(vi.fn(() => Promise.resolve()));
+    expect(wish.get().requests).toBe(true);
+
+    wish.onBrowserStartup();
+    expect(wish.get()).toEqual({ requests: false, responses: false, responseMode: "marked" });
+    expect(wish.resumeBanner()).toBe(true);
+    expect(store.saveToggles).toHaveBeenCalledWith({
+      requests: false,
+      responses: false,
+      responseMode: "marked",
+    });
+    expect(store.saveResumeBanner).toHaveBeenCalledWith(true);
+  });
+
+  it("does not show resumeBanner on browser startup when requests was false or malformed", async () => {
+    const offStore = settings({ toggles: { requests: false, responses: true } });
+    const offWish = createWish(offStore, vi.fn());
+    offWish.onBrowserStartup();
+    await offWish.load(vi.fn(() => Promise.resolve()));
+    expect(offWish.get()).toEqual({ requests: false, responses: true, responseMode: "all" });
+    expect(offWish.resumeBanner()).toBe(false);
+
+    const badStore = settings({ toggles: { requests: "yes", responses: false } });
+    const badWish = createWish(badStore, vi.fn());
+    badWish.onBrowserStartup();
+    await badWish.load(vi.fn(() => Promise.resolve()));
+    expect(badWish.get()).toEqual({ requests: false, responses: false, responseMode: "marked" });
+    expect(badWish.resumeBanner()).toBe(false);
+  });
+
+  it("preserves requests:true on service-worker restart and keeps session resumeBanner", async () => {
+    const swStore = settings({ toggles: { requests: true, responses: false } });
+    const swWish = createWish(swStore, vi.fn());
+    await swWish.load(vi.fn(() => Promise.resolve()));
+    expect(swWish.get()).toEqual({ requests: true, responses: false, responseMode: "marked" });
+    expect(swWish.resumeBanner()).toBe(false);
+
+    const postStartupStore = settings({
+      toggles: { requests: false, responses: false },
+      resumeBanner: true,
+    });
+    const postStartupWish = createWish(postStartupStore, vi.fn());
+    await postStartupWish.load(vi.fn(() => Promise.resolve()));
+    expect(postStartupWish.get().requests).toBe(false);
+    expect(postStartupWish.resumeBanner()).toBe(true);
+  });
+
+  it("clears resumeBanner on dismiss or when requests are enabled", async () => {
+    const store1 = settings({ toggles: { requests: true, responses: false } });
+    const wish1 = createWish(store1, vi.fn());
+    wish1.onBrowserStartup();
+    await wish1.load(vi.fn(() => Promise.resolve()));
+    expect(wish1.resumeBanner()).toBe(true);
+
+    wish1.dismissResumeBanner();
+    expect(wish1.resumeBanner()).toBe(false);
+    expect(wish1.get().requests).toBe(false);
+    expect(store1.saveResumeBanner).toHaveBeenLastCalledWith(false);
+
+    const store2 = settings({ toggles: { requests: true, responses: false } });
+    const wish2 = createWish(store2, vi.fn());
+    wish2.onBrowserStartup();
+    await wish2.load(vi.fn(() => Promise.resolve()));
+    wish2.set({ requests: true, responses: false });
+    expect(wish2.resumeBanner()).toBe(false);
+    expect(wish2.get().requests).toBe(true);
+    expect(store2.saveResumeBanner).toHaveBeenLastCalledWith(false);
   });
 
   it("tracks hasStoredScope across load, malformed values, and saveScope", async () => {

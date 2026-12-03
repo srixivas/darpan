@@ -5,6 +5,8 @@ const PROTOCOL_VERSION = "1.3";
 const STORE_KEY = "darpan.session";
 const SCOPE_KEY = "darpan.scope";
 const TOGGLES_KEY = "darpan.intercept";
+const RESUME_BANNER_KEY = "darpan.resumeBanner";
+const SESSION_ALIVE_KEY = "darpan.sessionAlive";
 
 export function chromeAttachApi(): AttachApi {
   return {
@@ -69,5 +71,19 @@ export function chromeInterceptSettings(): InterceptSettings {
     },
     saveScope: (scope) => chrome.storage.local.set({ [SCOPE_KEY]: scope }),
     saveToggles: (toggles) => chrome.storage.local.set({ [TOGGLES_KEY]: toggles }),
+    async loadResumeBanner() {
+      const got = await chrome.storage.session.get(RESUME_BANNER_KEY);
+      return got[RESUME_BANNER_KEY] === true;
+    },
+    async saveResumeBanner(show) {
+      if (show) await chrome.storage.session.set({ [RESUME_BANNER_KEY]: true });
+      else await chrome.storage.session.remove(RESUME_BANNER_KEY);
+    },
+    async checkAndMarkSessionAlive() {
+      const got = await chrome.storage.session.get(SESSION_ALIVE_KEY);
+      if (got[SESSION_ALIVE_KEY] === true) return true;
+      await chrome.storage.session.set({ [SESSION_ALIVE_KEY]: true });
+      return false;
+    },
   };
 }

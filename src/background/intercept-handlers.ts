@@ -18,6 +18,7 @@ export type InterceptControls = Pick<
   | "forwardMany"
   | "dropMany"
   | "forwardAll"
+  | "dismissResumeBanner"
   | "uiConnected"
   | "uiDisconnected"
   | "setDraft"
@@ -68,6 +69,9 @@ export function handleInterceptMessage(
       return;
     case "intercept.forwardAll":
       intercept.forwardAll().catch(fail);
+      return;
+    case "intercept.dismissResumeBanner":
+      intercept.dismissResumeBanner();
       return;
     case "intercept.draft":
       intercept.setDraft(msg.id, owner, msg.edited);

@@ -59,6 +59,7 @@ export type UiToBg =
   | { type: "getEntry"; id: number }
   | { type: "clearHistory" }
   | { type: "intercept.set"; requests: boolean }
+  | { type: "intercept.dismissResumeBanner" }
   | { type: "intercept.responses"; enabled: boolean; mode?: ResponseMode }
   | { type: "intercept.scope"; scope: Scope }
   | { type: "intercept.forward"; id: string; raw?: string; interceptResponse?: boolean }
@@ -169,6 +170,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "intercept.getRaw":
       return isId(value["id"]);
     case "intercept.resync":
+    case "intercept.dismissResumeBanner":
       return true;
     case "repeater.send":
       return (

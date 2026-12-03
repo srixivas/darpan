@@ -112,7 +112,10 @@ const icon = createIconAction({
 });
 // Popup/side-panel settings are not persisted by Chrome across restarts, so re-apply every time.
 void icon.start();
-chrome.runtime.onStartup.addListener(() => void icon.start());
+chrome.runtime.onStartup.addListener(() => {
+  void icon.start();
+  void intercept.onBrowserStartup();
+});
 chrome.runtime.onInstalled.addListener(() => void icon.start());
 
 createUiPortHub({
