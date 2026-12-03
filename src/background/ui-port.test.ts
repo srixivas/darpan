@@ -22,6 +22,11 @@ const mkEntry = (id: number, status = 0): HistoryEntry => ({
   flags: { preflight: false, fromCache: false, redirected: false, requestBodyIncomplete: false },
 });
 
+const withBody = (id: number, body: { base64: string; unavailable: string }): HistoryEntry => {
+  const e = mkEntry(id, 200);
+  return e.response ? { ...e, response: { ...e.response, body } } : e;
+};
+
 const paused = (id: string): PausedItem => ({
   id,
   stage: "request",
@@ -249,11 +254,7 @@ describe("requests", () => {
   });
   it("getEntry loads an evicted body once and sends the entry again with it", async () => {
     const h = setup();
-    const base = mkEntry(1, 200);
-    h.store.set(1, {
-      ...base,
-      response: { ...base.response!, body: { base64: "", unavailable: "evicted" } },
-    });
+    h.store.set(1, withBody(1, { base64: "", unavailable: "evicted" }));
     const c = h.connect();
     c.send({ type: "getEntry", id: 1 });
     await vi.advanceTimersByTimeAsync(0);
@@ -269,11 +270,7 @@ describe("requests", () => {
   it("getEntry does not ask for a body that is present or final", async () => {
     const h = setup();
     h.store.set(1, mkEntry(1, 200));
-    const base = mkEntry(2, 200);
-    h.store.set(2, {
-      ...base,
-      response: { ...base.response!, body: { base64: "", unavailable: "too large" } },
-    });
+    h.store.set(2, withBody(2, { base64: "", unavailable: "too large" }));
     const c = h.connect();
     c.send({ type: "getEntry", id: 1 });
     c.send({ type: "getEntry", id: 2 });
@@ -284,11 +281,7 @@ describe("requests", () => {
 
   it("a body that stays unavailable after the load is sent once, not looped", async () => {
     const h = setup();
-    const base = mkEntry(1, 200);
-    h.store.set(1, {
-      ...base,
-      response: { ...base.response!, body: { base64: "", unavailable: "not loaded" } },
-    });
+    h.store.set(1, withBody(1, { base64: "", unavailable: "not loaded" }));
     h.collector.loadBody.mockImplementation(() => Promise.resolve());
     const c = h.connect();
     c.send({ type: "getEntry", id: 1 });
