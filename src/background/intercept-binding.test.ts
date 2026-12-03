@@ -397,6 +397,60 @@ describe("UI presence", () => {
   });
 });
 
+describe("notice after an unattended release", () => {
+  it("says how many requests were released and keeps the wish", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    h.setQueue([item, item, item]);
+    await h.binding.uiDisconnected();
+    const state = h.binding.getState();
+    expect(state.notice).toMatch(/3 requests were released/);
+    expect(state.requests).toBe(true);
+  });
+
+  it("is also shown when nothing was queued but interception was on", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.uiDisconnected();
+    expect(h.binding.getState().notice).toMatch(/paused/);
+    expect(h.binding.getState().notice).not.toMatch(/released/);
+  });
+
+  it("is not shown when interception was never on", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.uiDisconnected();
+    expect(h.binding.getState().notice).toBeUndefined();
+  });
+
+  it("stays through a reconnect until dismissed, and dismissing notifies listeners", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    h.setQueue([item]);
+    await h.binding.uiDisconnected();
+    h.binding.uiConnected();
+    await flush();
+    expect(h.binding.getState().notice).toMatch(/1 request was released/);
+    const seq = h.binding.getState().seq;
+    const changed = vi.fn();
+    h.binding.onChange(changed);
+    h.binding.dismissNotice();
+    expect(h.binding.getState().notice).toBeUndefined();
+    expect(h.binding.getState().seq).toBeGreaterThan(seq);
+    expect(changed).toHaveBeenCalled();
+  });
+});
+
 describe("UI commands", () => {
   it("persists toggles and scope", async () => {
     const h = harness();

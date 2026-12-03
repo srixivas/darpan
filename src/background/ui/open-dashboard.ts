@@ -1,4 +1,8 @@
-import { openDashboardWith, type DashboardRoute } from "../../shared/dashboard-route";
+import {
+  isDashboardUrl,
+  openDashboardWith,
+  type DashboardRoute,
+} from "../../shared/dashboard-route";
 
 /** Chrome-backed opener for the service worker (icon click); the UI pages bind the same helper. */
 export function openDashboard(route: DashboardRoute = {}): Promise<boolean> {
@@ -21,4 +25,11 @@ export function openDashboard(route: DashboardRoute = {}): Promise<boolean> {
     },
     route,
   );
+}
+
+/** Whether a dashboard tab exists in any window; says nothing about its page being responsive. */
+export async function dashboardOpen(): Promise<boolean> {
+  const base = chrome.runtime.getURL("");
+  const tabs = await chrome.tabs.query({ url: `${base}*` });
+  return tabs.some((t) => t.url !== undefined && isDashboardUrl(t.url, base));
 }

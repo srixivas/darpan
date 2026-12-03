@@ -21,6 +21,8 @@ export interface InterceptBinding extends Engine {
    * one) but keeps the wish, so reopening Darpan resumes interception.
    */
   uiDisconnected(): Promise<void>;
+  /** Clears the notice that interception was paused while no window was open. */
+  dismissNotice(): void;
 }
 
 const tabOf = (s: SessionState): number | null =>
@@ -43,6 +45,8 @@ export function bindIntercept(deps: {
   // Counts the user's toggles, so a snapshot taken after one always outranks one taken before.
   let wishSeq = 0;
   let relistTab: number | null = null;
+  let notice: string | undefined;
+  const noticeListeners = new Set<() => void>();
   // Lifecycle steps run in order: recover before enable, release before detach.
   const serial = createSerial();
 
@@ -101,8 +105,9 @@ export function bindIntercept(deps: {
     const w = wish.get();
     const enforced = loaded && uis > 0 && attachedTab() !== null;
     const seq = e.seq + wishSeq;
+    const shown = notice === undefined ? e : { ...e, notice };
     if (!enforced) {
-      return { ...e, ...w, requestsPhase: w.requests ? "on" : "off", seq };
+      return { ...shown, ...w, requestsPhase: w.requests ? "on" : "off", seq };
     }
     const engineWants = e.requestsPhase === "on" || e.requestsPhase === "enabling";
     // A failed enable keeps the wish (a later attach retries it) but is shown as it is: off.
@@ -114,7 +119,7 @@ export function bindIntercept(deps: {
           ? "enabling"
           : "disabling";
     return {
-      ...e,
+      ...shown,
       responses: w.responses,
       responseMode: w.responseMode,
       requests: phase === "on" || phase === "disabling",
@@ -173,7 +178,25 @@ export function bindIntercept(deps: {
     await serial(sync);
   }
 
+  const plural = (n: number): string => `${n} request${n === 1 ? " was" : "s were"}`;
+
+  function setNotice(text: string | undefined): void {
+    notice = text;
+    wishSeq++;
+    for (const l of noticeListeners) l();
+  }
+
   async function engineOff(): Promise<void> {
+    const queued = engine.queue().length;
+    const w = wish.get();
+    if (queued > 0 || w.requests || w.responseMode === "all") {
+      // The wish stays, so reopening Darpan resumes interception; the user is told why it stopped.
+      setNotice(
+        queued > 0
+          ? `Interception paused: no Darpan window was open, so ${plural(queued)} released unedited.`
+          : "Interception paused: no Darpan window was open. It resumes now.",
+      );
+    }
     await engine.setResponses(false, "off");
     await engine.setEnabled(false);
   }
@@ -210,14 +233,19 @@ export function bindIntercept(deps: {
       if (uis > 0) return Promise.resolve();
       return serial(engineOff);
     },
+    dismissNotice() {
+      if (notice !== undefined) setNotice(undefined);
+    },
     getState: (): InterceptState => withWish(engine.getState()),
     queue: () => engine.queue(),
     onChange(l) {
       const offWish = wish.onChange(l);
       const offEngine = engine.onChange(l);
+      noticeListeners.add(l);
       return () => {
         offWish();
         offEngine();
+        noticeListeners.delete(l);
       };
     },
     recover: (tabId) => engine.recover(tabId),

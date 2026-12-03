@@ -21,7 +21,7 @@ import { stripMarker } from "./repeater/request";
 import { createUiPortHub } from "./ui-port";
 import { chromeIconApi, chromeIconStore } from "./ui/chrome-icon";
 import { createIconAction } from "./ui/icon-action";
-import { openDashboard } from "./ui/open-dashboard";
+import { dashboardOpen, openDashboard } from "./ui/open-dashboard";
 
 // Everything below runs synchronously at top level so every chrome.* listener (including the
 // dispatcher's Fetch.requestPaused) exists before the service worker's first event is dispatched.
@@ -115,6 +115,7 @@ createUiPortHub({
   collector,
   intercept,
   repeater,
+  dashboardOpen,
   ui: { get: () => icon.get(), setIconAction: (mode) => icon.set(mode) },
 });
 

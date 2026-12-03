@@ -1,8 +1,10 @@
+import { isLazyBodyReason } from "../shared/lazy-body";
 import { isUiToBg, PORT_NAME, type BgToUi, type UiToBg } from "../shared/messages";
 import { isTrustedUiSender, type SenderLike } from "../shared/trusted-sender";
 import type { HistorySummaryDto, IconAction, Surface, UiSettingsDto } from "../shared/dto";
 import { toSummary, type Collector } from "./capture/types";
 import { toEntryDto, toStateDto, toSummaryDto } from "./dto-map";
+import type { InterceptBinding } from "./intercept-binding";
 import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
 import { createQueueSync } from "./queue-sync";
 import type { RepeaterEngine } from "./repeater/types";
@@ -11,8 +13,13 @@ import type { SessionManager } from "./session/manager";
 const BATCH_MS = 250;
 /** Intercept state goes out at most this often: a flood of pauses is one message per window. */
 export const INTERCEPT_BATCH_MS = 100;
-/** Lets a popup hand over to the side panel without the engine being switched off in between. */
-export const RELEASE_GRACE_MS = 1500;
+/**
+ * Lets a popup hand over to the side panel (or a page reload reconnect) without the engine being
+ * switched off in between.
+ */
+export const RELEASE_GRACE_MS = 3000;
+/** A dashboard tab without a live port may be frozen or mid-reconnect: wait this many extra graces. */
+const DASHBOARD_EXTRA_GRACES = 2;
 /** The popup lists this many recent requests; it never needs the other thousands. */
 export const POPUP_HISTORY_ROWS = 20;
 
@@ -31,10 +38,12 @@ export interface UiPortHubDeps {
   uiBaseUrl: string;
   version(): string;
   manager: Pick<SessionManager, "attach" | "detach" | "getState" | "onState">;
-  collector: Pick<Collector, "entries" | "get" | "onChange" | "clear">;
-  intercept: InterceptControls;
+  collector: Pick<Collector, "entries" | "get" | "onChange" | "clear" | "loadBody">;
+  intercept: InterceptControls & Pick<InterceptBinding, "dismissNotice">;
   repeater: Pick<RepeaterEngine, "send">;
   ui: { get(): UiSettingsDto; setIconAction(mode: IconAction): Promise<void> };
+  /** Whether a dashboard tab is open, to wait longer for its port before releasing pauses. */
+  dashboardOpen?: () => Promise<boolean>;
   /** Failures nobody awaits; never gets request contents. */
   log?: (msg: string, err: unknown) => void;
 }
@@ -48,25 +57,52 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   const surfaces = new Map<PortLike, Surface>();
   const queueSync = createQueueSync<PortLike>(intercept);
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  // From the last surface leaving until interception is released or a surface returns.
+  let releasing = false;
+  // Bumped whenever a surface connects, so a release decision made before it is not acted on.
+  let connections = 0;
   const pending = new Map<number, HistorySummaryDto>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let interceptTimer: ReturnType<typeof setTimeout> | undefined;
   let interceptDirty = false;
+
+  function release(): void {
+    releasing = false;
+    intercept
+      .uiDisconnected()
+      .catch((err: unknown) => log("intercept cleanup after UI disconnect failed", err));
+  }
+
+  /** Ends interception after the grace, unless a surface came back or a dashboard may still. */
+  function armRelease(extraGraces: number): void {
+    releasing = true;
+    const seen = connections;
+    releaseTimer = setTimeout(() => {
+      releaseTimer = undefined;
+      const lookup = deps.dashboardOpen;
+      if (extraGraces <= 0 || !lookup) return release();
+      // Only the tab's existence is known here, not that its page runs: the extra wait is bounded.
+      lookup().then(
+        (open) => {
+          if (seen !== connections) return;
+          if (open) armRelease(extraGraces - 1);
+          else release();
+        },
+        () => seen === connections && release(),
+      );
+    }, RELEASE_GRACE_MS);
+  }
 
   /** Forgets a port once, however it went; no surface for the grace period ends interception. */
   function drop(port: PortLike): void {
     if (!ports.delete(port)) return;
     surfaces.delete(port);
     queueSync.forget(port);
-    // Its unsent edits went with it.
-    intercept.forgetDrafts(port);
+    // Its unsent edits stay marked for the grace period, so a surface reconnecting or switching
+    // keeps the others from forwarding the original unwarned.
+    setTimeout(() => intercept.forgetDrafts(port), RELEASE_GRACE_MS);
     if (ports.size > 0) return;
-    releaseTimer = setTimeout(() => {
-      releaseTimer = undefined;
-      intercept
-        .uiDisconnected()
-        .catch((err: unknown) => log("intercept cleanup after UI disconnect failed", err));
-    }, RELEASE_GRACE_MS);
+    armRelease(deps.dashboardOpen ? DASHBOARD_EXTRA_GRACES : 0);
     clearTimeout(timer);
     timer = undefined;
     pending.clear();
@@ -156,6 +192,22 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     timer ??= setTimeout(flush, BATCH_MS);
   });
 
+  /** The entry now; once more with its body when it had to be fetched again. */
+  function sendEntry(port: PortLike, id: number): void {
+    const e = collector.get(id);
+    post(port, { type: "entry", id, entry: e ? toEntryDto(e) : null });
+    if (!e || !isLazyBodyReason(e.response?.body?.unavailable)) return;
+    collector.loadBody(id).then(
+      () => {
+        const next = collector.get(id);
+        if (next && next.response?.body !== e.response?.body && ports.has(port)) {
+          post(port, { type: "entry", id, entry: toEntryDto(next) });
+        }
+      },
+      (err: unknown) => log("loading an evicted body failed", err),
+    );
+  }
+
   function handle(port: PortLike, msg: UiToBg): void {
     switch (msg.type) {
       case "ping":
@@ -181,11 +233,12 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "getSnapshot":
         post(port, snapshot(port));
         return;
-      case "getEntry": {
-        const e = collector.get(msg.id);
-        post(port, { type: "entry", id: msg.id, entry: e ? toEntryDto(e) : null });
+      case "getEntry":
+        sendEntry(port, msg.id);
         return;
-      }
+      case "notice.dismiss":
+        intercept.dismissNotice();
+        return;
       case "clearHistory":
         collector.clear();
         pending.clear();
@@ -256,13 +309,15 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       return;
     }
     ports.add(port);
+    connections++;
     queueSync.add(port);
     // Within the grace period the binding still counts the previous surface, so nothing to tell it.
-    if (releaseTimer === undefined) {
-      if (ports.size === 1) intercept.uiConnected();
-    } else {
+    if (releasing) {
       clearTimeout(releaseTimer);
       releaseTimer = undefined;
+      releasing = false;
+    } else if (ports.size === 1) {
+      intercept.uiConnected();
     }
     port.onMessage.addListener((msg) => {
       if (isUiToBg(msg)) handle(port, msg);

@@ -66,6 +66,30 @@ describe("buildMessageView", () => {
     expect(u.marker).toMatch(/evicted/);
     expect(u.body("raw")).toBe("");
   });
+  it("tells a fetchable response body from one that is gone for good", () => {
+    const lazy = buildMessageView({
+      kind: "response",
+      message: res({ base64: "", unavailable: "not loaded" }),
+    });
+    expect(lazy.marker).toMatch(/not loaded.*Load body/);
+    const final = buildMessageView({
+      kind: "response",
+      message: res({ base64: "", unavailable: "too large" }),
+    });
+    expect(final.marker).toBe("Body unavailable: too large");
+    // A request body can't be fetched again, so it never offers to.
+    const request = buildMessageView({
+      kind: "request",
+      message: {
+        method: "POST",
+        url: "https://example.com/",
+        httpVersion: "h2",
+        headers: [],
+        body: { base64: "", unavailable: "evicted" },
+      },
+    });
+    expect(request.marker).toBe("Body unavailable: evicted");
+  });
   it("handles a missing body", () => {
     const v = buildMessageView({ kind: "response", message: res(undefined) });
     expect(v.body("raw")).toBe("");
