@@ -112,3 +112,63 @@
 .pill-unauthn {
   background: var(--pill-unauthn);
 }
+
+.pill-graphql {
+  background: var(--pill-graphql);
+}
+
+.pill-gql-mutation {
+  background: var(--pill-gql-mutation);
+}
+
+.pill-gql-introspection {
+  background: var(--pill-gql-introspection);
+}
+
+.pill-jsonrpc {
+  background: var(--pill-jsonrpc);
+}
+
+.pill-soap {
+  background: var(--pill-soap);
+}
+
+.pill-grpcweb {
+  background: var(--pill-grpcweb);
+}
+
+.pill-sse {
+  background: var(--pill-sse);
+}
+
+.pill-ws {
+  background: var(--pill-ws);
+}
+
+.pill-media {
+  background: var(--pill-media);
+}
+
+.pill-wasm {
+  background: var(--pill-wasm);
+}
+
+.pill-pdf {
+  background: var(--pill-pdf);
+}
+
+.pill-mismatch {
+  background: var(--pill-mismatch);
+}
+
+/* The Kind column holds the kind pill and, on a mismatch, a small warning pill beside it. */
+.c-kind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.c-kind .pill-kind {
+  flex-shrink: 1;
+  min-width: 0;
+}

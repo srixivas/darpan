@@ -32,6 +32,11 @@ describe("suggest", () => {
     expect(suggest("has:b", hosts)).toEqual(["has:body"]);
     expect(suggest("auth:", hosts)).toEqual(["auth:yes", "auth:authn", "auth:no", "auth:unauthn"]);
     expect(suggest("au", hosts)).toEqual(["auth:"]);
+    expect(suggest("op:", hosts)).toEqual(["op:query", "op:mutation", "op:subscription"]);
+    expect(suggest("kind:gr", hosts)).toEqual(["kind:graphql", "kind:grpc-web"]);
+    expect(suggest("has:m", hosts)).toEqual(["has:mismatch"]);
+    expect(suggest("has:i", hosts)).toEqual(["has:introspection"]);
+    expect(suggest("gq", hosts)).toEqual(["gql:"]);
     expect(suggest("method:p", hosts)).toEqual(["method:POST", "method:PUT", "method:PATCH"]);
   });
 

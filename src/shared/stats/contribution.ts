@@ -1,3 +1,4 @@
+import { kindContribution, type KindContribution } from "./kind-stats";
 import { latencyBucket } from "./latency";
 import type { StatsEntry } from "./types";
 
@@ -20,6 +21,7 @@ export type Contribution = {
   startedAt: number;
   /** 0 for authn, 1 for unauthn (index into AUTH_ROWS). */
   auth: 0 | 1;
+  kind: KindContribution;
 };
 
 const HOST = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i;
@@ -55,5 +57,6 @@ export function contribution(e: StatsEntry, sec: number): Contribution {
     at429: e.state !== "failed" && e.status === 429 ? e.startedAt : null,
     startedAt: e.startedAt,
     auth: e.auth?.state === "authn" ? 0 : 1,
+    kind: kindContribution(e.kind),
   };
 }

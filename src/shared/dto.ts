@@ -1,5 +1,6 @@
 import type { Scope } from "./filter/scope";
 import type { AuthResult } from "./auth/types";
+import type { KindSummary } from "./kind/summary";
 import type { Body, Header, HttpRequest, HttpResponse } from "./http";
 
 /** Plain-data mirrors of the background session/capture types, safe to structured-clone over a port. */
@@ -48,11 +49,13 @@ export type HistorySummaryDto = {
   hasCookie?: boolean;
   /** Whether the request carried credentials, and which kinds (labels only, never values). */
   auth?: AuthResult;
+  /** Request and response kinds with GraphQL labels (names only, never body values). */
+  kind?: KindSummary;
 };
 
 export type HistoryEntryDto = Omit<
   HistorySummaryDto,
-  "method" | "url" | "status" | "responseBytes" | "hasBody" | "hasCookie" | "auth"
+  "method" | "url" | "status" | "responseBytes" | "hasBody" | "hasCookie" | "auth" | "kind"
 > & {
   request: HttpRequest;
   response?: HttpResponse;

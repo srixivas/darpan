@@ -1,0 +1,81 @@
+/* Kinds: the detail-pane line and the Dashboard card. Pill colours come from the --pill-* tokens. */
+.kind-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 2px 12px;
+  font-size: 12px;
+}
+
+.kind-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.kind-mismatch {
+  color: var(--warn);
+}
+
+.kinds-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kinds-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kinds-row {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 1px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kinds-row:hover {
+  background: var(--selected-soft);
+}
+
+.kinds-row:focus-visible,
+.kinds-cell:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.kinds-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.kinds-cell {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.kinds-cell:hover {
+  background: var(--selected-soft);
+}

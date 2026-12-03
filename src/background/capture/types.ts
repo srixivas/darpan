@@ -1,5 +1,6 @@
 import { classifyAuth } from "../../shared/auth";
 import type { AuthResult } from "../../shared/auth";
+import { summarizeKinds, type KindSummary } from "../../shared/kind";
 import type { Cdp } from "../session/cdp";
 import type { ContextType } from "../session/state";
 import type { Body, Header, HttpRequest, HttpResponse } from "../../shared/http";
@@ -48,6 +49,7 @@ export type HistorySummary = Omit<HistoryEntry, "request" | "response"> & {
   hasBody: boolean;
   hasCookie: boolean;
   auth: AuthResult;
+  kind: KindSummary;
 };
 
 const hasBodyBytes = (b: Body | undefined): boolean =>
@@ -55,6 +57,42 @@ const hasBodyBytes = (b: Body | undefined): boolean =>
 
 const hasHeader = (headers: Header[], name: string): boolean =>
   headers.some((h) => h.name.toLowerCase() === name);
+
+type KindCacheEntry = {
+  request: HttpRequest;
+  requestBody: Body | undefined;
+  response: HttpResponse | undefined;
+  responseBody: Body | undefined;
+  kind: KindSummary;
+};
+const kindCache = new WeakMap<HistoryEntry, KindCacheEntry>();
+
+/**
+ * Kinds are detected once per entry and reused until the request, the response or either body
+ * object is replaced, so repeated snapshots and change events never re-decode large bodies.
+ */
+function kindOf(e: HistoryEntry): KindSummary {
+  const { request, response } = e;
+  const hit = kindCache.get(e);
+  if (
+    hit &&
+    hit.request === request &&
+    hit.requestBody === request.body &&
+    hit.response === response &&
+    hit.responseBody === response?.body
+  ) {
+    return hit.kind;
+  }
+  const kind = summarizeKinds(request, response);
+  kindCache.set(e, {
+    request,
+    requestBody: request.body,
+    response,
+    responseBody: response?.body,
+    kind,
+  });
+  return kind;
+}
 
 export function toSummary(e: HistoryEntry): HistorySummary {
   const { request, response, ...rest } = e;
@@ -69,6 +107,7 @@ export function toSummary(e: HistoryEntry): HistorySummary {
       hasHeader(request.headers, "cookie") ||
       (response !== undefined && hasHeader(response.headers, "set-cookie")),
     auth: classifyAuth(request),
+    kind: kindOf(e),
   };
   if (response) summary.status = response.status;
   if (e.encodedBytes !== undefined) summary.responseBytes = e.encodedBytes;

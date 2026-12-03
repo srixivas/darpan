@@ -13,6 +13,9 @@ export const FIELD_KEYS: readonly string[] = [
   "has",
   "is",
   "auth",
+  "kind",
+  "op",
+  "gql",
   "in",
   "re",
 ];

@@ -10,6 +10,7 @@ import {
 import { filterInput } from "../../state/history-filter";
 import { ClassPatterns } from "./classes";
 import { AuthCard } from "./AuthCard";
+import { KindsCard } from "./KindsCard";
 import { Breakdown } from "./Breakdown";
 import { ClassLegend, RateChart } from "./RateChart";
 import { SummaryCards } from "./SummaryCards";
@@ -62,6 +63,7 @@ export function DashboardTab() {
           <RateChart bins={v.bins} minutes={range.value} />
           <ClassLegend byClass={v.stats.byClass} />
           <AuthCard auth={v.stats.auth} />
+          <KindsCard kinds={v.stats.kinds} />
           <div class="breakdowns">
             <Breakdown
               kind="code"
