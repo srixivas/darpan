@@ -17,6 +17,7 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | 7   | Researcher conversation / safe Copy for LLM (depends on #17, #15) | #45              | open                                     |
 | 8   | README media refresh after UI changes                             | #46              | open                                     |
 | 9   | Responsive spacing and density across surfaces                    | #47              | open                                     |
+| 10  | Authn / unauthn labels in History and Dashboard                   | #53              | claimed (claude, feat/auth-labels)       |
 
 Site map (#17) provides the drill-in structure for researcher conversations (#45). Search (#22) should share the scoped query model.
 Smaller ideas and deferred work live in `BACKLOG.md`.

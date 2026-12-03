@@ -1,0 +1,78 @@
+/* Auth state: the detail-pane line and the Dashboard card. Pill colours come from --pill-authn / --pill-unauthn. */
+.auth-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px;
+  font-size: 12px;
+}
+
+.auth-signals {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.auth-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auth-grid {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.auth-grid caption {
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+}
+
+.auth-grid th,
+.auth-grid td {
+  padding: 1px 4px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.auth-grid th[scope="row"] {
+  text-align: left;
+}
+
+.auth-cell {
+  min-width: 3ch;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.auth-cell:hover {
+  background: var(--selected-soft);
+}
+
+.auth-cell:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.auth-zero {
+  color: var(--muted);
+}

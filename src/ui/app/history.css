@@ -51,7 +51,7 @@
 
 .hrow {
   /* Fixed widths except Path, which absorbs the remaining space; the row never exceeds its container. */
-  --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 64px 100px 80px;
+  --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 64px 100px 80px;
   display: grid;
   box-sizing: border-box;
   grid-template-columns: var(--cols);
@@ -92,36 +92,44 @@
   outline-offset: -2px;
 }
 
-/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, then host. */
-@container (max-width: 1045px) {
+/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, then host, then the auth label. */
+@container (max-width: 1137px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 64px 100px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 64px 100px;
   }
   .hrow .c-dur {
     display: none;
   }
 }
-@container (max-width: 957px) {
+@container (max-width: 1049px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px 100px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px 100px;
   }
   .hrow .c-mime {
     display: none;
   }
 }
-@container (max-width: 809px) {
+@container (max-width: 901px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px 80px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 80px;
   }
   .hrow .c-time {
     display: none;
   }
 }
-@container (max-width: 701px) {
+@container (max-width: 793px) {
   .hrow {
-    --cols: 56px 64px 180px minmax(0, 1fr) 90px;
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px;
   }
   .hrow .c-len {
+    display: none;
+  }
+}
+@container (max-width: 705px) {
+  .hrow {
+    --cols: 56px 64px minmax(0, 1fr) 90px 84px;
+  }
+  .hrow .c-host {
     display: none;
   }
 }
@@ -129,7 +137,7 @@
   .hrow {
     --cols: 56px 64px minmax(0, 1fr) 90px;
   }
-  .hrow .c-host {
+  .hrow .c-auth {
     display: none;
   }
 }

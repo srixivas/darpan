@@ -47,6 +47,8 @@ export const darpanDark: Profile = {
     "pill-idle": "#999999",
     "pill-text": "#a8a8a8",
     "pill-bin": "#858585",
+    "pill-authn": "#e0ce85",
+    "pill-unauthn": "#858585",
     "marker-intercepted": "#f2b866",
     "marker-edited": "#f2b866",
     selected: "#22314d",
