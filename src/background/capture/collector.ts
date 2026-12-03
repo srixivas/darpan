@@ -1,4 +1,5 @@
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
+import type { Body } from "../../shared/http";
 import type { CdpTarget } from "../session/cdp";
 import { fetchRequestBody, fetchResponseBody } from "./bodies";
 import {
@@ -19,6 +20,7 @@ import {
   skipsRequestExtra,
   type Hops,
 } from "./extra-info";
+import { createBodyBudget } from "./budget";
 import { createRing, type Ring } from "./ring";
 import { finishEntry } from "./finish";
 import { abandonOpen } from "./abandon";
@@ -29,6 +31,25 @@ export type { Collector, CollectorDeps } from "./types";
 
 const DEFAULT_CAPACITY = 5000;
 const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
+const DEFAULT_AUTO_FETCH = 1024 * 1024;
+const DEFAULT_BODY_BUDGET = 64 * 1024 * 1024;
+// Slots whose request never completed (or whose ExtraInfo never came) are dropped after this.
+const STALE_SLOT_MS = 2 * 60_000;
+const SWEEP_EVERY = 128;
+const LAZY_BODY_REASONS = new Set(["not loaded", "evicted"]);
+const EVICTED: Body = { base64: "", unavailable: "evicted" };
+
+const bodyBytes = (e: HistoryEntry): number =>
+  (e.request.body?.base64.length ?? 0) + (e.response?.body?.base64.length ?? 0);
+
+/** Drops the body bytes of an entry, keeping its metadata. */
+const evictBodies = (e: HistoryEntry): HistoryEntry => ({
+  ...e,
+  request: e.request.body?.base64 ? { ...e.request, body: EVICTED } : e.request,
+  ...(e.response && {
+    response: e.response.body?.base64 ? { ...e.response, body: EVICTED } : e.response,
+  }),
+});
 
 type Events = ProtocolMapping.Events;
 
@@ -37,6 +58,8 @@ type Slot = {
   target: CdpTarget;
   startTs: number;
   done: boolean;
+  /** Last activity (ms), for sweeping slots that will never complete. */
+  touched: number;
   hops: Hops;
   /** Decoded body bytes of the current hop so far (Network.dataReceived), if any arrived. */
   received?: number;
@@ -46,7 +69,14 @@ export function createCollector(deps: CollectorDeps): Collector {
   const { cdp } = deps;
   const capacity = deps.capacity ?? DEFAULT_CAPACITY;
   const maxBody = deps.maxBodyBytes ?? DEFAULT_MAX_BODY;
+  const autoFetchBytes = Math.min(deps.autoFetchBodyBytes ?? DEFAULT_AUTO_FETCH, maxBody);
+  const now = deps.now ?? Date.now;
   const ring: Ring<HistoryEntry> = createRing(capacity);
+  const budget = createBodyBudget(deps.bodyBudgetBytes ?? DEFAULT_BODY_BUDGET);
+  // requestId -> id of its latest entry; outlives the slot, which is released once a response settles.
+  const latest = new Map<string, number>();
+  let tabId: number | undefined;
+  let created = 0;
   let nextId = 1;
   let slots = new Map<string, Slot>();
   // Bumped by stop()/clear(): async work that started earlier must not touch newer state.
@@ -73,10 +103,31 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (!s) {
       // Bounded: requests that never finish and stray ExtraInfo must not accumulate.
       while (slots.size >= capacity) slots.delete(slots.keys().next().value as string);
-      s = { target, startTs: 0, done: false, hops: createHops() };
+      if (++created % SWEEP_EVERY === 0) sweep();
+      s = { target, startTs: 0, done: false, touched: now(), hops: createHops() };
       slots.set(requestId, s);
     }
+    s.touched = now();
     return s;
+  }
+
+  function sweep(): void {
+    const cutoff = now() - STALE_SLOT_MS;
+    for (const [requestId, s] of slots) {
+      // A request still in flight may be long-lived (streaming); only settled or id-less slots go.
+      if (s.touched < cutoff && (s.done || s.id === undefined)) slots.delete(requestId);
+    }
+  }
+
+  /** Tracks the entry's body bytes and strips the oldest bodies while history is over budget. */
+  function account(e: HistoryEntry): void {
+    budget.set(e.id, bodyBytes(e));
+    const changed: HistoryEntry[] = [];
+    for (const id of budget.evict()) {
+      const next = ring.update(id, evictBodies);
+      if (next) changed.push(next);
+    }
+    emit(changed);
   }
 
   function release(requestId: string, slot: Slot): void {
@@ -138,11 +189,15 @@ export function createCollector(deps: CollectorDeps): Collector {
     for (const old of ring.push(entry)) {
       const s = slots.get(old.requestId);
       if (s?.id === old.id) slots.delete(old.requestId);
+      if (latest.get(old.requestId) === old.id) latest.delete(old.requestId);
+      budget.set(old.id, 0);
     }
+    latest.set(p.requestId, id);
     changed.push(entry);
     // Start fetches before emitting: a throwing listener must not cancel them.
     if (p.request.hasPostData && !body) void completeRequestBody(id, target, p.requestId);
     emit(changed);
+    if (body) account(entry);
   }
 
   async function completeRequestBody(id: number, target: CdpTarget, requestId: string) {
@@ -154,7 +209,10 @@ export function createCollector(deps: CollectorDeps): Collector {
       ...(fetched && { request: { ...e.request, body: fetched.body } }),
       flags: { ...e.flags, requestBodyIncomplete: !fetched || fetched.lossy },
     }));
-    if (next) emit([next]);
+    if (next) {
+      emit([next]);
+      account(next);
+    }
   }
 
   function onRequestExtra(target: CdpTarget, p: Events["Network.requestWillBeSentExtraInfo"][0]) {
@@ -228,7 +286,10 @@ export function createCollector(deps: CollectorDeps): Collector {
     release(p.requestId, slot);
     let fetchBody = false;
     const next = ring.update(id, (e) => {
-      const done = finishEntry(e, sizes, (p.timestamp - startTs) * 1000, maxBody);
+      const done = finishEntry(e, sizes, (p.timestamp - startTs) * 1000, {
+        maxBodyBytes: maxBody,
+        autoFetchBytes,
+      });
       fetchBody = done.fetchBody;
       return done.entry;
     });
@@ -240,14 +301,28 @@ export function createCollector(deps: CollectorDeps): Collector {
   async function completeResponseBody(id: number, target: CdpTarget, requestId: string) {
     const g = gen;
     fetching.add(id);
-    const body = await fetchResponseBody(cdp, target, requestId);
+    const body = await fetchResponseBody(cdp, target, requestId, maxBody);
     fetching.delete(id);
     if (g !== gen) return;
     const next = ring.update(id, (e) => ({
       ...e,
       ...(e.response && { response: { ...e.response, body } }),
     }));
-    if (next) emit([next]);
+    if (next) {
+      emit([next]);
+      account(next);
+    }
+  }
+
+  function loadBody(id: number): Promise<void> {
+    const e = ring.get(id);
+    const reason = e?.response?.body?.unavailable;
+    if (!e || e.state !== "complete" || tabId === undefined || fetching.has(id)) {
+      return Promise.resolve();
+    }
+    if (reason === undefined || !LAZY_BODY_REASONS.has(reason)) return Promise.resolve();
+    const target: CdpTarget = { tabId, ...(e.sessionId && { sessionId: e.sessionId }) };
+    return completeResponseBody(id, target, e.requestId);
   }
 
   function onFailed(_t: CdpTarget, p: Events["Network.loadingFailed"][0]): void {
@@ -266,12 +341,8 @@ export function createCollector(deps: CollectorDeps): Collector {
   }
 
   function latestFor(requestId: string): HistoryEntry | undefined {
-    const id = slots.get(requestId)?.id;
-    if (id !== undefined) return ring.get(id);
-    // The slot is released once a response settles; an edited response is marked after that.
-    const all = ring.entries();
-    for (let i = all.length - 1; i >= 0; i--) if (all[i]?.requestId === requestId) return all[i];
-    return undefined;
+    const id = latest.get(requestId);
+    return id === undefined ? undefined : ring.get(id);
   }
 
   function markIntercept(requestId: string, mark: InterceptMark): void {
@@ -294,9 +365,10 @@ export function createCollector(deps: CollectorDeps): Collector {
     pendingResponseExtra(requestId, statusCode) {
       return slots.get(requestId)?.hops.resp.queue.find((x) => x.statusCode === statusCode);
     },
-    start(tabId: number): () => void {
+    start(tab: number): () => void {
       stopCurrent?.();
-      const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tabId;
+      tabId = tab;
+      const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tab;
       const on = <E extends keyof Events>(
         name: E,
         fn: (t: CdpTarget, p: Events[E][0]) => void,
@@ -331,10 +403,23 @@ export function createCollector(deps: CollectorDeps): Collector {
       listeners.add(l);
       return () => listeners.delete(l);
     },
+    loadBody,
+    sizes: () => ({
+      slots: slots.size,
+      latest: latest.size,
+      fetching: fetching.size,
+      budgeted: budget.size,
+      queuedExtra: [...slots.values()].reduce(
+        (n, s) => n + s.hops.req.queue.length + s.hops.resp.queue.length,
+        0,
+      ),
+    }),
     clear(): void {
       gen++;
       fetching.clear();
       ring.clear();
+      latest.clear();
+      budget.clear();
       slots = new Map();
       earlyMarks.clear();
     },
