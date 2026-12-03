@@ -216,6 +216,8 @@ test("CORS preflight is never queued but the PUT is", async ({ context, server, 
     const target = await openTarget(context, `${server.url}/page`);
     const ui = await openUi();
     await attachAndOpenIntercept(ui, target);
+    await ui.getByTestId("scope-widen").click();
+    await expect(ui.getByTestId("scope-banner")).toHaveCount(0);
     await enableIntercept(ui, target);
 
     await startFetch(target, "p", `${other.url}/cors`, {

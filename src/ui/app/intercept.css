@@ -95,6 +95,37 @@
   font-size: 12px;
 }
 
+.scope-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.scope-banner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scope-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.scope-banner-note {
+  color: var(--muted);
+  flex: 1 1 auto;
+}
+
 .scope-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

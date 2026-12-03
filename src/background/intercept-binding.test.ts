@@ -8,18 +8,25 @@ import type { Cdp, CdpTarget } from "./session/cdp";
 import type { SessionState } from "./session/state";
 
 const SCOPE: Scope = { ...DEFAULT_SCOPE, methods: ["POST"] };
-const attached = (tabId: number): SessionState => ({
+const attached = (tabId: number, url = "https://example.com/"): SessionState => ({
   kind: "attached",
   tabId,
   title: "",
-  url: "https://example.com/",
+  url,
   children: [],
 });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 type Stored = { scope?: unknown; toggles?: unknown };
 
-function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise<void> } = {}) {
+function harness(
+  opts: {
+    stored?: Stored;
+    restoreTo?: number;
+    loadGate?: Promise<void>;
+    attachedUrl?: string;
+  } = {},
+) {
   const log: string[] = [];
   let state: SessionState = { kind: "detached" };
   const stateListeners = new Set<(s: SessionState) => void>();
@@ -36,7 +43,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     attach: vi.fn(async (id: number) => {
       log.push(`manager.attach ${id}`);
       setState({ kind: "attaching", tabId: id });
-      setState(attached(id));
+      setState(attached(id, opts.attachedUrl));
     }),
     detach: vi.fn(async () => {
       // The debugger goes away a while after the call, as chrome.debugger.detach does.
@@ -152,10 +159,10 @@ describe("startup", () => {
     const h = harness({ restoreTo: 5, stored: { toggles: { requests: true, responses: true } } });
     await h.binding.start();
     await flush();
-    expect(h.log).toEqual(["manager.restore", "recover 5"]);
+    expect(h.log).toEqual(["manager.restore", "recover 5", "setScope"]);
     h.binding.uiConnected();
     await flush();
-    expect(h.log.slice(2)).toEqual([
+    expect(h.log.slice(3)).toEqual([
       "recover 5",
       "Target.setAutoAttach 5 false",
       "Target.setAutoAttach 5 true",
@@ -566,5 +573,59 @@ describe("request phases", () => {
     h.engine.setEnabled.mockImplementationOnce(() => new Promise(() => undefined));
     void h.binding.setEnabled(false);
     expect(h.binding.getState()).toMatchObject({ requests: true, requestsPhase: "disabling" });
+  });
+});
+
+describe("default scope seeding", () => {
+  it("seeds scope from the attached tab URL when no scope is stored and keeps requests off", async () => {
+    const h = harness({ attachedUrl: "http://localhost:8080/app" });
+    await h.binding.start();
+    await h.binding.attach(3);
+    await flush();
+    const expected: Scope = {
+      ...DEFAULT_SCOPE,
+      include: [{ pattern: "^https?://localhost:8080/", regex: true }],
+    };
+    expect(h.engine.setScope).toHaveBeenCalledWith(expected);
+    expect(h.binding.getState().scope).toEqual(expected);
+    expect(h.binding.getState().requests).toBe(false);
+    expect(h.saved).toContainEqual(["scope", expected]);
+  });
+
+  it("never overwrites a previously stored scope on attach", async () => {
+    const h = harness({
+      stored: { scope: DEFAULT_SCOPE },
+      attachedUrl: "http://localhost:8080/app",
+    });
+    await h.binding.start();
+    await h.binding.attach(3);
+    await flush();
+    expect(h.engine.setScope).toHaveBeenCalledTimes(1);
+    expect(h.engine.setScope).toHaveBeenCalledWith(DEFAULT_SCOPE);
+    expect(h.saved).toEqual([]);
+  });
+
+  it("does not overwrite a stored scope when restore finishes before settings load", async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const h = harness({ stored: { scope: SCOPE }, restoreTo: 5, loadGate: gate });
+    const started = h.binding.start();
+    await flush();
+    expect(h.engine.setScope).not.toHaveBeenCalled();
+    open();
+    await started;
+    await flush();
+    expect(h.engine.setScope).toHaveBeenCalledTimes(1);
+    expect(h.engine.setScope).toHaveBeenCalledWith(SCOPE);
+    expect(h.saved).toEqual([]);
+  });
+
+  it("does not seed for non-http(s) URLs", async () => {
+    const h = harness({ attachedUrl: "chrome://settings" });
+    await h.binding.start();
+    await h.binding.attach(3);
+    await flush();
+    expect(h.engine.setScope).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
   });
 });

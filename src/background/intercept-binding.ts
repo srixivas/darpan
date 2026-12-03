@@ -1,4 +1,5 @@
 import type { ResponseMode } from "../shared/dto";
+import { seedScopeForOrigin } from "../shared/filter/scope";
 import { createWish, type InterceptSettings } from "./intercept-settings";
 import { createSerial } from "./intercept/serial";
 import type { InterceptEngine, InterceptState } from "./intercept/types";
@@ -150,6 +151,16 @@ export function bindIntercept(deps: {
     await engine.releaseAll();
   }
 
+  async function maybeSeedScope(): Promise<void> {
+    if (!loaded || wish.hasStoredScope()) return;
+    const s = manager.getState();
+    if (s.kind !== "attached") return;
+    const seeded = seedScopeForOrigin(s.url);
+    if (!seeded) return;
+    wish.saveScope(seeded);
+    await engine.setScope(seeded);
+  }
+
   manager.onState((s) => {
     if (s.kind === "attaching") return;
     if (s.kind === "attached") {
@@ -159,6 +170,7 @@ export function bindIntercept(deps: {
       relistTab = restoring ? tabId : null;
       void serial(async () => {
         await engine.recover(tabId);
+        await maybeSeedScope();
         await sync();
       });
       return;
@@ -175,7 +187,10 @@ export function bindIntercept(deps: {
   async function loadSettings(): Promise<void> {
     await wish.load((scope) => engine.setScope(scope));
     loaded = true;
-    await serial(sync);
+    await serial(async () => {
+      await maybeSeedScope();
+      await sync();
+    });
   }
 
   const plural = (n: number): string => `${n} request${n === 1 ? " was" : "s were"}`;
