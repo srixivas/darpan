@@ -21,6 +21,8 @@ export interface Wish {
   get(): ResolvedToggles;
   set(next: Toggles): void;
   saveScope(scope: Scope): void;
+  /** True when a valid scope was loaded from storage or saved in this session. */
+  hasStoredScope(): boolean;
   /**
    * Reads the stored settings once. Values the UI already changed win; a stored scope is handed
    * to `applyScope`. Malformed values are ignored.
@@ -51,6 +53,7 @@ export function createWish(
   let wanted: ResolvedToggles = { requests: false, responses: false, responseMode: "marked" };
   // A UI choice made before the load must not be overwritten by it.
   const touched = { toggles: false, scope: false };
+  let storedScope = false;
   const listeners = new Set<() => void>();
   const notify = (): void => listeners.forEach((l) => l());
 
@@ -66,14 +69,19 @@ export function createWish(
     },
     saveScope(scope) {
       touched.scope = true;
+      storedScope = true;
       settings.saveScope(scope).catch((err: unknown) => log("saving scope failed", err));
     },
+    hasStoredScope: () => storedScope,
     async load(applyScope) {
       const got = await settings.load().catch((err: unknown) => {
         log("loading settings failed", err);
         return { scope: undefined, toggles: undefined };
       });
-      if (!touched.scope && isScope(got.scope)) await applyScope(got.scope);
+      if (isScope(got.scope)) {
+        storedScope = true;
+        if (!touched.scope) await applyScope(got.scope);
+      }
       if (!touched.toggles && isToggles(got.toggles)) {
         wanted = normalize(got.toggles);
         notify();

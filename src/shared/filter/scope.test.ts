@@ -7,6 +7,7 @@ import {
   matches,
   NOISE_TYPES,
   patternsFor,
+  seedScopeForOrigin,
   type Scope,
 } from "./scope";
 
@@ -174,5 +175,56 @@ describe("isPreflight", () => {
     expect(
       isPreflight({ method: "GET", headers: { "access-control-request-method": "PUT" } }),
     ).toBe(false);
+  });
+});
+
+describe("seedScopeForOrigin", () => {
+  const mustSeed = (url: string): Scope => {
+    const s = seedScopeForOrigin(url);
+    if (!s) throw new Error(`expected scope for ${url}`);
+    return s;
+  };
+
+  it("seeds a regex include for example.com and blocks evil-example.com and subdomains", () => {
+    const s = mustSeed("https://example.com/app/login");
+    expect(s).toEqual({
+      ...DEFAULT_SCOPE,
+      include: [{ pattern: "^https?://example\\.com/", regex: true }],
+    });
+    expect(compileScope(s)).toEqual({ ok: true });
+    expect(matches(s, req("https://example.com/x"))).toBe(true);
+    expect(matches(s, req("http://example.com/x"))).toBe(true);
+    expect(matches(s, req("https://evil-example.com/"))).toBe(false);
+    expect(matches(s, req("https://sub.example.com/"))).toBe(false);
+    expect(matches(s, req("https://exampleXcom/"))).toBe(false);
+  });
+
+  it("preserves port for localhost:8080", () => {
+    const s = mustSeed("http://localhost:8080/api");
+    expect(s.include).toEqual([{ pattern: "^https?://localhost:8080/", regex: true }]);
+    expect(matches(s, req("http://localhost:8080/x"))).toBe(true);
+    expect(matches(s, req("http://localhost:80800/x"))).toBe(false);
+    expect(matches(s, req("http://127.0.0.1:8080/x"))).toBe(false);
+  });
+
+  it("escapes IPv4 and IPv6 hosts", () => {
+    const v4 = mustSeed("http://127.0.0.1:3000/page");
+    expect(v4.include).toEqual([{ pattern: "^https?://127\\.0\\.0\\.1:3000/", regex: true }]);
+    expect(matches(v4, req("http://127.0.0.1:3000/x"))).toBe(true);
+    expect(matches(v4, req("http://127x0x0x1:3000/x"))).toBe(false);
+
+    const v6 = mustSeed("http://[::1]:8080/");
+    expect(v6.include).toEqual([{ pattern: "^https?://\\[::1\\]:8080/", regex: true }]);
+    expect(compileScope(v6)).toEqual({ ok: true });
+    expect(matches(v6, req("http://[::1]:8080/x"))).toBe(true);
+  });
+
+  it("returns undefined for non-http(s) and invalid URLs", () => {
+    expect(seedScopeForOrigin("chrome://settings")).toBeUndefined();
+    expect(seedScopeForOrigin("about:blank")).toBeUndefined();
+    expect(seedScopeForOrigin("data:text/html,hi")).toBeUndefined();
+    expect(seedScopeForOrigin("file:///tmp/x")).toBeUndefined();
+    expect(seedScopeForOrigin("not-a-url")).toBeUndefined();
+    expect(seedScopeForOrigin("")).toBeUndefined();
   });
 });
