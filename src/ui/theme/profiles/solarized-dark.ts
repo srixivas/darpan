@@ -52,6 +52,8 @@ export const solarizedDark: Profile = {
     "pill-idle": "#8c93a1",
     "pill-text": "#949ba8",
     "pill-bin": "#8c93a1",
+    "pill-authn": "#d2b74b",
+    "pill-unauthn": "#8c93a1",
     "marker-intercepted": "#b58900",
     "marker-edited": "#2aa198",
     selected: "#0a3a4a",

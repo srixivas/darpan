@@ -108,6 +108,22 @@ describe("terms", () => {
     expect(run("has:cookie", entry())).toBe(false);
   });
 
+  it("auth: matches the classified state, with aliases", () => {
+    const authn = entry({ auth: { state: "authn", signals: [] } });
+    const plain = entry({ auth: { state: "unauthn", signals: [] } });
+    for (const q of ["auth:yes", "auth:authn", "AUTH:Yes"]) {
+      expect(run(q, authn)).toBe(true);
+      expect(run(q, plain)).toBe(false);
+    }
+    for (const q of ["auth:no", "auth:unauthn", "-auth:yes"]) {
+      expect(run(q, plain)).toBe(true);
+      expect(run(q, authn)).toBe(false);
+    }
+    expect(run("auth:no", entry())).toBe(true);
+    expect(run("auth:no status:2xx", entry({ status: 200 }))).toBe(true);
+    expect(errors("auth:maybe")[0]?.message).toMatch(/Unknown "auth:"/);
+  });
+
   it("has:params looks for a non-empty query string", () => {
     expect(run("has:params", entry())).toBe(true);
     expect(run("has:params", entry({ url: "https://a.test/x" }))).toBe(false);

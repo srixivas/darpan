@@ -47,6 +47,8 @@ export const monochrome: Profile = {
     "pill-idle": "#8f8f8f",
     "pill-text": "#fafafa",
     "pill-bin": "#858585",
+    "pill-authn": "#f5f5f5",
+    "pill-unauthn": "#858585",
     "marker-intercepted": "#d0d0d0",
     "marker-edited": "#d0d0d0",
     selected: "#383838",

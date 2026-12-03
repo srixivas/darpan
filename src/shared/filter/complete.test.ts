@@ -30,6 +30,8 @@ describe("suggest", () => {
   it("offers values for enumerated fields", () => {
     expect(suggest("is:", hosts)).toContain("is:edited");
     expect(suggest("has:b", hosts)).toEqual(["has:body"]);
+    expect(suggest("auth:", hosts)).toEqual(["auth:yes", "auth:authn", "auth:no", "auth:unauthn"]);
+    expect(suggest("au", hosts)).toEqual(["auth:"]);
     expect(suggest("method:p", hosts)).toEqual(["method:POST", "method:PUT", "method:PATCH"]);
   });
 

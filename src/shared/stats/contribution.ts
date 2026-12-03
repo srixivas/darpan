@@ -18,6 +18,8 @@ export type Contribution = {
   /** Start time when the response was a 429. */
   at429: number | null;
   startedAt: number;
+  /** 0 for authn, 1 for unauthn (index into AUTH_ROWS). */
+  auth: 0 | 1;
 };
 
 const HOST = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i;
@@ -52,5 +54,6 @@ export function contribution(e: StatsEntry, sec: number): Contribution {
     lat: e.durationMs === undefined ? -1 : latencyBucket(e.durationMs),
     at429: e.state !== "failed" && e.status === 429 ? e.startedAt : null,
     startedAt: e.startedAt,
+    auth: e.auth?.state === "authn" ? 0 : 1,
   };
 }

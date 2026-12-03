@@ -41,6 +41,8 @@ export const TOKEN_NAMES = [
   "pill-idle",
   "pill-text",
   "pill-bin",
+  "pill-authn",
+  "pill-unauthn",
   "marker-intercepted",
   "marker-edited",
   "selected",

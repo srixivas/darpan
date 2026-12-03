@@ -1,7 +1,11 @@
+import type { AuthResult } from "../../../shared/auth";
 import type { HistorySummaryDto } from "../../../shared/dto";
 import { ROW_HEIGHT } from "../../components/VirtualTable";
 import { Pill } from "../../components/Pill";
 import { formatBytes, formatDuration, formatTime, splitUrl } from "./columns";
+
+/** Rows from before classification existed read as carrying no credentials. */
+const UNKNOWN_AUTH: AuthResult = { state: "unauthn", signals: [] };
 
 const BADGES: Record<string, string> = {
   iframe: "iframe",
@@ -88,6 +92,9 @@ export function HistoryRow({ index, entry: e, top, selected, onSelect, onContext
           text={e.state === "failed" ? (e.error ?? "failed") : (e.status ?? "…")}
         />
       </span>
+      <span role="gridcell" class="c-auth" tabIndex={cellTabIndex}>
+        <Pill kind="auth" value={e.auth ?? UNKNOWN_AUTH} />
+      </span>
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
@@ -121,6 +128,9 @@ export function HistoryHeader() {
       </span>
       <span role="columnheader" class="c-status">
         Status
+      </span>
+      <span role="columnheader" class="c-auth">
+        Auth
       </span>
       <span role="columnheader" class="c-len">
         Length

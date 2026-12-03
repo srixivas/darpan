@@ -12,6 +12,7 @@ export const FIELD_KEYS: readonly string[] = [
   "path",
   "has",
   "is",
+  "auth",
   "in",
   "re",
 ];
