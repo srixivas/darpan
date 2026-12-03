@@ -4,7 +4,14 @@ import { DEFAULT_SCOPE } from "../../shared/filter/scope";
 import { MAX_IDS, MAX_RAW_CHARS, type UiToBg } from "../../shared/messages";
 
 const sent: UiToBg[] = [];
-vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
+const connected = true;
+vi.mock("./bg-client", () => ({
+  send: (m: UiToBg): boolean => {
+    if (!connected) return false;
+    sent.push(m);
+    return true;
+  },
+}));
 
 const { inflight } = await import("./inflight");
 const { bulkConfirm, drafts, elsewhereConfirm, intercept, results, wantResponse } =
@@ -99,6 +106,7 @@ describe("bulk", () => {
       1,
     ]);
     sent.length = 0;
+    inflight.value = new Set(); // the background has not dropped them in this test
     actions.dropMany(many.map((i) => i.id));
     expect(sent).toHaveLength(2);
   });

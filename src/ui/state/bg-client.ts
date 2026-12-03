@@ -7,7 +7,7 @@ import type {
   UiSettingsDto,
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
-import { acceptResult, rollbackInflight } from "./inflight-actions";
+import { acceptResult, onInflightTimeout, rollbackInflight } from "./inflight-actions";
 import { applyQueueDelta, applyQueueState, resetQueueVersion } from "./intercept-state";
 import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
@@ -35,11 +35,15 @@ let attempt = 0;
 let resyncing = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export function send(msg: UiToBg): void {
+/** False when nothing was sent (no port, or it died): the caller must not claim the action. */
+export function send(msg: UiToBg): boolean {
+  if (!port) return false;
   try {
-    port?.postMessage(msg);
+    port.postMessage(msg);
+    return true;
   } catch {
     // The disconnect handler schedules a reconnect; the caller re-requests state after it.
+    return false;
   }
 }
 
@@ -113,7 +117,8 @@ function handle(msg: BgToUi): void {
       break;
     case "error":
       forgetRequest();
-      rollbackInflight(msg.message);
+      // Only an error about specific items puts their rows back; others are about something else.
+      if (msg.ids !== undefined) rollbackInflight(msg.message, msg.ids);
       lastError.value = msg.message;
       break;
   }
@@ -171,6 +176,9 @@ export function startClient(which: Surface = "dashboard"): () => void {
     clearPendingRepeaterSends();
   };
 }
+
+// A forward with no answer is checked against the background's own queue, not assumed lost.
+onInflightTimeout(() => send({ type: "intercept.resync" }));
 
 export function dismissError(): void {
   lastError.value = null;

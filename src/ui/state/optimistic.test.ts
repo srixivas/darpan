@@ -4,11 +4,20 @@ import { DEFAULT_SCOPE } from "../../shared/filter/scope";
 import type { UiToBg } from "../../shared/messages";
 
 const sent: UiToBg[] = [];
-vi.mock("./bg-client", () => ({ send: (m: UiToBg) => void sent.push(m) }));
+let connected = true;
+vi.mock("./bg-client", () => ({
+  send: (m: UiToBg): boolean => {
+    if (!connected) return false;
+    sent.push(m);
+    return true;
+  },
+}));
 
-const { INFLIGHT_TIMEOUT_MS, inflight } = await import("./inflight");
-const { NO_REPLY, acceptResult, rollbackInflight } = await import("./inflight-actions");
-const { drafts, filterText, intercept, results, selectedId } = await import("./intercept-state");
+const { INFLIGHT_TIMEOUT_MS, RESYNC_GRACE_MS, inflight } = await import("./inflight");
+const { NO_REPLY, acceptResult, onInflightTimeout, rollbackInflight } =
+  await import("./inflight-actions");
+const { applyIntercept, drafts, filterText, intercept, results, selectedId, selectedItem } =
+  await import("./intercept-state");
 const { shownIds } = await import("./queue-view");
 const actions = await import("./intercept-actions");
 const { noteUserSelection } = await import("./action-guard");
@@ -45,6 +54,7 @@ function setQueue(ids: string[]): void {
 }
 
 beforeEach(() => {
+  connected = true;
   vi.useFakeTimers();
   noteUserSelection();
   sent.length = 0;
@@ -128,7 +138,7 @@ describe("optimistic forward and drop", () => {
 
   it("rolls back with a no-reply message when nothing answers in time", () => {
     actions.forward(item("a"));
-    vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS + 1);
+    vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS + RESYNC_GRACE_MS + 1);
     expect(shownIds.value).toEqual(["a", "b", "c"]);
     expect(results.value.at(-1)).toMatchObject({ id: "a", ok: false, error: NO_REPLY });
   });
@@ -139,5 +149,82 @@ describe("optimistic forward and drop", () => {
     inflight.value = new Set();
     vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS + 1);
     expect(results.value.filter((r) => !r.ok)).toEqual([]);
+  });
+});
+
+describe("dead connection", () => {
+  it("keeps the row, the selection and the guard free when nothing could be sent", () => {
+    connected = false;
+    actions.forward(item("b"));
+    expect(shownIds.value).toEqual(["a", "b", "c"]);
+    expect(selectedId.value).toBe("b");
+    expect(results.value.at(-1)).toMatchObject({ ok: false, error: actions.NOT_CONNECTED });
+    connected = true;
+    actions.forward(item("b")); // not blocked as a repeat: the first never happened
+    expect(sent).toEqual([{ type: "intercept.forward", id: "b" }]);
+  });
+
+  it("keeps rows for a drop and a bulk drop that could not be sent", () => {
+    connected = false;
+    actions.drop(item("b"));
+    actions.dropMany(["a", "c"]);
+    expect(shownIds.value).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("rollback scope", () => {
+  it("puts back only the named rows, not every waiting one", () => {
+    actions.forwardMany(["a", "c"]);
+    rollbackInflight("Boom", ["a"]);
+    expect(shownIds.value).toEqual(["a", "b"]);
+  });
+
+  it("does not roll back a confirmed forward when its timer would have fired", () => {
+    actions.forward(item("b"));
+    acceptResult({ id: "b", ok: true, warnings: [] });
+    vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS + RESYNC_GRACE_MS + 1);
+    expect(results.value.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it("treats the item leaving the queue as confirmation, even after a slow forward", () => {
+    actions.forward(item("b"));
+    vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS - 1_000);
+    applyIntercept({ state: intercept.value.state, queue: [item("a"), item("c")] });
+    vi.advanceTimersByTime(5_000 + RESYNC_GRACE_MS);
+    expect(results.value.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it("asks the background for its queue before giving up on a silent row", () => {
+    const resync = vi.fn();
+    onInflightTimeout(resync);
+    actions.forward(item("b"));
+    vi.advanceTimersByTime(INFLIGHT_TIMEOUT_MS + 1);
+    expect(resync).toHaveBeenCalledOnce();
+    expect(shownIds.value).toEqual(["a", "c"]);
+  });
+});
+
+describe("hidden rows are never targeted", () => {
+  it("does not select a hidden row when the selected one leaves the queue", () => {
+    setQueue(["a", "b", "c"]);
+    selectedId.value = "b";
+    actions.dropMany(["c"]);
+    // b is released elsewhere; c is still in the raw queue but hidden.
+    applyIntercept({ state: intercept.value.state, queue: [item("a"), item("c")] });
+    expect(selectedId.value).toBe("a");
+    expect(selectedItem()?.id).toBe("a");
+  });
+
+  it("selectedItem ignores a hidden row", () => {
+    selectedId.value = "b";
+    inflight.value = new Set(["b"]);
+    expect(selectedItem()).toBeUndefined();
+  });
+
+  it("a bulk drop sends only the visible ids", () => {
+    actions.forward(item("a"));
+    vi.advanceTimersByTime(301);
+    actions.dropMany(["a", "b"]);
+    expect(sent.at(-1)).toEqual({ type: "intercept.dropMany", ids: ["b"] });
   });
 });

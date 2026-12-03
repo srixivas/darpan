@@ -240,6 +240,7 @@ describe("isBgToUi", () => {
     { type: "entry", entry: null, id: 2 },
     { type: "entry", entry, id: 1 },
     { type: "error", message: "boom" },
+    { type: "error", message: "boom", ids: ["root:1"] },
     {
       type: "intercept.state",
       v: 1,
@@ -263,6 +264,7 @@ describe("isBgToUi", () => {
     { type: "entry", id: 1 },
     { type: "entry", entry: {}, id: 1 },
     { type: "error" },
+    { type: "error", message: "boom", ids: [1] },
     { type: "snapshot", state, entries: [], intercept: 1 },
     { type: "intercept.state", state: intercept.state },
     { type: "intercept.state", state: 1, queue: [] },

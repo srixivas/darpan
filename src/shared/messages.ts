@@ -90,7 +90,8 @@ export type BgToUi =
   | { type: "history"; upserts: HistorySummaryDto[] }
   | { type: "history.cleared" }
   | { type: "entry"; entry: HistoryEntryDto | null; id: number }
-  | { type: "error"; message: string }
+  /** `ids` names the paused items a failed forward/drop was about; without it the error is general. */
+  | { type: "error"; message: string; ids?: string[] }
   /**
    * The whole light queue, at version `v`: after a resync request or when a delta cannot express
    * the change. Changes after it arrive as `intercept.delta` with `v + 1`, `v + 2`, ...
@@ -202,7 +203,11 @@ export function isBgToUi(value: unknown): value is BgToUi {
     case "entry":
       return isInt(value["id"]) && (value["entry"] === null || isEntry(value["entry"]));
     case "error":
-      return typeof value["message"] === "string";
+      return (
+        typeof value["message"] === "string" &&
+        (value["ids"] === undefined ||
+          (Array.isArray(value["ids"]) && value["ids"].every((i) => typeof i === "string")))
+      );
     case "intercept.state":
       return isInt(value["v"]) && isIntercept(value);
     case "intercept.delta":

@@ -84,7 +84,12 @@ export function QueueList() {
   // Stable identity, so memoized rows are not re-rendered by a new callback.
   const onPick = useCallback((e: MouseEvent, item: PausedItemDto) => pick.current(e, item), []);
   const { start, end } = queueWindow(shown.length, view.scrollTop, view.height);
-  const rendered = selectedIndex >= start && selectedIndex < end;
+  const rows = shown.slice(start, end).map((item, i) => ({ item, index: start + i }));
+  // The selected row stays mounted (and so aria-activedescendant valid) even when scrolled away.
+  const picked = shown[selectedIndex];
+  if (picked && (selectedIndex < start || selectedIndex >= end)) {
+    rows.push({ item: picked, index: selectedIndex });
+  }
 
   return (
     <div class="queue">
@@ -177,16 +182,18 @@ export function QueueList() {
         role="listbox"
         aria-label="Paused items"
         aria-multiselectable="true"
-        aria-activedescendant={selected !== null && rendered ? optionId(selected) : undefined}
+        aria-activedescendant={
+          selected !== null && selectedIndex >= 0 ? optionId(selected) : undefined
+        }
         tabIndex={0}
         onKeyDown={onKeyDown}
       >
         <div class="queue-spacer" style={{ height: `${shown.length * QUEUE_ROW_HEIGHT}px` }}>
-          {shown.slice(start, end).map((item, i) => (
+          {rows.map(({ item, index }) => (
             <QueueRow
               key={item.id}
               item={item}
-              index={start + i}
+              index={index}
               size={shown.length}
               selected={item.id === selected}
               checked={checked.has(item.id)}

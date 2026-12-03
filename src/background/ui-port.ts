@@ -133,11 +133,17 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     };
   };
 
+  const failedIds = (msg: { type: string; id?: string; ids?: string[] }): string[] | undefined =>
+    msg.ids ??
+    (msg.type === "intercept.forward" || msg.type === "intercept.drop"
+      ? [msg.id as string]
+      : undefined);
+
   const reportFailure =
-    (port: PortLike) =>
+    (port: PortLike, ids?: string[]) =>
     (err: unknown): void => {
       const message = err instanceof Error ? err.message : String(err);
-      post(port, { type: "error", message });
+      post(port, { type: "error", message, ...(ids !== undefined && { ids }) });
     };
 
   function flush(): void {
@@ -263,7 +269,14 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.dropMany":
       case "intercept.forwardAll":
       case "intercept.draft":
-        handleInterceptMessage(intercept, msg, port, (m) => post(port, m), reportFailure(port));
+        handleInterceptMessage(
+          intercept,
+          msg,
+          port,
+          (m) => post(port, m),
+          // Name the items so only their rows come back in the UI.
+          reportFailure(port, failedIds(msg)),
+        );
         return;
       case "repeater.send":
         repeater

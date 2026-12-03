@@ -8,7 +8,7 @@ import type {
   ResponseMode,
 } from "../../shared/dto";
 import { DEFAULT_SCOPE } from "../../shared/filter/scope";
-import { inflight, removeInflight } from "./inflight";
+import { clearInflightTimers, inflight, removeInflight } from "./inflight";
 import {
   filterQueue,
   pruneDrafts,
@@ -144,6 +144,11 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
   const queueChanged = queue !== prev.queue;
   const state = sameState(prev.state, next.state) ? prev.state : next.state;
   batch(() => {
+    if (fresh && inflight.value.size > 0) {
+      // A new connection shows the queue as it really is; what was sent before it may be lost.
+      clearInflightTimers(inflight.value);
+      inflight.value = new Set();
+    }
     const { requestsPhase: phase, requestsError: error } = next.state;
     if (enablePending.value && (fresh || phase !== "off" || error !== undefined)) {
       enablePending.value = false;
@@ -161,7 +166,12 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
     }
     if (queueChanged || fresh) {
       // Only items the filter shows can become the selection.
-      const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
+      // Rows already forwarded or dropped are hidden from the user, so they can never be picked.
+      const hidden = inflight.value;
+      const visible = (q: PausedItemDto[]) =>
+        filterQueue(q, filterText.value)
+          .filter((i) => !hidden.has(i.id))
+          .map((i) => i.id);
       const nextIds = queue.map((i) => i.id);
       const chosen = selectAfterChange(visible(prev.queue), visible(queue), selectedId.value);
       if (chosen !== selectedId.value) {
@@ -175,10 +185,9 @@ function settle(next: InterceptSnapshotDto, fresh: boolean): void {
       const waiting = inflight.value;
       if (waiting.size > 0) {
         const live = new Set(nextIds);
-        inflight.value = removeInflight(
-          waiting,
-          [...waiting].filter((id) => !live.has(id)),
-        );
+        const gone = [...waiting].filter((id) => !live.has(id));
+        clearInflightTimers(gone);
+        inflight.value = removeInflight(waiting, gone);
       }
     } else {
       wantResponse.value = pruneWanted(queue.map((i) => i.id));
@@ -244,7 +253,8 @@ export function applyQueueDelta(v: number, delta: InterceptDeltaDto): "applied" 
 
 export function selectedItem(): PausedItemDto | undefined {
   const id = selectedId.value;
-  return id === null ? undefined : intercept.value.queue.find((i) => i.id === id);
+  if (id === null || inflight.value.has(id)) return undefined;
+  return intercept.value.queue.find((i) => i.id === id);
 }
 
 /** Changes the filter and moves the selection off anything it now hides. */
