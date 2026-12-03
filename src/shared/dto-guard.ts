@@ -71,7 +71,11 @@ const isAuth = (v: unknown): boolean =>
   v["signals"].every(
     (s) =>
       isObject(s) &&
-      oneOf("authorization", "proxy-authorization", "cookie", "header", "query")(s["kind"]),
+      (s["kind"] === "cookie"
+        ? isNum(s["count"])
+        : s["kind"] === "authorization" || s["kind"] === "proxy-authorization"
+          ? isStr(s["scheme"])
+          : (s["kind"] === "header" || s["kind"] === "query") && isStr(s["name"])),
   );
 
 export const isSummary = (v: unknown): boolean =>

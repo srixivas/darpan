@@ -25,13 +25,16 @@ export function AuthCard({ auth }: { auth: AuthStats }) {
         ))}
       </div>
       <table class="auth-grid" data-testid="auth-grid">
-        <caption>Requests by auth state and status</caption>
+        <caption>
+          Requests by auth state and status. 401 and 403 are also counted in 4xx. Any cookie counts
+          as authn.
+        </caption>
         <thead>
           <tr>
-            <td />
+            <th scope="col">auth</th>
             {AUTH_COLUMNS.map((c) => (
               <th key={c} scope="col">
-                {c}
+                {c === "401" || c === "403" ? `of which ${c}` : c}
               </th>
             ))}
           </tr>

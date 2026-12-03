@@ -22,8 +22,14 @@ export const signalLabels = (r: AuthResult): string[] => r.signals.map(signalLab
 /** The pill text, tooltip and aria-label for a result. */
 export function authSummary(r: AuthResult): { text: string; title: string } {
   const text = r.state === "authn" ? "authn" : "unauthn";
-  return {
-    text,
-    title: r.signals.length === 0 ? "No credentials sent" : signalLabels(r).join(", "),
-  };
+  if (r.signals.length === 0) {
+    return {
+      text,
+      title: r.state === "authn" ? "Requests carrying credentials" : "No credentials sent",
+    };
+  }
+  const note = r.signals.some((s) => s.kind === "cookie")
+    ? ". Any cookie counts; session cookie selection comes with the Credentials panel"
+    : "";
+  return { text, title: signalLabels(r).join(", ") + note };
 }

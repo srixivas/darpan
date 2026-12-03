@@ -23,7 +23,17 @@ describe("auth labels", () => {
           { kind: "cookie", count: 3 },
         ],
       }),
-    ).toEqual({ text: "authn", title: "Bearer, Cookie (3)" });
+    ).toEqual({
+      text: "authn",
+      title:
+        "Bearer, Cookie (3). Any cookie counts; session cookie selection comes with the Credentials panel",
+    });
+    expect(
+      authSummary({ state: "authn", signals: [{ kind: "authorization", scheme: "Bearer" }] }).title,
+    ).toBe("Bearer");
+    expect(authSummary({ state: "authn", signals: [] }).title).toBe(
+      "Requests carrying credentials",
+    );
     expect(authSummary({ state: "unauthn", signals: [] })).toEqual({
       text: "unauthn",
       title: "No credentials sent",

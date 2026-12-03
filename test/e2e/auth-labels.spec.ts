@@ -27,7 +27,7 @@ test("authn and unauthn labels show in History, the filter, the detail pane and 
   await expect(pillOf("plain")).toContainText("unauthn");
   await expect(pillOf("bearer")).toHaveAttribute("data-auth", "authn");
   await expect(pillOf("bearer")).toHaveAccessibleName("authn: Bearer");
-  await expect(pillOf("cookie")).toHaveAccessibleName("authn: Cookie (2)");
+  await expect(pillOf("cookie")).toHaveAccessibleName(/^authn: Cookie \(2\)\. Any cookie counts/);
 
   // The filter grammar.
   await ui.getByTestId("filter-input").fill("auth:no");
