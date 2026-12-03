@@ -42,7 +42,11 @@ export interface UiPortHubDeps {
   collector: Pick<Collector, "entries" | "get" | "onChange" | "clear" | "loadBody">;
   intercept: InterceptControls & Pick<InterceptBinding, "dismissNotice">;
   repeater: Pick<RepeaterEngine, "send">;
-  ui: { get(): UiSettingsDto; setIconAction(mode: IconAction): Promise<void> };
+  ui: {
+    get(): UiSettingsDto;
+    setIconAction(mode: IconAction): Promise<void>;
+    acceptResponsibleUse(version: number): Promise<void>;
+  };
   /** Whether a dashboard tab is open, to wait longer for its port before releasing pauses. */
   dashboardOpen?: () => Promise<boolean>;
   /** Failures nobody awaits; never gets request contents. */
@@ -240,6 +244,11 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
           .catch(reportFailure(port))
           // Even a failed save may have changed the mode, so every surface re-reads it.
           .finally(() => broadcast({ type: "ui.state", ui: deps.ui.get() }));
+        return;
+      case "ui.ackResponsibleUse":
+        deps.ui
+          .acceptResponsibleUse(msg.version)
+          .then(() => broadcast({ type: "ui.state", ui: deps.ui.get() }), reportFailure(port));
         return;
       case "getSnapshot":
         post(port, snapshot(port));

@@ -7,6 +7,7 @@ import type {
   UiSettingsDto,
 } from "../../shared/dto";
 import { PORT_NAME, isBgToUi, type BgToUi, type UiToBg } from "../../shared/messages";
+import { CURRENT_ACK_VERSION } from "../../shared/responsible-use/ack";
 import { acceptResult, onInflightTimeout, rollbackInflight } from "./inflight-actions";
 import { applyQueueDelta, applyQueueState, resetQueueVersion } from "./intercept-state";
 import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
@@ -22,7 +23,11 @@ export const history = signal(emptyStore());
 export const synced = signal(false);
 /** True while the port is open; commands sent while offline would be dropped. */
 export const online = signal(false);
-export const uiSettings = signal<UiSettingsDto>({ iconAction: "popup" });
+export const uiSettings = signal<UiSettingsDto>({
+  iconAction: "popup",
+  responsibleUseAcked: false,
+});
+export const responsibleUsePromptOpen = signal(false);
 export const lastError = signal<string | null>(null);
 /** Latest `entry` reply; the detail pane compares its id with the selection. */
 export const loadedEntry = signal<{ id: number; entry: HistoryEntryDto | null } | null>(null);
@@ -68,7 +73,10 @@ function handle(msg: BgToUi): void {
         history.value = applySnapshot(msg.entries);
         synced.value = true;
         if (msg.intercept) applyQueueState(msg.intercept.v, msg.intercept, true);
-        if (msg.ui) uiSettings.value = msg.ui;
+        if (msg.ui) {
+          uiSettings.value = msg.ui;
+          if (!msg.ui.responsibleUseAcked) responsibleUsePromptOpen.value = true;
+        }
         pluginErrors.value = msg.pluginErrors ?? [];
       });
       emitHistoryChange({ kind: "reset" });
@@ -80,6 +88,7 @@ function handle(msg: BgToUi): void {
       break;
     case "ui.state":
       uiSettings.value = msg.ui;
+      if (msg.ui.responsibleUseAcked) responsibleUsePromptOpen.value = false;
       break;
     case "plugins.errors":
       pluginErrors.value = msg.errors;
@@ -198,4 +207,20 @@ export function clearHistory(): void {
 
 export function setIconAction(mode: IconAction): void {
   send({ type: "ui.setIconAction", mode });
+}
+
+export function acceptResponsibleUse(): void {
+  send({ type: "ui.ackResponsibleUse", version: CURRENT_ACK_VERSION });
+}
+
+export function declineResponsibleUse(): void {
+  responsibleUsePromptOpen.value = false;
+}
+
+export function requestAttach(tabId: number): void {
+  if (!uiSettings.value.responsibleUseAcked) {
+    responsibleUsePromptOpen.value = true;
+    return;
+  }
+  send({ type: "attach", tabId });
 }

@@ -109,6 +109,7 @@ describe("isUiToBg", () => {
     { type: "ui.setIconAction", mode: "popup" },
     { type: "ui.setIconAction", mode: "sidepanel" },
     { type: "ui.setIconAction", mode: "dashboard" },
+    { type: "ui.ackResponsibleUse", version: 1 },
     {
       type: "repeater.send",
       id: "tab-1",
@@ -390,18 +391,33 @@ describe("surface and icon action messages", () => {
     { type: "ui.setIconAction" },
     { type: "ui.setIconAction", mode: "sidePanel" },
     { type: "ui.setIconAction", mode: null },
+    { type: "ui.ackResponsibleUse" },
+    { type: "ui.ackResponsibleUse", version: 0 },
+    { type: "ui.ackResponsibleUse", version: -1 },
+    { type: "ui.ackResponsibleUse", version: 1.5 },
+    { type: "ui.ackResponsibleUse", version: "1" },
   ])("rejects %j", (v) => expect(isUiToBg(v)).toBe(false));
 
   it("accepts ui.state and a snapshot carrying ui settings", () => {
-    expect(isBgToUi({ type: "ui.state", ui: { iconAction: "popup" } })).toBe(true);
     expect(
-      isBgToUi({ type: "snapshot", state, entries: [], ui: { iconAction: "dashboard" } }),
+      isBgToUi({ type: "ui.state", ui: { iconAction: "popup", responsibleUseAcked: true } }),
+    ).toBe(true);
+    expect(
+      isBgToUi({
+        type: "snapshot",
+        state,
+        entries: [],
+        ui: { iconAction: "dashboard", responsibleUseAcked: false },
+      }),
     ).toBe(true);
   });
   it.each([
     { type: "ui.state" },
-    { type: "ui.state", ui: { iconAction: "x" } },
-    { type: "snapshot", state, entries: [], ui: { iconAction: 3 } },
+    { type: "ui.state", ui: { iconAction: "x", responsibleUseAcked: true } },
+    { type: "ui.state", ui: { iconAction: "popup" } },
+    { type: "ui.state", ui: { iconAction: "popup", responsibleUseAcked: "yes" } },
+    { type: "snapshot", state, entries: [], ui: { iconAction: 3, responsibleUseAcked: true } },
+    { type: "snapshot", state, entries: [], ui: { iconAction: "popup" } },
   ])("rejects %j", (v) => expect(isBgToUi(v)).toBe(false));
 });
 

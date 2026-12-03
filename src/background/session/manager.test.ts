@@ -8,7 +8,7 @@ type Handler = (target: CdpTarget, method: string, params?: unknown) => void;
 
 type Extras = Parameters<typeof createSessionManager>[0]["childSetupExtras"];
 
-function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
+function harness(opts: { timeoutMs?: number; extras?: Extras; canAttach?: () => boolean } = {}) {
   const sent: Sent[] = [];
   const handlers = new Set<Handler>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
@@ -50,6 +50,7 @@ function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
     tabs,
     tabEvents,
     ...(opts.extras && { childSetupExtras: opts.extras }),
+    ...(opts.canAttach && { canAttach: opts.canAttach }),
   });
   return {
     sent,
@@ -773,5 +774,42 @@ describe("store writes", () => {
     await Promise.all([a1, a2]);
     await vi.waitFor(() => expect(landed.at(-1)).toEqual({ tabId: 2 }));
     expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 2 });
+  });
+});
+
+describe("canAttach gate", () => {
+  it("refuses attach without changing state or calling debugger.attach when canAttach is false", async () => {
+    let allowed = false;
+    const h = harness({ canAttach: () => allowed });
+    const states: SessionState[] = [];
+    h.manager.onState((s) => states.push(s));
+
+    await expect(h.manager.attach(1)).rejects.toThrow(
+      "Authorized testing acknowledgement required before attaching.",
+    );
+    expect(states).toEqual([]);
+    expect(h.manager.getState()).toEqual({ kind: "detached" });
+    expect(h.attachApi.attach).not.toHaveBeenCalled();
+
+    allowed = true;
+    await h.manager.attach(1);
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 1 });
+    expect(h.attachApi.attach).toHaveBeenCalledWith(1);
+  });
+
+  it("refuses restore when canAttach is false and restores when true", async () => {
+    let allowed = false;
+    const h = harness({ canAttach: () => allowed });
+    vi.mocked(h.store.load).mockResolvedValue({ tabId: 3 });
+
+    await h.manager.restore();
+    expect(h.manager.getState()).toEqual({ kind: "detached" });
+    expect(h.attachApi.attach).not.toHaveBeenCalled();
+    expect(h.store.load).not.toHaveBeenCalled();
+
+    allowed = true;
+    await h.manager.restore();
+    expect(h.manager.getState()).toMatchObject({ kind: "attached", tabId: 3 });
+    expect(h.attachApi.attach).toHaveBeenCalledWith(3);
   });
 });
