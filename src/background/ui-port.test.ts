@@ -42,7 +42,7 @@ const OFF: InterceptState = {
   scope: DEFAULT_SCOPE,
   overflow: 0,
 };
-const emptyIntercept = { state: OFF, queue: [] };
+const emptyIntercept = { v: 1, state: OFF, queue: [] };
 
 function setup() {
   let onConnect!: (p: PortLike) => void;
@@ -146,6 +146,8 @@ function setup() {
     log,
     failQueue: () => (queueFails = true),
     store,
+    queue: () => queue,
+    fireIntercept: () => interceptL(),
     setIntercept: (st: InterceptState, q: PausedItem[]) => {
       interceptState = st;
       queue = q;
@@ -237,21 +239,15 @@ describe("requests", () => {
       { type: "entry", id: 99, entry: null },
     ]);
   });
-  it("clearHistory clears and broadcasts an empty snapshot", () => {
+  it("clearHistory clears and tells every port without resending the queue", () => {
     const h = setup();
     h.store.set(1, mkEntry(1));
     const a = h.connect();
     const b = h.connect();
     a.send({ type: "clearHistory" });
-    const empty = {
-      type: "snapshot",
-      state: { kind: "detached" },
-      entries: [],
-      intercept: emptyIntercept,
-      ui: { iconAction: "popup" },
-    };
-    expect(a.sent).toEqual([empty]);
-    expect(b.sent).toEqual([empty]);
+    expect(h.store.size).toBe(0);
+    expect(a.sent).toEqual([{ type: "history.cleared" }]);
+    expect(b.sent).toEqual([{ type: "history.cleared" }]);
   });
   it("clearHistory drops pending upserts", () => {
     const h = setup();
@@ -430,7 +426,16 @@ describe("intercept", () => {
     expect(c.sent).toEqual([{ type: "error", message: "nope" }]);
   });
 
-  it("broadcasts the state and queue once per burst of changes", async () => {
+  const asState = (m: BgToUi | undefined) => {
+    if (m?.type !== "intercept.state") throw new Error("expected intercept.state");
+    return m;
+  };
+  const asDelta = (m: BgToUi | undefined) => {
+    if (m?.type !== "intercept.delta") throw new Error("expected intercept.delta");
+    return m;
+  };
+
+  it("sends the first change as a light list and later ones as deltas", async () => {
     const h = setup();
     const a = h.connect();
     const b = h.connect();
@@ -441,13 +446,86 @@ describe("intercept", () => {
     // The first change of a quiet period goes out at once, so a toggle feels immediate.
     await vi.advanceTimersByTimeAsync(0);
     expect(a.sent).toHaveLength(1);
-    const msg = a.sent[0];
-    if (msg?.type !== "intercept.state") throw new Error("expected intercept.state");
+    const msg = asState(a.sent[0]);
     expect(msg.state).toEqual(on);
     expect(msg.queue.map((q) => q.id)).toEqual(["root:1", "root:2"]);
-    expect(msg.queue[0]?.raw).toMatch(/^GET \/p HTTP\/1.1/);
+    expect(msg.queue[0]).not.toHaveProperty("raw");
     expect(msg.queue.map((q) => q.hasDraft)).toEqual([false, true]);
     expect(b.sent).toEqual(a.sent);
+
+    await vi.advanceTimersByTimeAsync(200);
+    const q = h.queue();
+    h.setIntercept(on, [...q, paused("root:3")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const delta = asDelta(a.sent[1]);
+    expect(delta.v).toBe(msg.v + 1);
+    expect(delta.upserts.map((u) => u.id)).toEqual(["root:3"]);
+    expect(delta.removed).toEqual([]);
+  });
+
+  it("a delta names removed ids and replaced items, and skips unchanged ones", async () => {
+    const h = setup();
+    const a = h.connect();
+    const one = paused("root:1");
+    const two = paused("root:2");
+    h.setIntercept(OFF, [one, two]);
+    await vi.advanceTimersByTimeAsync(200);
+    const first = asState(a.sent[0]);
+    const twoRev = first.queue[1]?.rev;
+    const edited = { ...one, pausedAt: 99 };
+    h.setIntercept(OFF, [edited, two]);
+    await vi.advanceTimersByTimeAsync(200);
+    const d1 = asDelta(a.sent[1]);
+    expect(d1.upserts.map((u) => u.id)).toEqual(["root:1"]);
+    expect(d1.upserts[0]?.rev).not.toBe(first.queue[0]?.rev);
+    h.setIntercept(OFF, [edited]);
+    await vi.advanceTimersByTimeAsync(200);
+    const d2 = asDelta(a.sent[2]);
+    expect(d2.removed).toEqual(["root:2"]);
+    expect(d2.upserts).toEqual([]);
+    expect(d2.v).toBe(d1.v + 1);
+    expect(twoRev).toBeGreaterThan(0);
+  });
+
+  it("sends a message only when something changed for that port", async () => {
+    const h = setup();
+    const a = h.connect();
+    const one = paused("root:1");
+    h.setIntercept(OFF, [one]);
+    await vi.advanceTimersByTimeAsync(200);
+    h.setIntercept(OFF, [one]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(a.sent).toHaveLength(1);
+  });
+
+  it("falls back to the whole list when a change reorders the queue", async () => {
+    const h = setup();
+    const a = h.connect();
+    const one = paused("root:1");
+    const two = paused("root:2");
+    h.setIntercept(OFF, [one, two]);
+    await vi.advanceTimersByTimeAsync(200);
+    h.setIntercept(OFF, [two, one]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asState(a.sent[1]).queue.map((q) => q.id)).toEqual(["root:2", "root:1"]);
+  });
+
+  it("a draft changing on an unchanged item goes out as an overlay", async () => {
+    const h = setup();
+    const a = h.connect();
+    h.intercept.hasDraft.mockImplementation(() => false);
+    h.setIntercept(OFF, [paused("root:1")]);
+    await vi.advanceTimersByTimeAsync(200);
+    h.intercept.hasDraft.mockImplementation((id: string) => id === "root:1");
+    h.fireIntercept();
+    await vi.advanceTimersByTimeAsync(200);
+    const d = asDelta(a.sent[1]);
+    expect(d.upserts).toEqual([]);
+    expect(d.draftOn).toEqual(["root:1"]);
+    h.intercept.hasDraft.mockImplementation(() => false);
+    h.fireIntercept();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asDelta(a.sent[2]).draftOff).toEqual(["root:1"]);
   });
 
   it("marks only drafts owned by another surface", async () => {
@@ -459,31 +537,25 @@ describe("intercept", () => {
     );
     h.setIntercept(OFF, [paused("root:1")]);
     await vi.advanceTimersByTimeAsync(0);
-    const fromA = a.sent[0];
-    const fromB = b.sent[0];
-    if (fromA?.type !== "intercept.state" || fromB?.type !== "intercept.state") {
-      throw new Error("expected intercept.state");
-    }
-    expect(fromA.queue[0]?.hasDraft).toBe(false);
-    expect(fromB.queue[0]?.hasDraft).toBe(true);
+    expect(asState(a.sent[0]).queue[0]?.hasDraft).toBe(false);
+    expect(asState(b.sent[0]).queue[0]?.hasDraft).toBe(true);
   });
 
   it("changes after a broadcast wait for the 100 ms window and go out as one", async () => {
     const h = setup();
     const a = h.connect();
-    h.setIntercept(OFF, [paused("root:1")]);
+    const one = paused("root:1");
+    h.setIntercept(OFF, [one]);
     await vi.advanceTimersByTimeAsync(0);
     expect(a.sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(40);
-    h.setIntercept(OFF, [paused("root:2")]);
-    h.setIntercept(OFF, [paused("root:3")]);
+    h.setIntercept(OFF, [one, paused("root:2")]);
+    h.setIntercept(OFF, [one, paused("root:2"), paused("root:3")]);
     await vi.advanceTimersByTimeAsync(59);
     expect(a.sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(a.sent).toHaveLength(2);
-    const last = a.sent[1];
-    if (last?.type !== "intercept.state") throw new Error("expected intercept.state");
-    expect(last.queue.map((q) => q.id)).toEqual(["root:3"]);
+    expect(asDelta(a.sent[1]).upserts.map((q) => q.id)).toEqual(["root:2", "root:3"]);
     // Quiet again: the next change goes out at once.
     await vi.advanceTimersByTimeAsync(200);
     h.setIntercept(OFF, []);
@@ -494,16 +566,95 @@ describe("intercept", () => {
   it("a flood of changes is at most one broadcast per 100 ms", async () => {
     const h = setup();
     const a = h.connect();
+    const all: PausedItem[] = [];
     for (let i = 0; i < 1000; i++) {
-      h.setIntercept(OFF, [paused(`root:${i}`)]);
+      all.push(paused(`root:${i}`));
+      h.setIntercept(OFF, [...all]);
       if (i % 100 === 0) await vi.advanceTimersByTimeAsync(10);
     }
     await vi.advanceTimersByTimeAsync(300);
     // About 100 ms of flood: the leading message plus one or two trailing ones.
     expect(a.sent.length).toBeLessThanOrEqual(3);
-    const last = a.sent.at(-1);
-    if (last?.type !== "intercept.state") throw new Error("expected intercept.state");
-    expect(last.queue.map((q) => q.id)).toEqual(["root:999"]);
+    const ids = new Set<string>();
+    for (const m of a.sent) {
+      for (const q of m.type === "intercept.state" ? m.queue : asDelta(m).upserts) ids.add(q.id);
+    }
+    expect(ids.size).toBe(1000);
+  });
+
+  it("answers getRaw with the raw text and the item's revision, and null once it is gone", () => {
+    const h = setup();
+    const c = h.connect();
+    h.setIntercept(OFF, [paused("root:1")]);
+    c.send({ type: "intercept.getRaw", id: "root:1" });
+    const reply = c.sent.find((m) => m.type === "intercept.raw");
+    if (reply?.type !== "intercept.raw") throw new Error("expected intercept.raw");
+    expect(reply.text?.raw).toMatch(/^GET \/p HTTP\/1.1/);
+    expect(reply.text?.id).toBe("root:1");
+    h.setIntercept(OFF, []);
+    c.send({ type: "intercept.getRaw", id: "root:1" });
+    expect(c.sent.at(-1)).toEqual({ type: "intercept.raw", id: "root:1", text: null });
+  });
+
+  it("a getRaw reply carries the revision the row will carry", async () => {
+    const h = setup();
+    const c = h.connect();
+    h.setIntercept(OFF, [paused("root:1")]);
+    c.send({ type: "intercept.getRaw", id: "root:1" });
+    await vi.advanceTimersByTimeAsync(0);
+    const reply = c.sent.find((m) => m.type === "intercept.raw");
+    const row = asState(c.sent.find((m) => m.type === "intercept.state")).queue[0];
+    if (reply?.type !== "intercept.raw") throw new Error("expected intercept.raw");
+    expect(reply.text?.rev).toBe(row?.rev);
+  });
+
+  it("resync answers with the whole list at the next version", async () => {
+    const h = setup();
+    const c = h.connect();
+    h.setIntercept(OFF, [paused("root:1")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = asState(c.sent[0]);
+    c.send({ type: "intercept.resync" });
+    const again = asState(c.sent[1]);
+    expect(again.v).toBe(before.v + 1);
+    expect(again.queue.map((q) => q.id)).toEqual(["root:1"]);
+  });
+
+  it("gives the popup only the first rows, a count and the recent history", async () => {
+    const h = setup();
+    for (let i = 1; i <= 30; i++) h.store.set(i, mkEntry(i, 200));
+    const popup = h.connect({ url: `${UI}popup.html` });
+    popup.send({ type: "hello", surface: "popup" });
+    const full = h.connect();
+    full.send({ type: "hello", surface: "sidepanel" });
+    const items = Array.from({ length: 12 }, (_, i) => paused(`root:${i}`));
+    h.setIntercept(OFF, items);
+    popup.send({ type: "getSnapshot" });
+    full.send({ type: "getSnapshot" });
+    const p = popup.sent.find((m) => m.type === "snapshot");
+    const f = full.sent.find((m) => m.type === "snapshot");
+    if (p?.type !== "snapshot" || f?.type !== "snapshot") throw new Error("expected snapshots");
+    expect(p.entries).toHaveLength(20);
+    expect(p.entries.at(-1)?.id).toBe(30);
+    expect(p.intercept.queue).toHaveLength(5);
+    expect(p.intercept.total).toBe(12);
+    expect(f.entries).toHaveLength(30);
+    expect(f.intercept.queue).toHaveLength(12);
+    expect(f.intercept).not.toHaveProperty("total");
+
+    popup.sent.length = 0;
+    await vi.advanceTimersByTimeAsync(200);
+    h.setIntercept(OFF, [...items, paused("root:99")]);
+    await vi.advanceTimersByTimeAsync(0);
+    // Beyond the first rows only the count moved, which is still worth telling.
+    const m = asState(popup.sent[0]);
+    expect(m.total).toBe(13);
+    expect(m.queue).toHaveLength(5);
+    popup.sent.length = 0;
+    await vi.advanceTimersByTimeAsync(200);
+    h.setIntercept(OFF, [...items, paused("root:99")]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(popup.sent).toEqual([]);
   });
 
   it("records a surface's draft marks under its own port and forgets them when it goes", () => {
@@ -525,6 +676,7 @@ describe("intercept", () => {
     const snap = c.sent.find((m) => m.type === "snapshot");
     if (snap?.type !== "snapshot") throw new Error("expected snapshot");
     expect(snap.intercept.queue.map((q) => q.id)).toEqual(["root:9"]);
+    expect(snap.intercept.queue[0]).not.toHaveProperty("raw");
   });
 
   it("tells the binding once when the first surface arrives and once after the grace period", async () => {

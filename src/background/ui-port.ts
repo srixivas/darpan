@@ -1,9 +1,10 @@
 import { isUiToBg, PORT_NAME, type BgToUi, type UiToBg } from "../shared/messages";
 import { isTrustedUiSender, type SenderLike } from "../shared/trusted-sender";
-import type { HistorySummaryDto, IconAction, UiSettingsDto } from "../shared/dto";
+import type { HistorySummaryDto, IconAction, Surface, UiSettingsDto } from "../shared/dto";
 import { toSummary, type Collector } from "./capture/types";
-import { toEntryDto, toInterceptDto, toStateDto, toSummaryDto } from "./dto-map";
+import { toEntryDto, toStateDto, toSummaryDto } from "./dto-map";
 import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
+import { createQueueSync } from "./queue-sync";
 import type { RepeaterEngine } from "./repeater/types";
 import type { SessionManager } from "./session/manager";
 
@@ -12,6 +13,8 @@ const BATCH_MS = 250;
 export const INTERCEPT_BATCH_MS = 100;
 /** Lets a popup hand over to the side panel without the engine being switched off in between. */
 export const RELEASE_GRACE_MS = 1500;
+/** The popup lists this many recent requests; it never needs the other thousands. */
+export const POPUP_HISTORY_ROWS = 20;
 
 export interface PortLike {
   name: string;
@@ -42,6 +45,8 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   const log = deps.log ?? ((msg, err) => console.warn(`[darpan] ${msg}`, err));
   /** Every trusted port. */
   const ports = new Set<PortLike>();
+  const surfaces = new Map<PortLike, Surface>();
+  const queueSync = createQueueSync<PortLike>(intercept);
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Map<number, HistorySummaryDto>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,6 +56,8 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   /** Forgets a port once, however it went; no surface for the grace period ends interception. */
   function drop(port: PortLike): void {
     if (!ports.delete(port)) return;
+    surfaces.delete(port);
+    queueSync.forget(port);
     // Its unsent edits went with it.
     intercept.forgetDrafts(port);
     if (ports.size > 0) return;
@@ -78,16 +85,17 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
     for (const p of [...ports.keys()]) post(p, msg);
   };
 
-  const interceptDto = (port: PortLike) =>
-    toInterceptDto(intercept.getState(), intercept.queue(), (id) => intercept.hasDraft(id, port));
-
-  const snapshot = (port: PortLike): BgToUi => ({
-    type: "snapshot",
-    state: toStateDto(manager.getState()),
-    entries: collector.entries().map((e) => toSummaryDto(toSummary(e))),
-    intercept: interceptDto(port),
-    ui: deps.ui.get(),
-  });
+  const snapshot = (port: PortLike): BgToUi => {
+    const all = collector.entries();
+    const shown = surfaces.get(port) === "popup" ? all.slice(-POPUP_HISTORY_ROWS) : all;
+    return {
+      type: "snapshot",
+      state: toStateDto(manager.getState()),
+      entries: shown.map((e) => toSummaryDto(toSummary(e))),
+      intercept: queueSync.snapshot(port),
+      ui: deps.ui.get(),
+    };
+  };
 
   const reportFailure =
     (port: PortLike) =>
@@ -109,9 +117,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   function broadcastIntercept(): void {
     if (ports.size === 0) return;
     try {
-      for (const port of [...ports]) {
-        post(port, { type: "intercept.state", ...interceptDto(port) });
-      }
+      queueSync.flush(post);
     } catch (err) {
       log("intercept state broadcast failed", err);
       broadcast({ type: "error", message: err instanceof Error ? err.message : String(err) });
@@ -162,7 +168,8 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
         manager.detach().catch(reportFailure(port));
         return;
       case "hello":
-        // Validated but inert: reserved for per-surface behaviour.
+        surfaces.set(port, msg.surface);
+        queueSync.setSurface(port, msg.surface);
         return;
       case "ui.setIconAction":
         deps.ui
@@ -182,7 +189,17 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "clearHistory":
         collector.clear();
         pending.clear();
-        for (const p of [...ports]) post(p, snapshot(p));
+        broadcast({ type: "history.cleared" });
+        return;
+      case "intercept.getRaw":
+        try {
+          post(port, { type: "intercept.raw", id: msg.id, text: queueSync.rawText(msg.id) });
+        } catch (err) {
+          reportFailure(port)(err);
+        }
+        return;
+      case "intercept.resync":
+        post(port, { type: "intercept.state", ...queueSync.snapshot(port) });
         return;
       case "intercept.set":
       case "intercept.responses":
@@ -239,6 +256,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       return;
     }
     ports.add(port);
+    queueSync.add(port);
     // Within the grace period the binding still counts the previous surface, so nothing to tell it.
     if (releaseTimer === undefined) {
       if (ports.size === 1) intercept.uiConnected();

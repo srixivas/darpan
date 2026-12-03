@@ -5,7 +5,9 @@ import {
   type ForwardResultDto,
   type HistoryEntryDto,
   type HistorySummaryDto,
+  type InterceptDeltaDto,
   type InterceptSnapshotDto,
+  type RawTextDto,
   type RepeaterResultDto,
   type ResponseMode,
   type SessionStateDto,
@@ -18,6 +20,8 @@ import {
   isForwardResult,
   isInt,
   isIntercept,
+  isInterceptDelta,
+  isRawText,
   isObject,
   isRepeaterResult,
   isSessionState,
@@ -58,6 +62,10 @@ export type UiToBg =
   | { type: "intercept.forwardAll" }
   /** This surface now holds (or no longer holds) an unsent edit of a paused item. */
   | { type: "intercept.draft"; id: string; edited: boolean }
+  /** The raw message of one paused item; the queue itself carries none. */
+  | { type: "intercept.getRaw"; id: string }
+  /** The UI missed a queue version: send the whole light queue again. */
+  | { type: "intercept.resync" }
   | {
       type: "repeater.send";
       id: string;
@@ -73,15 +81,22 @@ export type BgToUi =
       type: "snapshot";
       state: SessionStateDto;
       entries: HistorySummaryDto[];
-      intercept: InterceptSnapshotDto;
+      intercept: InterceptSnapshotDto & { v: number };
       ui?: UiSettingsDto;
     }
   | { type: "ui.state"; ui: UiSettingsDto }
   | { type: "history"; upserts: HistorySummaryDto[] }
+  | { type: "history.cleared" }
   | { type: "entry"; entry: HistoryEntryDto | null; id: number }
   | { type: "error"; message: string }
-  /** The full intercept state and queue, on every change (the queue is small). */
-  | ({ type: "intercept.state" } & InterceptSnapshotDto)
+  /**
+   * The whole light queue, at version `v`: after a resync request or when a delta cannot express
+   * the change. Changes after it arrive as `intercept.delta` with `v + 1`, `v + 2`, ...
+   */
+  | ({ type: "intercept.state"; v: number } & InterceptSnapshotDto)
+  | ({ type: "intercept.delta"; v: number } & InterceptDeltaDto)
+  /** Reply to `intercept.getRaw`; `text` is null when the item is no longer paused. */
+  | { type: "intercept.raw"; id: string; text: RawTextDto | null }
   | { type: "intercept.result"; result: ForwardResultDto }
   | { type: "repeater.result"; id: string; result: RepeaterResultDto };
 
@@ -138,6 +153,10 @@ export function isUiToBg(value: unknown): value is UiToBg {
       return isIds(value["ids"]);
     case "intercept.draft":
       return isId(value["id"]) && isBool(value["edited"]);
+    case "intercept.getRaw":
+      return isId(value["id"]);
+    case "intercept.resync":
+      return true;
     case "repeater.send":
       return (
         isRepeaterId(value["id"]) &&
@@ -152,6 +171,9 @@ export function isUiToBg(value: unknown): value is UiToBg {
 
 const isUiSettings = (v: unknown): boolean => isObject(v) && isIconAction(v["iconAction"]);
 
+const isVersionedIntercept = (v: unknown): boolean =>
+  isObject(v) && isInt(v["v"]) && isIntercept(v);
+
 export function isBgToUi(value: unknown): value is BgToUi {
   if (!isObject(value)) return false;
   switch (value["type"]) {
@@ -165,19 +187,25 @@ export function isBgToUi(value: unknown): value is BgToUi {
         Array.isArray(value["entries"]) &&
         value["entries"].every(isSummary) &&
         // Checked only when present: the history part of a snapshot stays usable on its own.
-        isOptional(value["intercept"], isIntercept) &&
+        isOptional(value["intercept"], isVersionedIntercept) &&
         isOptional(value["ui"], isUiSettings)
       );
     case "ui.state":
       return isUiSettings(value["ui"]);
     case "history":
       return Array.isArray(value["upserts"]) && value["upserts"].every(isSummary);
+    case "history.cleared":
+      return true;
     case "entry":
       return isInt(value["id"]) && (value["entry"] === null || isEntry(value["entry"]));
     case "error":
       return typeof value["message"] === "string";
     case "intercept.state":
-      return isIntercept(value);
+      return isInt(value["v"]) && isIntercept(value);
+    case "intercept.delta":
+      return isInt(value["v"]) && isInterceptDelta(value);
+    case "intercept.raw":
+      return isId(value["id"]) && (value["text"] === null || isRawText(value["text"]));
     case "intercept.result":
       return isForwardResult(value["result"]);
     case "repeater.result":

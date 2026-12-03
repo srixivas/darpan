@@ -140,7 +140,7 @@ const isPaused = (v: unknown): boolean =>
   isStr(v["url"]) &&
   isStr(v["resourceType"]) &&
   isNum(v["pausedAt"]) &&
-  isStr(v["raw"]) &&
+  isInt(v["rev"]) &&
   isBool(v["redirect"]) &&
   isBool(v["streaming"]) &&
   isBool(v["hasDraft"]) &&
@@ -169,7 +169,20 @@ export const isIntercept = (v: unknown): boolean =>
   isObject(v) &&
   isInterceptState(v["state"]) &&
   Array.isArray(v["queue"]) &&
-  v["queue"].every(isPaused);
+  v["queue"].every(isPaused) &&
+  opt(v["total"], isInt);
+
+export const isInterceptDelta = (v: unknown): boolean =>
+  isObject(v) &&
+  isInterceptState(v["state"]) &&
+  Array.isArray(v["upserts"]) &&
+  v["upserts"].every(isPaused) &&
+  isStrs(v["removed"]) &&
+  isStrs(v["draftOn"]) &&
+  isStrs(v["draftOff"]);
+
+export const isRawText = (v: unknown): boolean =>
+  isObject(v) && isStr(v["id"]) && isInt(v["rev"]) && isStr(v["raw"]) && opt(v["tooLarge"], isStr);
 
 export const isForwardResult = (v: unknown): boolean =>
   isObject(v) &&
