@@ -32,6 +32,7 @@ Risks, never-hang and CDP constraints, back-compat, files this work owns.
 
 ## Acceptance criteria
 
+- [ ] This request does not involve targeting a system I do not own or am not authorized to test
 - [ ] Testable item (unit / e2e)
 - [ ] Performance threshold, if relevant
 

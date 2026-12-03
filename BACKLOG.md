@@ -9,9 +9,6 @@ picked up; delete it when done.
   (`window.open`, `target=_blank`; match `chrome.tabs.onCreated` by `openerTabId`). Useful for
   OAuth/SSO flows.
 - **Multi-tab capture**: attach to several tabs at once with one merged history tagged by tab.
-- **Match & replace rules** for requests and responses.
-- **Intruder-lite**: replay one request with a payload list; low default rate, concurrency 1,
-  auto-pause on 429.
 - **WebSocket frames** via `Network.webSocketFrame*` events.
 - **Comparer**: side-by-side diff of two responses.
 - **Notes and color highlights** on history rows.
@@ -82,5 +79,4 @@ picked up; delete it when done.
 - **Chrome Web Store** publishing (unlisted first): developer account, privacy policy, listing
   assets, review of the `debugger` permission; automated upload via OAuth secrets in Actions.
 
-- Choose a license and add `LICENSE` (package.json is `UNLICENSED` for now).
 - Write `DECISIONS.md` (README done).
