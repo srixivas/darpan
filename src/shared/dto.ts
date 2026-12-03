@@ -194,3 +194,9 @@ export const SURFACES = ["dashboard", "sidepanel", "popup"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 export type UiSettingsDto = { iconAction: IconAction; responsibleUseAcked: boolean };
+
+export type PluginErrorDto = {
+  pluginId: string;
+  message: string;
+  at: number;
+};

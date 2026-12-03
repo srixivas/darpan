@@ -188,6 +188,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     now: deps.now,
     tabId: deps.tabId,
     state: () => ({ requests: requests && !stopped, responses: responses(), scope }),
+    isLiveTarget: (target) =>
+      deps
+        .sessions()
+        .some(
+          (s) =>
+            sameTab(s.target, target) && (s.target.sessionId ?? undefined) === target.sessionId,
+        ),
+    ...(deps.plugins !== undefined && { plugins: deps.plugins }),
   });
 
   const forwarders = createForwarders({

@@ -3,6 +3,8 @@ import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
 import type { Body } from "../../shared/http";
+import { applyPluginTransform, toPauseTransformInput } from "../plugins/apply";
+import type { PluginHost } from "../plugins/host";
 import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
 import { DEFAULT_MAX_QUEUE, type PausedQueue } from "./queue";
@@ -27,6 +29,8 @@ export type PauseContext = {
   now(): number;
   tabId(): number | null;
   state(): { requests: boolean; responses: boolean; scope: Scope };
+  isLiveTarget?: (target: CdpTarget) => boolean;
+  plugins?: Pick<PluginHost, "hasPlugins" | "transformPause">;
 };
 
 function setCookiesOf(extra: { headers: Record<string, string> } | undefined): string[] {
@@ -60,6 +64,8 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
   // Flags spent on a redirect, waiting for the follow-up hop (`redirectedRequestId`, P3b Q9).
   const carried = new BoundedSet<string>(MAX_FLAGS);
   const reads = new Map<string, Promise<void>>();
+  let forgetEpoch = 0;
+  const sessionEpoch = new Map<string, number>();
 
   ctx.collector.onInitiator((ev, initiator) => {
     const items = queue.items().filter((i) => i.networkId === ev.requestId && isOurs(i.target));
@@ -138,6 +144,13 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
         }
         const { body, stuck } = await loadResponseBody(cdp, item);
         setBody(item.id, body, stuck);
+        if (ctx.plugins?.hasPlugins && !stuck && body.unavailable === undefined) {
+          const updated = queue.get(item.id);
+          if (updated) {
+            const edit = await ctx.plugins.transformPause(toPauseTransformInput(updated));
+            if (edit) queue.update(item.id, (cur) => applyPluginTransform(cur, edit));
+          }
+        }
       })
       .finally(() => reads.delete(item.id));
     reads.set(item.id, read);
@@ -186,12 +199,51 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
       } else if (item.response?.body) {
         item.readPending = true; // its save is queued with the item, before the read starts
       }
-      queue.add(item);
-      if (item.redirect && want.flagged) carried.add(pausedId(target.sessionId, p.requestId));
-      if (item.readPending) startRead(item);
+      // Fast-path when no plugins are registered: zero async overhead or latency.
+      if (!ctx.plugins?.hasPlugins || item.readPending) {
+        queue.add(item);
+        if (item.redirect && want.flagged) carried.add(pausedId(target.sessionId, p.requestId));
+        if (item.readPending) startRead(item);
+        return;
+      }
+      void queueWithPlugins(target, p, item, response, want.flagged);
     } catch (err) {
       log("queueing a pause failed; continuing it", err);
       queue.remove((i) => i.id === id);
+      continueNow(target, p);
+    }
+  }
+
+  async function queueWithPlugins(
+    target: CdpTarget,
+    p: Protocol.Fetch.RequestPausedEvent,
+    item: PausedItem,
+    response: boolean,
+    flagged: boolean,
+  ): Promise<void> {
+    const epoch = forgetEpoch;
+    const sEpoch = target.sessionId !== undefined ? (sessionEpoch.get(target.sessionId) ?? 0) : 0;
+    try {
+      const edit = await ctx.plugins?.transformPause(toPauseTransformInput(item));
+      const forgottenAll = forgetEpoch !== epoch;
+      const forgottenSession =
+        target.sessionId !== undefined && (sessionEpoch.get(target.sessionId) ?? 0) !== sEpoch;
+      const liveFlagged = flagged && !forgottenAll && !forgottenSession;
+      const live = !forgottenSession && (ctx.isLiveTarget?.(target) ?? true);
+      const { requests, responses } = ctx.state();
+      const stillWanted =
+        isOurs(target) && live && (response ? liveFlagged || responses : requests);
+      if (!stillWanted) return continueNow(target, p);
+      if (queue.full(response && liveFlagged ? FLAGGED_RESERVE : 0)) {
+        queue.overflowed();
+        return continueNow(target, p);
+      }
+      const finalItem = edit ? applyPluginTransform(item, edit) : item;
+      queue.add(finalItem);
+      if (finalItem.redirect && liveFlagged) carried.add(pausedId(target.sessionId, p.requestId));
+    } catch (err) {
+      log("queueing a pause failed; continuing it", err);
+      queue.remove((i) => i.id === item.id);
       continueNow(target, p);
     }
   }
@@ -201,6 +253,8 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
     settled: (id) => reads.get(id) ?? Promise.resolve(),
     flags,
     forget(sessionId) {
+      if (sessionId === undefined) forgetEpoch++;
+      else sessionEpoch.set(sessionId, (sessionEpoch.get(sessionId) ?? 0) + 1);
       for (const set of [flags, carried]) {
         if (sessionId === undefined) set.clear();
         else for (const key of set) if (key.startsWith(`${sessionId}:`)) set.delete(key);

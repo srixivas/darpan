@@ -5,6 +5,8 @@ import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
 import type { HttpRequest, HttpResponse } from "../../shared/http";
 import type { RequestInitiator } from "../../shared/initiator";
+import type { PauseTransformResult } from "../../shared/plugin/types";
+import type { PluginHost } from "../plugins/host";
 
 export type Stage = "request" | "response";
 
@@ -35,6 +37,8 @@ export type PausedItem = {
   readPending?: boolean;
   /** How Chrome initiated this request, when correlated from capture. */
   initiator?: RequestInitiator;
+  /** Edits applied by a registered plugin on pause. */
+  pluginTransform?: PauseTransformResult;
 };
 
 export type InterceptState = {
@@ -157,4 +161,6 @@ export type InterceptDeps = {
   writeIntervalMs?: number;
   /** Failures nobody awaits. Gets the CDP method and error only, never request/response contents. */
   log?: (msg: string, err: unknown) => void;
+  /** Optional plugin host for pause-time transforms. */
+  plugins?: Pick<PluginHost, "hasPlugins" | "transformPause">;
 };

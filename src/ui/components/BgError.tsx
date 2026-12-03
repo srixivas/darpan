@@ -1,3 +1,4 @@
+import { PluginStatus } from "../plugins";
 import { send, dismissError, lastError, requestAttach, session } from "../state/bg-client";
 import { intercept } from "../state/intercept-state";
 
@@ -34,6 +35,7 @@ export function BgError() {
           </button>
         </span>
       )}
+      <PluginStatus onDismiss={send} />
     </>
   );
 }

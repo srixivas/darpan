@@ -7,6 +7,7 @@ import { toEntryDto, toStateDto, toSummaryDto } from "./dto-map";
 import type { InterceptBinding } from "./intercept-binding";
 import { handleInterceptMessage, type InterceptControls } from "./intercept-handlers";
 import { createQueueSync } from "./queue-sync";
+import type { PluginHost } from "./plugins/host";
 import type { RepeaterEngine } from "./repeater/types";
 import type { SessionManager } from "./session/manager";
 
@@ -50,6 +51,8 @@ export interface UiPortHubDeps {
   dashboardOpen?: () => Promise<boolean>;
   /** Failures nobody awaits; never gets request contents. */
   log?: (msg: string, err: unknown) => void;
+  /** Optional plugin host for surfacing plugin errors to UI state. */
+  plugins?: Pick<PluginHost, "errors" | "dismissErrors" | "onErrors">;
 }
 
 /** Owns the UI ports: trust check, request handling, state fan-out and throttled history batches. */
@@ -128,12 +131,14 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
   const snapshot = (port: PortLike): BgToUi => {
     const all = collector.entries();
     const shown = surfaces.get(port) === "popup" ? all.slice(-POPUP_HISTORY_ROWS) : all;
+    const pluginErrs = deps.plugins?.errors();
     return {
       type: "snapshot",
       state: toStateDto(manager.getState()),
       entries: shown.map((e) => toSummaryDto(toSummary(e))),
       intercept: queueSync.snapshot(port),
       ui: deps.ui.get(),
+      ...(pluginErrs && pluginErrs.length > 0 && { pluginErrors: [...pluginErrs] }),
     };
   };
 
@@ -254,6 +259,9 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "notice.dismiss":
         intercept.dismissNotice();
         return;
+      case "plugins.dismissErrors":
+        deps.plugins?.dismissErrors();
+        return;
       case "clearHistory":
         collector.clear();
         pending.clear();
@@ -319,6 +327,13 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
           );
         return;
     }
+  }
+
+  const { plugins } = deps;
+  if (plugins) {
+    plugins.onErrors(() => {
+      broadcast({ type: "plugins.errors", errors: [...plugins.errors()] });
+    });
   }
 
   deps.ports.onConnect((port) => {
