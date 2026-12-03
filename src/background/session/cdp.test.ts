@@ -234,3 +234,98 @@ describe("onDetach", () => {
     expect(detaches.size).toBe(0);
   });
 });
+
+describe("single dispatcher", () => {
+  it("registers exactly one chrome listener and routes each event by method", () => {
+    const { api, events } = fakeApi();
+    const cdp = createCdp(api);
+    const methods = ["Network.requestWillBeSent", "Network.loadingFinished", "Fetch.requestPaused"];
+    const hits = methods.map(() => vi.fn());
+    methods.forEach((m, i) => cdp.on(m as "Network.loadingFinished", hits[i] as never));
+    cdp.on("Network.loadingFinished", vi.fn());
+    expect(events.size).toBe(1);
+    const [listener] = [...events];
+    for (let i = 0; i < 1000; i++) listener?.(tab, methods[i % 3] as string, {});
+    expect(hits.map((h) => h.mock.calls.length)).toEqual([334, 333, 333]);
+  });
+
+  it("drops the chrome listener when the last handler leaves and re-adds on demand", () => {
+    const { api, events } = fakeApi();
+    const cdp = createCdp(api);
+    const a = cdp.on("Network.requestWillBeSent", vi.fn());
+    const b = cdp.on("Network.loadingFinished", vi.fn());
+    a();
+    a();
+    expect(events.size).toBe(1);
+    b();
+    expect(events.size).toBe(0);
+    const h = vi.fn();
+    cdp.on("Network.requestWillBeSent", h);
+    expect(events.size).toBe(1);
+    for (const l of events) l(tab, "Network.requestWillBeSent", {});
+    expect(h).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores events nobody subscribed to", () => {
+    const { api, events } = fakeApi();
+    createCdp(api).on("Network.requestWillBeSent", vi.fn());
+    expect(() => {
+      for (const l of events) l(tab, "Page.frameNavigated", {});
+    }).not.toThrow();
+  });
+});
+
+describe("body fetch limiting", () => {
+  it("caps in-flight body fetches and never queues Fetch.continue behind them", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const release: (() => void)[] = [];
+    const { api } = fakeApi((_t, method) => {
+      if (method !== "Network.getResponseBody") return Promise.resolve({});
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      return new Promise((r) =>
+        release.push(() => {
+          inFlight--;
+          r({ body: "", base64Encoded: false });
+        }),
+      );
+    });
+    const cdp = createCdp(api, { bodyConcurrency: 4, bodyBacklog: 1000, timeoutMs: 60_000 });
+    const bodies = Array.from({ length: 300 }, (_, i) =>
+      cdp.send(tab, "Network.getResponseBody", { requestId: `r${i}` }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    await expect(cdp.send(tab, "Fetch.continueRequest", { requestId: "p" })).resolves.toEqual({});
+    expect(peak).toBe(4);
+    while (release.length > 0 || inFlight > 0) {
+      release.shift()?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await Promise.all(bodies);
+    expect(peak).toBe(4);
+  });
+
+  it("rejects body fetches beyond the backlog as a CdpError", async () => {
+    const { api } = fakeApi(() => new Promise(() => {}));
+    const cdp = createCdp(api, { bodyConcurrency: 1, bodyBacklog: 1, timeoutMs: 60_000 });
+    void cdp.send(tab, "Network.getResponseBody", { requestId: "a" }).catch(() => {});
+    void cdp.send(tab, "Network.getResponseBody", { requestId: "b" }).catch(() => {});
+    await expect(cdp.send(tab, "Network.getResponseBody", { requestId: "c" })).rejects.toThrow(
+      /Network\.getResponseBody: too many pending/,
+    );
+  });
+
+  it("limits each target on its own", async () => {
+    const { api } = fakeApi(() => new Promise(() => {}));
+    const cdp = createCdp(api, { bodyConcurrency: 1, bodyBacklog: 0, timeoutMs: 60_000 });
+    void cdp.send({ tabId: 1 }, "Network.getResponseBody", { requestId: "a" }).catch(() => {});
+    void cdp
+      .send({ tabId: 1, sessionId: "s" }, "Network.getResponseBody", { requestId: "b" })
+      .catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.sendCommand).toHaveBeenCalledTimes(2);
+  });
+});

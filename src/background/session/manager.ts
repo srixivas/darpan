@@ -48,7 +48,8 @@ export function createSessionManager(deps: {
   const { cdp, attachApi, store, tabs, childSetupExtras } = deps;
   let state: SessionState = { kind: "detached" };
   let tabId: number | null = null;
-  let children: ChildTarget[] = [];
+  // Keyed by sessionId: contextOf runs for every captured request.
+  let children = new Map<string, ChildTarget>();
   const listeners = new Set<(s: SessionState) => void>();
   // The running attach, so a repeated attach of the same tab joins it instead of attaching twice.
   let inflight: { id: number; promise: Promise<void> } | null = null;
@@ -83,7 +84,7 @@ export function createSessionManager(deps: {
   }
 
   function publishAttached(id: number, info: { title: string; url: string }): void {
-    set({ kind: "attached", tabId: id, ...info, children: [...children] });
+    set({ kind: "attached", tabId: id, ...info, children: [...children.values()] });
   }
 
   // Best-effort cleanup: failures such as "not attached" are expected and intentionally ignored.
@@ -120,7 +121,7 @@ export function createSessionManager(deps: {
       await releaseTab(id);
       if (gen !== epoch) return { status: "stale" };
       tabId = null;
-      children = [];
+      children = new Map();
       await persist(null);
       if (gen !== epoch) return { status: "stale" };
       return { status: "failed", err };
@@ -150,7 +151,7 @@ export function createSessionManager(deps: {
     const gen = ++epoch;
     const previous = tabId;
     tabId = id;
-    children = [];
+    children = new Map();
     set({ kind: "attaching", tabId: id });
     if (previous !== null && previous !== id) await releaseTab(previous);
     if (gen !== epoch) return;
@@ -168,7 +169,7 @@ export function createSessionManager(deps: {
     const gen = ++epoch;
     const id = tabId;
     tabId = null;
-    children = [];
+    children = new Map();
     if (id !== null) await releaseTab(id);
     if (gen !== epoch) return;
     await persist(null).catch(noop);
@@ -185,7 +186,7 @@ export function createSessionManager(deps: {
     const gen = ++epoch;
     const id = rec.tabId;
     tabId = id;
-    children = [];
+    children = new Map();
     set({ kind: "attaching", tabId: id });
     const result = await bringUp(id, gen, () => attachOrAdopt(id));
     if (result.status === "failed") set({ kind: "detached" });
@@ -204,7 +205,7 @@ export function createSessionManager(deps: {
       void setupChild(cdp, target.tabId, sessionId, targetInfo.type, extras);
     }
     if (!isOurTab(target)) return;
-    children.push({ sessionId, type: targetInfo.type, url: targetInfo.url });
+    children.set(sessionId, { sessionId, type: targetInfo.type, url: targetInfo.url });
     if (state.kind === "attached" && tabId !== null) {
       publishAttached(tabId, { title: state.title, url: state.url });
     }
@@ -212,7 +213,7 @@ export function createSessionManager(deps: {
 
   cdp.on("Target.detachedFromTarget", (target, params) => {
     if (!isOurTab(target) || tabId === null) return;
-    children = children.filter((c) => c.sessionId !== params.sessionId);
+    children.delete(params.sessionId);
     if (state.kind === "attached") publishAttached(tabId, { title: state.title, url: state.url });
   });
 
@@ -221,7 +222,7 @@ export function createSessionManager(deps: {
     if (target.sessionId || !isOurTab(target)) return;
     epoch++;
     tabId = null;
-    children = [];
+    children = new Map();
     set({ kind: "detached", reason: "tab-closed" });
     persist(null).catch(noop);
   });
@@ -232,7 +233,7 @@ export function createSessionManager(deps: {
     restore,
     contextOf(sessionId) {
       if (sessionId === undefined) return "page";
-      const type = children.find((c) => c.sessionId === sessionId)?.type;
+      const type = children.get(sessionId)?.type;
       return type !== undefined && CHILD_CONTEXTS.has(type) ? (type as ContextType) : "other";
     },
     getState: () => state,
@@ -241,7 +242,10 @@ export function createSessionManager(deps: {
       const id = tabId;
       return [
         { target: { tabId: id }, type: "page" },
-        ...children.map((c) => ({ target: { tabId: id, sessionId: c.sessionId }, type: c.type })),
+        ...[...children.values()].map((c) => ({
+          target: { tabId: id, sessionId: c.sessionId },
+          type: c.type,
+        })),
       ];
     },
     onState(l) {
