@@ -16,7 +16,6 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | 7   | Stable Intercept actions and Forward/Forward all hierarchy        | #62          | open   |
 | 9   | UI-event and JS response-consumer tracing spike                   | #64          | open   |
 | 10  | Responsive spacing and density across surfaces                    | #47          | open   |
-| 11  | Darpan medallion and pending animation                            | #56          | open   |
 
 Site map (#17) provides the drill-in structure for researcher conversations (#45). Search (#22) should share the scoped query model. Initiator display (#63) uses current CDP metadata; the tracing spike (#64) explores deeper attribution without claiming a UI event or expected JS response prematurely.
 Smaller ideas and deferred work live in `BACKLOG.md`.

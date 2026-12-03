@@ -64,3 +64,21 @@
   height: 14px;
   border-radius: 2px;
 }
+
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.about-brand p:first-child {
+  margin-top: 0;
+}
+
+.about-medallion {
+  display: block;
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  object-fit: contain;
+}

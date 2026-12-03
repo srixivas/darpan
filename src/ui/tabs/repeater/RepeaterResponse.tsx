@@ -114,7 +114,12 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
       )}
 
       {sending && !result ? (
-        <div class="detail-empty" data-testid="repeater-loading" role="status">
+        <div class="detail-empty rep-loading" data-testid="repeater-loading" role="status">
+          <span
+            class="rep-pending-medallion"
+            data-testid="repeater-pending-medallion"
+            aria-hidden="true"
+          />
           Sending request…
         </div>
       ) : !result ? (
