@@ -56,6 +56,7 @@ function harness(opts: { stored?: Stored; restoreTo?: number; loadGate?: Promise
     requests: false,
     requestsPhase: "off",
     seq: 0,
+    uncovered: 0,
     responses: false,
     responseMode: "off",
     scope: DEFAULT_SCOPE,
@@ -477,9 +478,9 @@ describe("request phases", () => {
     expect(h.binding.getState()).toMatchObject({ requests: true, requestsPhase: "on" });
   });
 
-  it("drops the wish when the engine could not enable, so nothing stays enabling", async () => {
+  it("keeps the wish when the engine could not enable, and shows the failure", async () => {
     const h = await attachedHarness();
-    h.engine.setEnabled.mockImplementationOnce(async () => {
+    h.engine.setEnabled.mockImplementation(async () => {
       h.setEngineState({ requests: false, requestsPhase: "off", requestsError: "no debugger" });
     });
     await h.binding.setEnabled(true);
@@ -488,6 +489,7 @@ describe("request phases", () => {
       requestsPhase: "off",
       requestsError: "no debugger",
     });
+    expect(h.saved.at(-1)).toEqual(["toggles", expect.objectContaining({ requests: true })]);
   });
 
   it("shows a wish to turn off as disabling while the engine is still on", async () => {

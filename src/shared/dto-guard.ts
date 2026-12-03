@@ -156,6 +156,8 @@ const isInterceptState = (v: unknown): boolean =>
   isBool(v["requests"]) &&
   oneOf(...REQUESTS_PHASES)(v["requestsPhase"]) &&
   isInt(v["seq"]) &&
+  isInt(v["uncovered"]) &&
+  v["uncovered"] >= 0 &&
   opt(v["requestsError"], isStr) &&
   isBool(v["responses"]) &&
   isResponseMode(v["responseMode"]) &&

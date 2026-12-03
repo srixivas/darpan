@@ -41,6 +41,11 @@ export function RequestsToggle({ onEnable }: { onEnable?: () => void }) {
           {note}
         </span>
       )}
+      {state.requestsPhase === "on" && state.uncovered > 0 && (
+        <span class="note warn" aria-live="polite" data-testid="intercept-uncovered">
+          Intercepting · {state.uncovered} {state.uncovered === 1 ? "frame" : "frames"} not covered
+        </span>
+      )}
       {state.requestsError !== undefined && state.requestsPhase === "off" && (
         <span class="note warn" role="alert" data-testid="intercept-error">
           Could not enable interception: {state.requestsError}

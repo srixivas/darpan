@@ -400,10 +400,24 @@ describe("fetch dispatcher coordination", () => {
 });
 
 describe("strict Intercept enable through the dispatcher", () => {
-  it("fails the enable when a child session rejects Fetch.enable, and undoes it", async () => {
+  it("keeps the enable on and counts a child that rejects Fetch.enable as uncovered", async () => {
     const h = setup();
     h.setCommand(async (s) => {
       if (s.method === "Fetch.enable" && s.target.sessionId === "F1") throw new Error("gone");
+      return {};
+    });
+    await h.intercept.setEnabled(true);
+    expect(h.intercept.getState()).toMatchObject({
+      requests: true,
+      requestsPhase: "on",
+      uncovered: 1,
+    });
+  });
+
+  it("fails the enable when the root rejects it", async () => {
+    const h = setup();
+    h.setCommand(async (s) => {
+      if (s.method === "Fetch.enable" && !s.target.sessionId) throw new Error("gone");
       return {};
     });
     await h.intercept.setEnabled(true);
@@ -412,7 +426,6 @@ describe("strict Intercept enable through the dispatcher", () => {
       requestsPhase: "off",
       requestsError: "gone",
     });
-    expect(h.sent.filter((s) => s.method === "Fetch.disable").length).toBeGreaterThan(0);
   });
 
   it("enables normally when every session accepts", async () => {

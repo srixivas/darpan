@@ -74,6 +74,8 @@ export type InterceptStateDto = {
   requestsPhase: RequestsPhase;
   /** Grows with every state change; a snapshot older than one already shown is stale. */
   seq: number;
+  /** Frames or workers Fetch could not be enabled on while the root is; they are not intercepted. */
+  uncovered: number;
   /** Why the last enable failed. */
   requestsError?: string;
   responses: boolean;

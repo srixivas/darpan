@@ -18,6 +18,7 @@ const snap = (
     requests: requestsPhase === "on" || requestsPhase === "disabling",
     requestsPhase,
     seq,
+    uncovered: 0,
     ...(requestsError !== undefined && { requestsError }),
     responses: false,
     responseMode: "marked",

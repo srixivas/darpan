@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { continueAt, terminate } from "./intercept/release";
 import { createSerial } from "./intercept/serial";
-import { CHILD_FETCH_TYPES, fetchTargets, liveFailure } from "./intercept/targets";
+import { CHILD_FETCH_TYPES, fetchTargets, enableOutcome } from "./intercept/targets";
 import type { FetchPauseHandler, InterceptFetchBridge } from "./intercept/types";
 import type { MarkerSecret } from "./repeater/marker-secret";
 import { MARKER_PARAM } from "./repeater/request";
@@ -73,7 +73,8 @@ export function createFetchDispatcher(deps: {
   let interceptPatterns: Protocol.Fetch.RequestPattern[] = [];
   let repeaterPatterns: Protocol.Fetch.RequestPattern[] = [];
 
-  async function applyNow(requireRoot: boolean, strict = false): Promise<void> {
+  /** Returns the ids of attached children whose Fetch.enable failed (strict mode only). */
+  async function applyNow(requireRoot: boolean, strict = false): Promise<string[]> {
     const list = mergePatterns(interceptPatterns, repeaterPatterns);
     const targets = fetchTargets(deps.sessions());
     if (list.length > 0) {
@@ -84,11 +85,14 @@ export function createFetchDispatcher(deps: {
       if (requireRoot && results[0]?.status === "rejected") {
         throw results[0].reason;
       }
-      const failed = strict ? liveFailure(targets, results, deps.sessions()) : undefined;
-      if (failed) throw failed.reason;
-      return;
+      if (!strict) return [];
+      const outcome = enableOutcome(targets, results, deps.sessions());
+      if (outcome.rootFailure) throw outcome.rootFailure.reason;
+      for (const c of outcome.uncovered) log(`Fetch.enable failed on a ${c.type} child`, c.reason);
+      return outcome.uncovered.map((c) => c.id);
     }
     await Promise.allSettled(targets.map((t) => cdp.send(t, "Fetch.disable")));
+    return [];
   }
 
   /** The secret, waiting briefly for its first load; null if it never arrives (nothing may hang). */
@@ -147,7 +151,7 @@ export function createFetchDispatcher(deps: {
       reapply() {
         return serial(() =>
           mergePatterns(interceptPatterns, repeaterPatterns).length > 0
-            ? applyNow(false)
+            ? applyNow(false).then(() => undefined)
             : Promise.resolve(),
         );
       },
@@ -169,7 +173,7 @@ export function createFetchDispatcher(deps: {
       },
       sync(patterns, opts) {
         repeaterPatterns = patterns;
-        return serial(() => applyNow(opts?.requireRoot === true));
+        return serial(async () => void (await applyNow(opts?.requireRoot === true)));
       },
       clearLocal() {
         repeaterPatterns = [];

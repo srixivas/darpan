@@ -49,6 +49,7 @@ export const intercept = signal<InterceptSnapshotDto>({
     requests: false,
     requestsPhase: "off",
     seq: 0,
+    uncovered: 0,
     responses: false,
     responseMode: "marked",
     scope: DEFAULT_SCOPE,

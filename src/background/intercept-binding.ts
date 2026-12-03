@@ -71,12 +71,6 @@ export function bindIntercept(deps: {
     const tab = attachedTab();
     const relisted = on && tab !== null && (await relist(tab));
     await engine.setEnabled(on);
-    // A failed enable is not what the user wished any more: drop the wish unless a newer toggle
-    // replaced it, so the UI shows the real state and error instead of waiting forever.
-    if (on && engine.getState().requestsError !== undefined && wish.get().requests) {
-      wish.set({ ...wish.get(), requests: false });
-      return;
-    }
     // Relisted children are set up as their attachedToTarget events arrive. One handled before
     // the stage was on got no Fetch.enable extra, and one recorded after the enable read the
     // session list was missed by it; a second apply reaches every child recorded by now.
@@ -104,8 +98,14 @@ export function bindIntercept(deps: {
       return { ...e, ...w, requestsPhase: w.requests ? "on" : "off", seq };
     }
     const engineWants = e.requestsPhase === "on" || e.requestsPhase === "enabling";
+    // A failed enable keeps the wish (a later attach retries it) but is shown as it is: off.
+    const failed = e.requestsPhase === "off" && e.requestsError !== undefined;
     const phase =
-      w.requests === engineWants ? e.requestsPhase : w.requests ? "enabling" : "disabling";
+      failed || w.requests === engineWants
+        ? e.requestsPhase
+        : w.requests
+          ? "enabling"
+          : "disabling";
     return {
       ...e,
       responses: w.responses,

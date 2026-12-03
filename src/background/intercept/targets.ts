@@ -27,23 +27,39 @@ export const fetchPatterns = (
 
 const idOf = (t: CdpTarget): string => t.sessionId ?? "root";
 
-/** Stable key of the sessions that need Fetch; a change while enabling means a child was missed. */
-export const targetsKey = (sessions: Array<{ target: CdpTarget; type: string }>): string =>
-  fetchTargets(sessions).map(idOf).sort().join(",");
+/** Ids of the sessions that need Fetch, sorted; a change while enabling means a child was missed. */
+export const targetIds = (sessions: Array<{ target: CdpTarget; type: string }>): string[] =>
+  fetchTargets(sessions).map(idOf).sort();
+
+export type EnableOutcome = {
+  /** The root session rejected: nothing can be enforced. */
+  rootFailure?: { reason: unknown };
+  /** Children that rejected and are still attached: the page is only partly covered. */
+  uncovered: Array<{ id: string; type: string; reason: unknown }>;
+};
 
 /**
- * The first rejected send to a target that is still attached, or undefined. A target that went
- * away while the send ran has nothing left to enforce, so its failure does not count.
+ * Sorts the results of one Fetch.enable round. The root is mandatory; a child is best effort, and
+ * one that went away while the send ran has nothing left to enforce, so it is not counted.
  */
-export function liveFailure(
+export function enableOutcome(
   targets: CdpTarget[],
   results: PromiseSettledResult<unknown>[],
   live: Array<{ target: CdpTarget; type: string }>,
-): { reason: unknown } | undefined {
-  const alive = new Set(fetchTargets(live).map(idOf));
+): EnableOutcome {
+  const typeOf = new Map(live.map((s) => [idOf(s.target), s.type]));
+  const out: EnableOutcome = { uncovered: [] };
   for (const [i, r] of results.entries()) {
     const target = targets[i];
-    if (r.status === "rejected" && target && alive.has(idOf(target))) return { reason: r.reason };
+    if (r.status !== "rejected" || !target) continue;
+    if (!target.sessionId) out.rootFailure = { reason: r.reason };
+    else if (typeOf.has(idOf(target))) {
+      out.uncovered.push({
+        id: idOf(target),
+        type: typeOf.get(idOf(target)) ?? "",
+        reason: r.reason,
+      });
+    }
   }
-  return undefined;
+  return out;
 }

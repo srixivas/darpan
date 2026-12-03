@@ -33,6 +33,7 @@ function setQueue(queue: PausedItemDto[]): void {
       requests: true,
       requestsPhase: "on",
       seq: 0,
+      uncovered: 0,
       responses: false,
       responseMode: "off",
       scope: DEFAULT_SCOPE,

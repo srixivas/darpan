@@ -36,6 +36,7 @@ const OFF: InterceptState = {
   requests: false,
   requestsPhase: "off",
   seq: 0,
+  uncovered: 0,
   responses: false,
   responseMode: "off",
   scope: DEFAULT_SCOPE,

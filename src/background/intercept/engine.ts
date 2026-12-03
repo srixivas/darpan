@@ -13,13 +13,16 @@ import {
   CHILD_FETCH_TYPES,
   fetchPatterns,
   fetchTargets,
-  liveFailure,
+  enableOutcome,
   sameTab,
-  targetsKey,
+  targetIds,
 } from "./targets";
 import type * as T from "./types";
 
 export type * from "./types";
+
+/** Pause before the single retry of children whose Fetch.enable failed. */
+const UNCOVERED_RETRY_MS = 1000;
 
 const defaultLog = (msg: string, err: unknown): void => console.warn(`[darpan] ${msg}`, err);
 
@@ -32,6 +35,9 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   let phase: RequestsPhase = "off";
   let requestsError: string | undefined;
   let seq = 0;
+  // Children that rejected Fetch.enable while the root accepted it.
+  let uncovered = new Set<string>();
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let responseMode: ResponseMode = "marked";
   const responses = (): boolean => responseMode === "all";
   let scope: Scope = DEFAULT_SCOPE;
@@ -55,32 +61,77 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
   const patterns = (): Protocol.Fetch.RequestPattern[] =>
     fetchPatterns(scope, requests, responses());
 
-  async function eachSession(send: (t: CdpTarget) => Promise<unknown>, strict = false) {
+  /** Sends to every Fetch session; a mandatory-root failure throws, children are best effort. */
+  async function eachSession(send: (t: CdpTarget) => Promise<unknown>): Promise<string[]> {
     const targets = fetchTargets(deps.sessions());
     const results = await Promise.allSettled(targets.map(send));
-    const failed = strict ? liveFailure(targets, results, deps.sessions()) : undefined;
-    if (failed) throw failed.reason;
+    const outcome = enableOutcome(targets, results, deps.sessions());
+    for (const c of outcome.uncovered) log(`Fetch failed on a ${c.type} child`, c.reason);
+    return outcome.uncovered.map((c) => c.id);
   }
 
-  /** Puts the wire in line with the state: enable with the current patterns, or disable. */
-  async function apply(): Promise<void> {
+  /**
+   * Puts the wire in line with the state: enable with the current patterns, or disable. Returns
+   * the ids of children that could not be covered. The root is mandatory: its failure throws.
+   */
+  async function apply(): Promise<string[]> {
     const list = patterns();
     // Fetch.disable also releases pauses, but continuing first keeps the queue and store in step.
-    if (list.length === 0) await releaseAll();
-    if (list.length === 0) return disableAll();
+    if (list.length === 0) {
+      await releaseAll();
+      if (deps.fetch) await deps.fetch.sync([]);
+      else await eachSession((t) => cdp.send(t, "Fetch.disable"));
+      return [];
+    }
+    const enable = async (): Promise<string[]> => {
+      if (deps.fetch) return deps.fetch.sync(list, { strict: true });
+      const targets = fetchTargets(deps.sessions());
+      const results = await Promise.allSettled(
+        targets.map((t) => cdp.send(t, "Fetch.enable", { patterns: list })),
+      );
+      const outcome = enableOutcome(targets, results, deps.sessions());
+      if (outcome.rootFailure) throw outcome.rootFailure.reason;
+      for (const c of outcome.uncovered) log(`Fetch.enable failed on a ${c.type} child`, c.reason);
+      return outcome.uncovered.map((c) => c.id);
+    };
     // A child that attached while the enable ran may have been missed by the target list it used;
     // go again until the list holds still, so "on" never leaves a session unenforced.
+    let missed: string[] = [];
     for (let tries = 0; tries < 3; tries++) {
-      const before = targetsKey(deps.sessions());
-      if (deps.fetch) await deps.fetch.sync(list, { strict: true });
-      else await eachSession((t) => cdp.send(t, "Fetch.enable", { patterns: list }), true);
-      if (targetsKey(deps.sessions()) === before) return;
+      const before = targetIds(deps.sessions());
+      const failed = await enable();
+      const after = targetIds(deps.sessions());
+      if (after.join() === before.join()) return failed;
+      // Still moving on the last try: whatever appeared since is not known to be covered.
+      missed = [...failed, ...after.filter((id) => !before.includes(id))];
+    }
+    return missed;
+  }
+
+  /** Recomputes coverage without failing the caller: scope and response changes, recovery. */
+  async function reapply(): Promise<void> {
+    try {
+      setUncovered(await apply());
+    } catch (err) {
+      log("re-applying Fetch failed", err);
     }
   }
 
-  async function disableAll(): Promise<void> {
-    if (deps.fetch) await deps.fetch.sync([]);
-    else await eachSession((t) => cdp.send(t, "Fetch.disable"));
+  function setUncovered(ids: string[]): void {
+    uncovered = new Set(ids);
+    // One more try later: a child that was still starting usually accepts it a moment on.
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (ids.length > 0 && phase === "on") {
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        void serial(async () => {
+          if (phase !== "on" || uncovered.size === 0) return;
+          await reapply();
+          changed();
+        });
+      }, UNCOVERED_RETRY_MS);
+    }
   }
 
   /** Runs a release for a queued id at most once at a time. */
@@ -177,7 +228,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       ...(deps.fetch && { disable: deps.fetch.disable }),
     });
     for (const f of result.failed) log("recovery failed: Fetch.continueRequest", f.error);
-    if (active) await apply();
+    if (active) await reapply();
     else if (deps.fetch) await deps.fetch.reapply();
     queue.changed();
   }
@@ -194,7 +245,13 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
    */
   async function toggle(on: boolean, stage: T.Stage): Promise<void> {
     const tabId = deps.tabId();
-    if (on && !recovered && tabId !== null) await recoverNow(tabId);
+    try {
+      if (on && !recovered && tabId !== null) await recoverNow(tabId);
+    } catch (err) {
+      requestsError = errorMessage(err);
+      changed();
+      return;
+    }
     requests = on;
     requestsError = undefined;
     const settled: RequestsPhase = on ? "on" : "off";
@@ -204,9 +261,11 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     }
     try {
       if (!on) await releaseStage(stage);
-      await apply();
+      const failed = await apply();
       phase = settled;
+      setUncovered(failed);
     } catch (err) {
+      setUncovered([]);
       if (!on) {
         // The wish is off whatever went wrong; never leave "disabling" showing.
         phase = "off";
@@ -228,7 +287,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       if (!recovered && tabId !== null) await recoverNow(tabId);
       responseMode = "all";
       changed();
-      await apply();
+      await reapply();
       return;
     }
     const hadAll = responseMode === "all";
@@ -236,13 +295,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     if (next === "off") handler.forget();
     changed();
     if (hadAll || next === "off") await releaseStage("response");
-    if (hadAll) await apply();
+    if (hadAll) await reapply();
   }
 
   if (deps.fetch) deps.fetch.onPaused(handler.onPaused);
   else cdp.on("Fetch.requestPaused", handler.onPaused);
   cdp.on("Target.detachedFromTarget", (target, p) => {
     handler.forget(p.sessionId);
+    if (uncovered.delete(p.sessionId)) changed();
     remove((i) => i.target.sessionId === p.sessionId && sameTab(i.target, target));
   });
   // The debugger is gone, and with it every pause on that session: just forget them.
@@ -259,6 +319,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       requests: phase === "on" || phase === "disabling",
       requestsPhase: phase,
       seq,
+      uncovered: uncovered.size,
       ...(requestsError !== undefined && { requestsError }),
       responses: responses(),
       responseMode,
@@ -272,7 +333,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       serial(async () => {
         scope = next;
         changed();
-        if (patterns().length > 0) await apply();
+        if (patterns().length > 0) await reapply();
       }),
     forward,
     drop,
