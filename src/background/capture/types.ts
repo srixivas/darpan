@@ -118,7 +118,16 @@ export type CollectorDeps = {
   cdp: Cdp;
   contextTypeOf(sessionId?: string): HistoryEntry["contextType"];
   capacity?: number;
+  /** Per-entry cap: bodies over it are not fetched, or are stored truncated. Default 10 MB. */
   maxBodyBytes?: number;
+  /** Bodies larger than this (or images, media, fonts) are fetched only on demand. Default 1 MB. */
+  autoFetchBodyBytes?: number;
+  /** Total body bytes kept in history; the oldest bodies are evicted beyond it. Default 64 MB. */
+  bodyBudgetBytes?: number;
+  /** Request bodies cannot be re-fetched, so they have a separate cap. Default 32 MB. */
+  requestBodyBudgetBytes?: number;
+  /** Clock for sweeping stale request state (tests). */
+  now?: () => number;
   /** Hides Repeater's own marker from recorded URLs. */
   cleanUrl?: (url: string) => string;
 };
@@ -130,6 +139,16 @@ export interface Collector {
   get(id: number): HistoryEntry | undefined;
   onChange(l: (changed: HistoryEntry[]) => void): () => void;
   clear(): void;
+  /** Fetches a body that was not auto-loaded or was evicted; resolves when the entry is updated. */
+  loadBody(id: number): Promise<void>;
+  /** Sizes of the internal maps, for leak checks. */
+  sizes(): {
+    slots: number;
+    latest: number;
+    fetching: number;
+    budgeted: number;
+    queuedExtra: number;
+  };
   /** Flags the entry for a Network requestId (== Fetch networkId); applied on arrival if it is not seen yet. */
   markIntercept(requestId: string, mark: InterceptMark): void;
   /**

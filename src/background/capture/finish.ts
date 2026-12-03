@@ -12,6 +12,11 @@ const hasUnknownCompressedSize = (e: HistoryEntry, decodedBytes: number | undefi
     .some((value) => value !== "" && value !== "identity");
 };
 
+const LAZY_TYPES = new Set(["Image", "Media", "Font"]);
+
+const unavailableReason = (unknownCompressed: boolean, tooLarge: boolean): string =>
+  unknownCompressed ? "compressed body size unknown" : tooLarge ? "too large" : "not loaded";
+
 /**
  * Marks the entry complete; says whether its body should be fetched or why it never will be.
  * The size that counts is the decoded one (`decodedBytes`, summed from Network.dataReceived):
@@ -22,12 +27,15 @@ export function finishEntry(
   e: HistoryEntry,
   sizes: { encodedBytes: number; decodedBytes?: number },
   durationMs: number,
-  maxBodyBytes: number,
+  limits: { maxBodyBytes: number; autoFetchBytes: number },
 ): { entry: HistoryEntry; fetchBody: boolean } {
   const { encodedBytes } = sizes;
   const unknownCompressed = hasUnknownCompressedSize(e, sizes.decodedBytes);
   const size = sizes.decodedBytes ?? encodedBytes;
-  const fetchBody = !!e.response && !bodyless(e) && !unknownCompressed && size <= maxBodyBytes;
+  const tooLarge = size > limits.maxBodyBytes;
+  // Media never reads well as a body, and big ones cost memory: fetched later, on demand.
+  const deferred = LAZY_TYPES.has(e.resourceType) || size > limits.autoFetchBytes;
+  const fetchBody = !!e.response && !bodyless(e) && !unknownCompressed && !tooLarge && !deferred;
   const response =
     e.response && !fetchBody
       ? {
@@ -36,7 +44,7 @@ export function finishEntry(
             ? { base64: "" }
             : {
                 base64: "",
-                unavailable: unknownCompressed ? "compressed body size unknown" : "too large",
+                unavailable: unavailableReason(unknownCompressed, tooLarge),
               },
         }
       : e.response;
