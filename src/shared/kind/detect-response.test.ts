@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { detectResponseKind, KIND_KEYS } from "./index";
 
 const res = (ct: string | undefined, body?: string | Uint8Array, url?: string) =>
@@ -162,11 +163,11 @@ describe("robustness", () => {
       }
     }
   });
-  it("10k detections finish in a loose smoke bound", () => {
+  it("detection cost grows linearly with the number of calls", () => {
     const body = '{"data":{"user":{"id":"1","name":"a"}},"errors":[{"message":"x"}]}';
-    const start = Date.now();
-    for (let i = 0; i < 10_000; i++) res("application/json", body, "https://example.com/graphql");
-    expect(Date.now() - start).toBeLessThan(10_000);
+    expectNearLinear((n) => {
+      for (let i = 0; i < n; i++) res("application/json", body, "https://example.com/graphql");
+    }, 2500);
   });
 });
 

@@ -5,7 +5,7 @@ import {
   drainQueue,
   openTarget,
   selectItem,
-  setToggle,
+  enableIntercept,
   startFetch,
 } from "./intercept-helpers";
 
@@ -80,7 +80,7 @@ test("replace in the Intercept editor can be undone", async ({ context, server, 
   const target = await openTarget(context, `${server.url}/page`);
   const ui = await openUi();
   await attachAndOpenIntercept(ui, target);
-  await setToggle(ui, "intercept-toggle", true);
+  await enableIntercept(ui, target);
   await startFetch(target, "u", "/echo?undo=1", { method: "POST", body: "Y2hhbmdlZA==" });
   await selectItem(ui, "undo=1");
 

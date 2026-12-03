@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { prettyPrint } from "./pretty";
 
 describe("prettyPrint", () => {
@@ -25,10 +26,7 @@ describe("prettyPrint", () => {
     expect(prettyPrint("", "application/json")).toBe("");
   });
   it("formats a long run of '<' in linear time", () => {
-    const input = "<".repeat(200_000);
-    const t = performance.now();
-    prettyPrint(input, "text/html");
-    expect(performance.now() - t).toBeLessThan(1000);
+    expectNearLinear((n) => prettyPrint("<".repeat(n), "text/html"), 50_000);
   });
   it("keeps a stray '<' from swallowing the next tag", () => {
     expect(prettyPrint("<p>x < y</p>", "text/html")).toBe("<p>\n  x\n  <\n  y\n</p>");

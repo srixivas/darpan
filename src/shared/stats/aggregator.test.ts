@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import { createAggregator } from "./aggregator";
 import type { StatsEntry } from "./types";
 
@@ -111,10 +112,11 @@ describe("aggregator", () => {
   });
 
   it("handles a burst of 5000 entries and big batches quickly", () => {
+    expectNearLinear((n) => {
+      fresh().apply(Array.from({ length: n }, (_, i) => mk(i, { durationMs: i % 300 })));
+    }, 1250);
     const a = fresh();
-    const t0 = Date.now();
     a.apply(Array.from({ length: 5000 }, (_, i) => mk(i, { durationMs: i % 300 })));
-    expect(Date.now() - t0).toBeLessThan(500);
     const s = a.snapshot();
     expect(s.total).toBe(5000);
     expect(s.rate).toBe(1000);

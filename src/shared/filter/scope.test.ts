@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expectNearLinear } from "../../../test/support/scaling";
 import {
   compileScope,
   DEFAULT_SCOPE,
@@ -115,10 +116,10 @@ describe("nested quantifiers", () => {
       const r = compileScope(scope({ include: [{ pattern, regex: true }] }));
       expect(r).toEqual({ ok: false, error: expect.stringContaining("may be too slow") });
       const s = scope({ exclude: [{ pattern, regex: true }] });
-      const started = Date.now();
-      // An exclude that never runs excludes nothing.
-      expect(matches(s, req(`https://example.com/${"a".repeat(2000)}!`))).toBe(true);
-      expect(Date.now() - started).toBeLessThan(1000);
+      // An exclude that never runs excludes nothing, and never backtracks.
+      expectNearLinear((n) => {
+        expect(matches(s, req(`https://example.com/${"a".repeat(n)}!`))).toBe(true);
+      }, 500);
     },
   );
   it("rejects a regex over the length cap with a short message", () => {
