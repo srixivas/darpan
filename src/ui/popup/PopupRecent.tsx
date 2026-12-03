@@ -1,8 +1,12 @@
 import { Pill } from "../components/Pill";
 import { history } from "../state/bg-client";
 import { requestEntryFocus } from "../state/focus-entry";
-import { requestRepeaterFocus } from "../state/focus-repeater";
-import { openSurface, sidePanelSupported } from "../state/open-surface";
+import {
+  cancelRepeaterFocus,
+  isIncognitoHandoffSource,
+  requestRepeaterFocus,
+} from "../state/focus-repeater";
+import { openDashboard, openSurface, sidePanelSupported } from "../state/open-surface";
 import { splitUrl } from "../tabs/history/columns";
 import { lastEntries } from "./recent";
 
@@ -39,14 +43,27 @@ export function PopupRecent() {
             data-testid="popup-repeater"
             title="Open in Repeater"
             onClick={() => {
-              const target = sidePanelSupported() ? "sidepanel" : "dashboard";
-              void openSurface(target).then((ok) => {
-                if (!ok && target === "sidepanel") {
-                  requestRepeaterFocus(e.id, "dashboard");
-                  void openSurface("dashboard");
-                }
+              // An incognito source never hands an entry to the dashboard (matches the panel path).
+              const toDashboard = () =>
+                isIncognitoHandoffSource().then((incognito) =>
+                  openDashboard(
+                    incognito
+                      ? {}
+                      : { section: "Repeater", entryId: e.id, nonce: crypto.randomUUID() },
+                  ),
+                );
+              if (!sidePanelSupported()) {
+                void toDashboard();
+                return;
+              }
+              // First call: the side panel needs this click's user gesture.
+              const opened = openSurface("sidepanel");
+              const written = requestRepeaterFocus(e.id, "sidepanel");
+              void opened.then((ok) => {
+                if (ok) return;
+                // Route the dashboard only if nothing consumed the request: never both.
+                void cancelRepeaterFocus(written).then((free) => free && toDashboard());
               });
-              requestRepeaterFocus(e.id, target);
             }}
           >
             Repeater
