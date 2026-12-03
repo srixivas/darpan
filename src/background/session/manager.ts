@@ -8,8 +8,10 @@ import {
   type ContextType,
   type SessionState,
   type SessionStore,
+  type TabEvents,
   type TabInfo,
 } from "./state";
+import type { DetachReason } from "../../shared/dto";
 
 export type { ChildExtra, ChildSetupExtras } from "./children";
 export type {
@@ -18,12 +20,19 @@ export type {
   ContextType,
   SessionState,
   SessionStore,
+  TabEvents,
   TabInfo,
 } from "./state";
 
 class Stale extends Error {}
 
 const noop = (): void => undefined;
+// What chrome.debugger.onDetach says; anything newer than this table is shown as "unknown".
+const DETACH_REASONS: Readonly<Record<string, DetachReason>> = {
+  target_closed: "tab-closed",
+  canceled_by_user: "user-canceled",
+  replaced_with_devtools: "devtools",
+};
 const CHILD_CONTEXTS: ReadonlySet<string> = new Set(["iframe", "worker", "service_worker"]);
 
 export interface SessionManager {
@@ -43,9 +52,10 @@ export function createSessionManager(deps: {
   attachApi: AttachApi;
   store: SessionStore;
   tabs: TabInfo;
+  tabEvents?: TabEvents;
   childSetupExtras?: ChildSetupExtras;
 }): SessionManager {
-  const { cdp, attachApi, store, tabs, childSetupExtras } = deps;
+  const { cdp, attachApi, store, tabs, tabEvents, childSetupExtras } = deps;
   let state: SessionState = { kind: "detached" };
   let tabId: number | null = null;
   // Keyed by sessionId: contextOf runs for every captured request.
@@ -53,6 +63,12 @@ export function createSessionManager(deps: {
   const listeners = new Set<(s: SessionState) => void>();
   // The running attach, so a repeated attach of the same tab joins it instead of attaching twice.
   let inflight: { id: number; promise: Promise<void> } | null = null;
+
+  // The tab the debugger last lost on its own and why, so a discard or replace event that arrives
+  // after the detach event can still explain it.
+  let lost: { tabId: number; reason: DetachReason } | null = null;
+  // Tabs reported discarded while owned: Chrome then detaches with a plain "target closed".
+  const discarded = new Set<number>();
 
   // Every operation takes a new epoch; a continuation from an older epoch must not touch shared state.
   let epoch = 0;
@@ -150,6 +166,8 @@ export function createSessionManager(deps: {
   async function runAttach(id: number): Promise<void> {
     const gen = ++epoch;
     const previous = tabId;
+    lost = null;
+    discarded.clear();
     tabId = id;
     children = new Map();
     set({ kind: "attaching", tabId: id });
@@ -167,6 +185,8 @@ export function createSessionManager(deps: {
 
   async function detach(): Promise<void> {
     const gen = ++epoch;
+    lost = null;
+    discarded.clear();
     const id = tabId;
     tabId = null;
     children = new Map();
@@ -217,14 +237,64 @@ export function createSessionManager(deps: {
     if (state.kind === "attached") publishAttached(tabId, { title: state.title, url: state.url });
   });
 
-  cdp.onDetach((target) => {
+  cdp.onDetach((target, detachReason) => {
     // A child-scoped detach must never drop the root session.
-    if (target.sessionId || !isOurTab(target)) return;
+    if (target.sessionId || !isOurTab(target) || tabId === null) return;
     epoch++;
+    const gone = tabId;
+    const reason = discarded.delete(gone)
+      ? "discarded"
+      : (DETACH_REASONS[detachReason] ?? "unknown");
+    lost = { tabId: gone, reason };
     tabId = null;
     children = new Map();
-    set({ kind: "detached", reason: "tab-closed" });
+    set({ kind: "detached", reason, ...(keepsTab(reason) && { tabId: gone }) });
     persist(null).catch(noop);
+  });
+
+  // The user's own choices (banner dismissed, DevTools opened) and a discard are not undone by
+  // re-attaching; they get a manual Reattach button instead.
+  const keepsTab = (reason: DetachReason): boolean =>
+    reason === "user-canceled" || reason === "devtools" || reason === "discarded";
+
+  tabEvents?.onDiscarded((id) => {
+    if (id === tabId) {
+      discarded.add(id);
+    } else if (lost?.tabId === id && lost.reason === "tab-closed" && state.kind === "detached") {
+      lost = { tabId: id, reason: "discarded" };
+      set({ kind: "detached", reason: "discarded", tabId: id });
+    }
+  });
+
+  /** Follows a tab the browser swapped for another id, unless the new one is a discarded shell. */
+  async function follow(added: number): Promise<void> {
+    const gen = ++epoch;
+    tabId = null;
+    children = new Map();
+    discarded.clear();
+    // A discard swaps the id too: attaching to the discarded tab would stall or reload it.
+    const dormant = await tabEvents?.isDiscarded(added).catch(() => false);
+    if (gen !== epoch) return;
+    if (dormant) {
+      lost = { tabId: added, reason: "discarded" };
+      set({ kind: "detached", reason: "discarded", tabId: added });
+      await persist(null).catch(noop);
+      return;
+    }
+    await attach(added).catch(noop);
+  }
+
+  tabEvents?.onReplaced((added, removed) => {
+    // The debugger session did not move with the tab; attach again to the id that replaced it.
+    const ownedNow = removed === tabId;
+    const justLost =
+      lost?.tabId === removed &&
+      state.kind === "detached" &&
+      tabId === null &&
+      (lost.reason === "tab-closed" || lost.reason === "unknown");
+    if (!ownedNow && !justLost) return;
+    lost = null;
+    void follow(added);
   });
 
   return {

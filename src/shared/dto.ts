@@ -10,8 +10,25 @@ export type ContextTypeDto = "page" | "iframe" | "worker" | "service_worker" | "
 
 export type ChildTargetDto = { sessionId: string; type: string; url: string };
 
+/**
+ * Why a session ended: `user` is Darpan's own Detach; `user-canceled` is the browser's "stop
+ * debugging" bar; `devtools` is DevTools taking the debugger; `discarded` is the browser freeing the
+ * tab's memory (reattach reloads it); `unknown` is any other reason Chrome reports.
+ */
+export const DETACH_REASONS = [
+  "user",
+  "tab-closed",
+  "restricted",
+  "replaced",
+  "user-canceled",
+  "devtools",
+  "discarded",
+  "unknown",
+] as const;
+export type DetachReason = (typeof DETACH_REASONS)[number];
+
 export type SessionStateDto =
-  | { kind: "detached"; reason?: "user" | "tab-closed" | "restricted" | "replaced" }
+  | { kind: "detached"; reason?: DetachReason; tabId?: number }
   | { kind: "attaching"; tabId: number }
   | { kind: "attached"; tabId: number; title: string; url: string; children: ChildTargetDto[] }
   | { kind: "error"; tabId?: number; message: string };
@@ -85,6 +102,11 @@ export type InterceptStateDto = {
   scope: Scope;
   /** Pauses that went through unpaused because the queue was full, since it was last empty. */
   overflow: number;
+  /**
+   * Interception was switched off because no Darpan window stayed open; shown until the user
+   * dismisses it. The user's wish is kept, so reopening Darpan resumes interception.
+   */
+  notice?: string;
 };
 
 /** A paused request or response, as the Intercept editor shows it. */

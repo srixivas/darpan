@@ -1,3 +1,4 @@
+import { isLazyBodyReason } from "../../shared/lazy-body";
 import {
   base64ToBytes,
   getHeader,
@@ -77,10 +78,15 @@ function buildParts(input: Input): Parts {
     : "";
 
   if (!body || body.unavailable !== undefined) {
-    const marker =
-      [body?.unavailable !== undefined ? `Body unavailable: ${body.unavailable}` : "", incomplete]
-        .filter(Boolean)
-        .join("; ") || undefined;
+    const reason = body?.unavailable;
+    // Only a response body can be fetched again; a request body that is gone is gone.
+    const text =
+      reason === undefined
+        ? ""
+        : input.kind === "response" && isLazyBodyReason(reason)
+          ? `Body not loaded (${reason}). It loads when the row is opened while its tab is attached.`
+          : `Body unavailable: ${reason}`;
+    const marker = [text, incomplete].filter(Boolean).join("; ") || undefined;
     return { head, binary: false, language: "none", marker, body: () => "" };
   }
 

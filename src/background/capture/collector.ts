@@ -1,5 +1,6 @@
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import type { Body } from "../../shared/http";
+import { isLazyBodyReason } from "../../shared/lazy-body";
 import { normalizeInitiator, type RequestInitiator } from "../../shared/initiator";
 import type { CdpTarget } from "../session/cdp";
 import { fetchRequestBody, fetchResponseBody } from "./bodies";
@@ -39,7 +40,6 @@ const DEFAULT_REQUEST_BUDGET = 32 * 1024 * 1024;
 // Slots whose request never completed (or whose ExtraInfo never came) are dropped after this.
 const STALE_SLOT_MS = 2 * 60_000;
 const SWEEP_EVERY = 128;
-const LAZY_BODY_REASONS = new Set(["not loaded", "evicted"]);
 const EVICTED: Body = { base64: "", unavailable: "evicted" };
 
 const responseBytes = (e: HistoryEntry): number => e.response?.body?.base64.length ?? 0;
@@ -358,7 +358,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     if (!e || e.state !== "complete" || tabId === undefined || fetching.has(id)) {
       return Promise.resolve();
     }
-    if (reason === undefined || !LAZY_BODY_REASONS.has(reason)) return Promise.resolve();
+    if (!isLazyBodyReason(reason)) return Promise.resolve();
     const target: CdpTarget = { tabId, ...(e.sessionId && { sessionId: e.sessionId }) };
     return completeResponseBody(id, target, e.requestId);
   }

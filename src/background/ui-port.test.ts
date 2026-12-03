@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createUiPortHub, type PortLike } from "./ui-port";
+import { createUiPortHub, RELEASE_GRACE_MS, type PortLike } from "./ui-port";
 import { toSummary, type HistoryEntry } from "./capture/types";
 import type { SessionState } from "./session/state";
 import type { BgToUi } from "../shared/messages";
@@ -21,6 +21,11 @@ const mkEntry = (id: number, status = 0): HistoryEntry => ({
   state: status ? "complete" : "pending",
   flags: { preflight: false, fromCache: false, redirected: false, requestBodyIncomplete: false },
 });
+
+const withBody = (id: number, body: { base64: string; unavailable: string }): HistoryEntry => {
+  const e = mkEntry(id, 200);
+  return e.response ? { ...e, response: { ...e.response, body } } : e;
+};
 
 const paused = (id: string): PausedItem => ({
   id,
@@ -44,7 +49,7 @@ const OFF: InterceptState = {
 };
 const emptyIntercept = { v: 1, state: OFF, queue: [] };
 
-function setup() {
+function setup(opts: { dashboardOpen?: () => Promise<boolean> } = {}) {
   let onConnect!: (p: PortLike) => void;
   let stateL!: (s: SessionState) => void;
   let changeL!: (c: HistoryEntry[]) => void;
@@ -61,6 +66,12 @@ function setup() {
     get: (id: number) => store.get(id),
     onChange: (l: (c: HistoryEntry[]) => void) => ((changeL = l), () => undefined),
     clear: vi.fn(() => store.clear()),
+    loadBody: vi.fn((id: number) => {
+      const e = store.get(id);
+      if (e?.response)
+        store.set(id, { ...e, response: { ...e.response, body: { base64: "b2s=" } } });
+      return Promise.resolve();
+    }),
   };
   let interceptState: InterceptState = OFF;
   let queue: PausedItem[] = [];
@@ -88,6 +99,7 @@ function setup() {
     setDraft: vi.fn(),
     hasDraft: vi.fn((id: string) => id === "root:2"),
     forgetDrafts: vi.fn(),
+    dismissNotice: vi.fn(),
   };
   let iconAction: IconAction = "popup";
   const ui = {
@@ -118,6 +130,7 @@ function setup() {
     repeater,
     ui,
     log,
+    ...opts,
   });
 
   function connect(opts: { name?: string; url?: string; id?: string } = {}) {
@@ -239,6 +252,43 @@ describe("requests", () => {
       { type: "entry", id: 99, entry: null },
     ]);
   });
+  it("getEntry loads an evicted body once and sends the entry again with it", async () => {
+    const h = setup();
+    h.store.set(1, withBody(1, { base64: "", unavailable: "evicted" }));
+    const c = h.connect();
+    c.send({ type: "getEntry", id: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.collector.loadBody).toHaveBeenCalledTimes(1);
+    const bodies = c.sent.flatMap((m) =>
+      m.type === "entry"
+        ? [m.entry?.response?.body?.unavailable ?? m.entry?.response?.body?.base64]
+        : [],
+    );
+    expect(bodies).toEqual(["evicted", "b2s="]);
+  });
+
+  it("getEntry does not ask for a body that is present or final", async () => {
+    const h = setup();
+    h.store.set(1, mkEntry(1, 200));
+    h.store.set(2, withBody(2, { base64: "", unavailable: "too large" }));
+    const c = h.connect();
+    c.send({ type: "getEntry", id: 1 });
+    c.send({ type: "getEntry", id: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.collector.loadBody).not.toHaveBeenCalled();
+    expect(c.sent).toHaveLength(2);
+  });
+
+  it("a body that stays unavailable after the load is sent once, not looped", async () => {
+    const h = setup();
+    h.store.set(1, withBody(1, { base64: "", unavailable: "not loaded" }));
+    h.collector.loadBody.mockImplementation(() => Promise.resolve());
+    const c = h.connect();
+    c.send({ type: "getEntry", id: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toHaveLength(1);
+  });
+
   it("clearHistory clears and tells every port without resending the queue", () => {
     const h = setup();
     h.store.set(1, mkEntry(1));
@@ -665,7 +715,19 @@ describe("intercept", () => {
     a.send({ type: "intercept.draft", id: "root:1", edited: false });
     expect(h.intercept.setDraft).toHaveBeenLastCalledWith("root:1", a.port, false);
     a.drop();
+    expect(h.intercept.forgetDrafts).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(RELEASE_GRACE_MS);
     expect(h.intercept.forgetDrafts).toHaveBeenCalledWith(a.port);
+  });
+
+  it("keeps a dropped surface's draft marks through a reconnect within the grace period", async () => {
+    const h = setup();
+    const a = h.connect();
+    h.connect();
+    a.send({ type: "intercept.draft", id: "root:1", edited: true });
+    a.drop();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS - 1);
+    expect(h.intercept.forgetDrafts).not.toHaveBeenCalled();
   });
 
   it("the snapshot carries the intercept state and queue", () => {
@@ -690,10 +752,59 @@ describe("intercept", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
     b.drop();
-    await vi.advanceTimersByTimeAsync(1499);
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS - 1);
     expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("disconnect, 1.4 s, reconnect: nothing is released", async () => {
+    const h = setup();
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(1400);
+    h.connect();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
+  });
+
+  it("an open dashboard tab with no live port extends the grace, but only so far", async () => {
+    const dashboardOpen = vi.fn(() => Promise.resolve(true));
+    const h = setup({ dashboardOpen });
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS * 2);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS);
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dashboard that reconnects during the extension keeps interception", async () => {
+    const h = setup({ dashboardOpen: () => Promise.resolve(true) });
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS + 500);
+    h.connect();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(h.intercept.uiDisconnected).not.toHaveBeenCalled();
+    expect(h.intercept.uiConnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases at once after the grace when no dashboard tab is open", async () => {
+    const h = setup({ dashboardOpen: () => Promise.resolve(false) });
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS);
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failing dashboard lookup never blocks the release", async () => {
+    const h = setup({ dashboardOpen: () => Promise.reject(new Error("no tabs")) });
+    h.connect().drop();
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS);
+    expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("dismissing the notice reaches the binding", () => {
+    const h = setup();
+    h.connect().send({ type: "notice.dismiss" });
+    expect(h.intercept.dismissNotice).toHaveBeenCalledTimes(1);
   });
 
   it("a surface reconnecting within the grace period cancels the release", async () => {
@@ -710,7 +821,7 @@ describe("intercept", () => {
   it("connecting after the release counts as a fresh first surface", async () => {
     const h = setup();
     h.connect().drop();
-    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS);
     h.connect();
     expect(h.intercept.uiConnected).toHaveBeenCalledTimes(2);
   });
@@ -723,7 +834,7 @@ describe("intercept", () => {
     };
     h.setState({ kind: "attaching", tabId: 2 });
     a.drop();
-    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(RELEASE_GRACE_MS);
     expect(h.intercept.uiDisconnected).toHaveBeenCalledTimes(1);
   });
 

@@ -52,6 +52,8 @@ export type InterceptState = {
   scope: Scope;
   /** Pauses continued unqueued because the queue was full, since it was last empty. */
   overflow: number;
+  /** Set by the binding when interception stopped because no UI was open; not by the engine. */
+  notice?: string;
 };
 
 export type ForwardResult = { id: string; ok: boolean; warnings: string[]; error?: string };

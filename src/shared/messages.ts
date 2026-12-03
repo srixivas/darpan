@@ -49,6 +49,8 @@ export type UiToBg =
   | { type: "ui.setIconAction"; mode: IconAction }
   | { type: "attach"; tabId: number }
   | { type: "detach" }
+  /** The user closed the "interception paused" notice. */
+  | { type: "notice.dismiss" }
   | { type: "getSnapshot" }
   | { type: "getEntry"; id: number }
   | { type: "clearHistory" }
@@ -122,6 +124,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
   switch (value["type"]) {
     case "ping":
     case "detach":
+    case "notice.dismiss":
     case "getSnapshot":
     case "clearHistory":
     case "intercept.forwardAll":

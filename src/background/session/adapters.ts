@@ -1,5 +1,5 @@
 import type { InterceptSettings } from "../intercept-settings";
-import type { AttachApi, SessionStore, TabInfo } from "./state";
+import type { AttachApi, SessionStore, TabEvents, TabInfo } from "./state";
 
 const PROTOCOL_VERSION = "1.3";
 const STORE_KEY = "darpan.session";
@@ -36,6 +36,27 @@ export function chromeTabInfo(): TabInfo {
         (t) => ({ title: t.title ?? "", url: t.url ?? "" }),
         () => null,
       ),
+  };
+}
+
+export function chromeTabEvents(): TabEvents {
+  return {
+    onReplaced(l) {
+      chrome.tabs.onReplaced.addListener(l);
+      return () => chrome.tabs.onReplaced.removeListener(l);
+    },
+    isDiscarded: (tabId) =>
+      chrome.tabs.get(tabId).then(
+        (t) => t.discarded,
+        () => false,
+      ),
+    onDiscarded(l) {
+      const on = (tabId: number, change: { discarded?: boolean }): void => {
+        if (change.discarded === true) l(tabId);
+      };
+      chrome.tabs.onUpdated.addListener(on);
+      return () => chrome.tabs.onUpdated.removeListener(on);
+    },
   };
 }
 

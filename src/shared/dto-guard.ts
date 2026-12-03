@@ -1,4 +1,4 @@
-import { REQUESTS_PHASES, RESPONSE_MODES } from "./dto";
+import { DETACH_REASONS, REQUESTS_PHASES, RESPONSE_MODES } from "./dto";
 import {
   INITIATOR_TYPES,
   MAX_FRAMES,
@@ -34,7 +34,7 @@ export function isSessionState(v: unknown): boolean {
   if (!isObject(v)) return false;
   switch (v["kind"]) {
     case "detached":
-      return opt(v["reason"], oneOf("user", "tab-closed", "restricted", "replaced"));
+      return opt(v["reason"], oneOf(...DETACH_REASONS)) && opt(v["tabId"], isInt);
     case "attaching":
       return isInt(v["tabId"]);
     case "attached":
@@ -205,6 +205,7 @@ const isInterceptState = (v: unknown): boolean =>
   isInt(v["uncovered"]) &&
   v["uncovered"] >= 0 &&
   opt(v["requestsError"], isStr) &&
+  opt(v["notice"], isStr) &&
   isBool(v["responses"]) &&
   isResponseMode(v["responseMode"]) &&
   isInt(v["overflow"]) &&

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDashboard } from "./open-dashboard";
+import { dashboardOpen, openDashboard } from "./open-dashboard";
 
 const BASE = "chrome-extension://abc/";
 
@@ -41,5 +41,20 @@ describe("background openDashboard", () => {
     const c = stub([]);
     await openDashboard();
     expect(c.tabs.create).toHaveBeenCalledWith({ url: `${BASE}src/ui/index.html`, windowId: 1 });
+  });
+});
+
+describe("dashboardOpen", () => {
+  it("is true for the dashboard tab, with or without a route", async () => {
+    stub([{ id: 1, windowId: 1, url: `${BASE}src/ui/index.html#section=repeater` }]);
+    expect(await dashboardOpen()).toBe(true);
+  });
+
+  it("ignores surface test pages and other extension pages", async () => {
+    stub([
+      { id: 1, windowId: 1, url: `${BASE}src/ui/index.html?surface=popup` },
+      { id: 2, windowId: 1, url: `${BASE}src/ui/sidepanel.html` },
+    ]);
+    expect(await dashboardOpen()).toBe(false);
   });
 });

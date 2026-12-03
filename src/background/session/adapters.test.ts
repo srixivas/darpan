@@ -4,6 +4,7 @@ import {
   chromeAttachApi,
   chromeInterceptSettings,
   chromeSessionStore,
+  chromeTabEvents,
   chromeTabInfo,
 } from "./adapters";
 
@@ -18,6 +19,28 @@ describe("chrome adapters", () => {
     await chromeAttachApi().detach(7);
     expect(dbg.attach).toHaveBeenCalledWith({ tabId: 7 }, "1.3");
     expect(dbg.detach).toHaveBeenCalledWith({ tabId: 7 });
+  });
+
+  it("reports only a discard from tabs.onUpdated, and a replace as added then removed", () => {
+    const updated: Array<(id: number, c: { discarded?: boolean; url?: string }) => void> = [];
+    const replaced: Array<(a: number, r: number) => void> = [];
+    vi.stubGlobal("chrome", {
+      tabs: {
+        onUpdated: { addListener: (l: never) => updated.push(l), removeListener: vi.fn() },
+        onReplaced: { addListener: (l: never) => replaced.push(l), removeListener: vi.fn() },
+      },
+    });
+    const events = chromeTabEvents();
+    const discards = vi.fn();
+    const swaps = vi.fn();
+    events.onDiscarded(discards);
+    events.onReplaced(swaps);
+    updated[0]?.(3, { url: "https://example.com/" });
+    updated[0]?.(3, { discarded: false });
+    updated[0]?.(4, { discarded: true });
+    replaced[0]?.(9, 3);
+    expect(discards.mock.calls).toEqual([[4]]);
+    expect(swaps.mock.calls).toEqual([[9, 3]]);
   });
 
   it("stores the record under darpan.session and removes it on null", async () => {
