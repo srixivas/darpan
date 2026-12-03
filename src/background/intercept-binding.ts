@@ -193,8 +193,8 @@ export function bindIntercept(deps: {
       // The wish stays, so reopening Darpan resumes interception; the user is told why it stopped.
       setNotice(
         queued > 0
-          ? `Interception paused: no Darpan window was open, so ${plural(queued)} released unedited.`
-          : "Interception paused: no Darpan window was open. It resumes now.",
+          ? `Interception paused while no Darpan window was open; ${plural(queued)} released.`
+          : "Interception paused while no Darpan window was open.",
       );
     }
     await engine.setResponses(false, "off");
@@ -253,6 +253,8 @@ export function bindIntercept(deps: {
       if (!on) releaseQueuedRequests();
       wishSeq++;
       wish.set({ ...wish.get(), requests: on });
+      // The user is steering interception again, so the old notice is stale.
+      if (notice !== undefined) setNotice(undefined);
       return serial(() => turnRequests(on));
     },
     setResponses(on, mode) {

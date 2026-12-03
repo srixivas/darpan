@@ -248,26 +248,53 @@ export function createSessionManager(deps: {
     lost = { tabId: gone, reason };
     tabId = null;
     children = new Map();
-    set({ kind: "detached", reason });
+    set({ kind: "detached", reason, ...(keepsTab(reason) && { tabId: gone }) });
     persist(null).catch(noop);
   });
+
+  // The user's own choices (banner dismissed, DevTools opened) and a discard are not undone by
+  // re-attaching; they get a manual Reattach button instead.
+  const keepsTab = (reason: DetachReason): boolean =>
+    reason === "user-canceled" || reason === "devtools" || reason === "discarded";
 
   tabEvents?.onDiscarded((id) => {
     if (id === tabId) {
       discarded.add(id);
     } else if (lost?.tabId === id && lost.reason === "tab-closed" && state.kind === "detached") {
       lost = { tabId: id, reason: "discarded" };
-      set({ kind: "detached", reason: "discarded" });
+      set({ kind: "detached", reason: "discarded", tabId: id });
     }
   });
+
+  /** Follows a tab the browser swapped for another id, unless the new one is a discarded shell. */
+  async function follow(added: number): Promise<void> {
+    const gen = ++epoch;
+    tabId = null;
+    children = new Map();
+    discarded.clear();
+    // A discard swaps the id too: attaching to the discarded tab would stall or reload it.
+    const dormant = await tabEvents?.isDiscarded(added).catch(() => false);
+    if (gen !== epoch) return;
+    if (dormant) {
+      lost = { tabId: added, reason: "discarded" };
+      set({ kind: "detached", reason: "discarded", tabId: added });
+      await persist(null).catch(noop);
+      return;
+    }
+    await attach(added).catch(noop);
+  }
 
   tabEvents?.onReplaced((added, removed) => {
     // The debugger session did not move with the tab; attach again to the id that replaced it.
     const ownedNow = removed === tabId;
-    const justLost = lost?.tabId === removed && state.kind === "detached" && tabId === null;
+    const justLost =
+      lost?.tabId === removed &&
+      state.kind === "detached" &&
+      tabId === null &&
+      (lost.reason === "tab-closed" || lost.reason === "unknown");
     if (!ownedNow && !justLost) return;
     lost = null;
-    void attach(added).catch(noop);
+    void follow(added);
   });
 
   return {

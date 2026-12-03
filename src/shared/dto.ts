@@ -28,7 +28,7 @@ export const DETACH_REASONS = [
 export type DetachReason = (typeof DETACH_REASONS)[number];
 
 export type SessionStateDto =
-  | { kind: "detached"; reason?: DetachReason }
+  | { kind: "detached"; reason?: DetachReason; tabId?: number }
   | { kind: "attaching"; tabId: number }
   | { kind: "attached"; tabId: number; title: string; url: string; children: ChildTargetDto[] }
   | { kind: "error"; tabId?: number; message: string };

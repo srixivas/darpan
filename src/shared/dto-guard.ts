@@ -34,7 +34,7 @@ export function isSessionState(v: unknown): boolean {
   if (!isObject(v)) return false;
   switch (v["kind"]) {
     case "detached":
-      return opt(v["reason"], oneOf(...DETACH_REASONS));
+      return opt(v["reason"], oneOf(...DETACH_REASONS)) && opt(v["tabId"], isInt);
     case "attaching":
       return isInt(v["tabId"]);
     case "attached":

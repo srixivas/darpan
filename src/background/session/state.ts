@@ -5,7 +5,7 @@ export type ContextType = "page" | "iframe" | "worker" | "service_worker" | "oth
 export type ChildTarget = { sessionId: string; type: string; url: string };
 
 export type SessionState =
-  | { kind: "detached"; reason?: DetachReason }
+  | { kind: "detached"; reason?: DetachReason; tabId?: number }
   | { kind: "attaching"; tabId: number }
   | { kind: "attached"; tabId: number; title: string; url: string; children: ChildTarget[] }
   | { kind: "error"; tabId?: number; message: string };
@@ -25,6 +25,8 @@ export interface SessionStore {
 export interface TabEvents {
   onReplaced(l: (addedTabId: number, removedTabId: number) => void): () => void;
   onDiscarded(l: (tabId: number) => void): () => void;
+  /** Whether the tab is a discarded shell right now. */
+  isDiscarded(tabId: number): Promise<boolean>;
 }
 
 export interface TabInfo {

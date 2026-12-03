@@ -11,8 +11,6 @@ import {
   findCredentialInHistory,
 } from "../../state/history-filter";
 import { buildMessageView } from "../../format/message-view";
-import { send } from "../../state/bg-client";
-import { isLazyBodyReason } from "../../../shared/lazy-body";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
@@ -99,17 +97,6 @@ export function DetailPane({
           testId="detail-response"
           view={response}
           onFindInHistory={findCredentialInHistory}
-          actions={
-            isLazyBodyReason(entry.response?.body?.unavailable) ? (
-              <button
-                type="button"
-                data-testid="load-body"
-                onClick={() => send({ type: "getEntry", id: entry.id })}
-              >
-                Load body
-              </button>
-            ) : undefined
-          }
         />
       ) : (
         <div class="detail-empty" data-testid="detail-response">

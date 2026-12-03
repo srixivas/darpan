@@ -1,3 +1,4 @@
+/// <reference types="chrome" />
 import { attachTo, test, expect, historyRow } from "./fixtures";
 import {
   attachAndOpenIntercept,
@@ -7,7 +8,7 @@ import {
   pageResult,
   startFetch,
 } from "./intercept-helpers";
-import { openSurface } from "./surfaces-helpers";
+import { inServiceWorker, openSurface } from "./surfaces-helpers";
 
 // Longer than the release grace (3 s), so a release that was going to happen has happened.
 const PAST_GRACE_MS = 4500;
@@ -125,4 +126,27 @@ test("a body that history did not auto-fetch loads on demand", async ({
   await row.click();
   await expect(ui.getByTestId("detail-response")).toContainText("bodyBase64");
   await expect(ui.getByTestId("detail-response")).not.toContainText("Body not loaded");
+});
+
+// Observed in Chrome: discarding gives the tab a new id. tabs.onReplaced(new, old) fires first, then
+// the debugger detaches the old id with "target_closed", then onUpdated{discarded} on the new id.
+test("discarding the attached tab ends the session as discarded, with a reattach button", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const other = await openTarget(context, `${server.url}/json`);
+  await other.bringToFront();
+  const ui = await openUi();
+  await attachTo(ui, target);
+
+  await inServiceWorker(context, async () => {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find((t) => t.url?.endsWith("/page"));
+    if (tab?.id !== undefined) await chrome.tabs.discard(tab.id);
+  });
+
+  await expect(ui.getByTestId("session-status")).toContainText("discarded");
+  await expect(ui.getByTestId("reattach")).toBeVisible();
 });

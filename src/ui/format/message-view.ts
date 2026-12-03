@@ -84,7 +84,7 @@ function buildParts(input: Input): Parts {
       reason === undefined
         ? ""
         : input.kind === "response" && isLazyBodyReason(reason)
-          ? `Body not loaded (${reason}). Use Load body to fetch it.`
+          ? `Body not loaded (${reason}). It loads when the row is opened while its tab is attached.`
           : `Body unavailable: ${reason}`;
     const marker = [text, incomplete].filter(Boolean).join("; ") || undefined;
     return { head, binary: false, language: "none", marker, body: () => "" };

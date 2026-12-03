@@ -5,7 +5,7 @@ const REASONS: Record<DetachReason, string> = {
   "tab-closed": "tab closed",
   restricted: "page is restricted",
   replaced: "debugger taken by another client",
-  "user-canceled": "debugging was cancelled from the browser's banner",
+  "user-canceled": "stopped by you: debugging banner dismissed",
   devtools: "DevTools took over the debugger",
   discarded: "tab discarded by the browser, reattach to reload it",
   unknown: "the browser ended the session",

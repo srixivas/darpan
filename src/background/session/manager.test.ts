@@ -35,11 +35,13 @@ function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
       Promise.resolve({ title: `Tab ${id}`, url: `https://example.com/${id}` }),
     ),
   };
+  const dormant = new Set<number>();
   const replaced = new Set<(added: number, removed: number) => void>();
   const discarded = new Set<(tabId: number) => void>();
   const tabEvents: TabEvents = {
     onReplaced: (l) => (replaced.add(l), () => replaced.delete(l)),
     onDiscarded: (l) => (discarded.add(l), () => discarded.delete(l)),
+    isDiscarded: (id) => Promise.resolve(dormant.has(id)),
   };
   const manager = createSessionManager({
     cdp: createCdp(api, opts),
@@ -58,6 +60,7 @@ function harness(opts: { timeoutMs?: number; extras?: Extras } = {}) {
     setRespond: (r: typeof respond) => (respond = r),
     emit: (target: CdpTarget, method: string, params?: unknown) =>
       handlers.forEach((h) => h(target, method, params)),
+    markDormant: (id: number) => dormant.add(id),
     emitReplaced: (added: number, removed: number) => replaced.forEach((h) => h(added, removed)),
     emitDiscarded: (tabId: number) => discarded.forEach((h) => h(tabId)),
     emitDetach: (target: CdpTarget, reason = "target_closed") =>
@@ -275,7 +278,45 @@ describe("detach", () => {
     await h.manager.attach(1);
     h.emitDetach({ tabId: 1 }, reason);
     await flush();
-    expect(h.manager.getState()).toEqual({ kind: "detached", reason: expected });
+    expect(h.manager.getState()).toMatchObject({ kind: "detached", reason: expected });
+  });
+
+  it.each(["canceled_by_user", "replaced_with_devtools"])(
+    "keeps the tab for a manual reattach and never re-attaches after %s",
+    async (reason) => {
+      const h = harness();
+      await h.manager.attach(1);
+      h.emitDetach({ tabId: 1 }, reason);
+      expect(h.manager.getState()).toMatchObject({ kind: "detached", tabId: 1 });
+      h.emitReplaced(5, 1);
+      await flush();
+      expect(h.manager.getState()).toMatchObject({ kind: "detached", tabId: 1 });
+      expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a discard as Chrome reports it (new id, replace first) ends as discarded with the new id", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.markDormant(5);
+    h.emitReplaced(5, 1);
+    h.emitDetach({ tabId: 1 });
+    h.emitDiscarded(5);
+    await flush();
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded", tabId: 5 });
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
+    expect(h.store.save).toHaveBeenLastCalledWith(null);
+  });
+
+  it("a discard whose detach comes first still ends as discarded", async () => {
+    const h = harness();
+    await h.manager.attach(1);
+    h.markDormant(5);
+    h.emitDetach({ tabId: 1 });
+    h.emitReplaced(5, 1);
+    await flush();
+    expect(h.manager.getState()).toMatchObject({ kind: "detached" });
+    expect(h.attachApi.attach).toHaveBeenCalledTimes(1);
   });
 
   it("reports a discarded tab whose detach came after the discard", async () => {
@@ -284,7 +325,7 @@ describe("detach", () => {
     h.emitDiscarded(1);
     h.emitDetach({ tabId: 1 });
     await flush();
-    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded" });
+    expect(h.manager.getState()).toMatchObject({ kind: "detached", reason: "discarded" });
   });
 
   it("corrects tab-closed to discarded when the discard event comes second", async () => {
@@ -292,7 +333,7 @@ describe("detach", () => {
     await h.manager.attach(1);
     h.emitDetach({ tabId: 1 });
     h.emitDiscarded(1);
-    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded" });
+    expect(h.manager.getState()).toEqual({ kind: "detached", reason: "discarded", tabId: 1 });
   });
 
   it("does not mark an unrelated discard", async () => {

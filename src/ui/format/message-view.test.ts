@@ -71,7 +71,7 @@ describe("buildMessageView", () => {
       kind: "response",
       message: res({ base64: "", unavailable: "not loaded" }),
     });
-    expect(lazy.marker).toMatch(/not loaded.*Load body/);
+    expect(lazy.marker).toMatch(/not loaded.*opened/);
     const final = buildMessageView({
       kind: "response",
       message: res({ base64: "", unavailable: "too large" }),

@@ -430,6 +430,19 @@ describe("notice after an unattended release", () => {
     expect(h.binding.getState().notice).toBeUndefined();
   });
 
+  it("is cleared when the user toggles interception again", async () => {
+    const h = harness();
+    await h.binding.start();
+    h.binding.uiConnected();
+    await h.binding.attach(3);
+    await h.binding.setEnabled(true);
+    await h.binding.uiDisconnected();
+    expect(h.binding.getState().notice).toBeDefined();
+    h.binding.uiConnected();
+    await h.binding.setEnabled(false);
+    expect(h.binding.getState().notice).toBeUndefined();
+  });
+
   it("stays through a reconnect until dismissed, and dismissing notifies listeners", async () => {
     const h = harness();
     await h.binding.start();

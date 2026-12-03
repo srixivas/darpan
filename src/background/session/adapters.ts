@@ -45,6 +45,11 @@ export function chromeTabEvents(): TabEvents {
       chrome.tabs.onReplaced.addListener(l);
       return () => chrome.tabs.onReplaced.removeListener(l);
     },
+    isDiscarded: (tabId) =>
+      chrome.tabs.get(tabId).then(
+        (t) => t.discarded,
+        () => false,
+      ),
     onDiscarded(l) {
       const on = (tabId: number, change: { discarded?: boolean }): void => {
         if (change.discarded === true) l(tabId);
