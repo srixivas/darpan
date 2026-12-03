@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
+import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { drop, forward } from "../../state/intercept-actions";
@@ -35,7 +36,7 @@ function Kbd({ action }: { action: ShortcutAction }) {
 }
 
 export function ItemPanel({ item }: { item: PausedItemDto }) {
-  const [viewMode, setViewMode] = useState<"raw" | "params">("raw");
+  const [viewMode, setViewMode] = useState<"raw" | "params" | "credentials">("raw");
   const [highlightSpan, setHighlightSpan] = useState<HighlightSpan | null>(null);
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
@@ -83,6 +84,18 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           >
             Params
           </button>
+          <button
+            type="button"
+            class={viewMode === "credentials" ? "toggle on" : "toggle"}
+            aria-pressed={viewMode === "credentials"}
+            data-testid="view-credentials"
+            onClick={() => {
+              setHighlightSpan(null);
+              setViewMode("credentials");
+            }}
+          >
+            Credentials
+          </button>
         </span>
       </div>
       {editedElsewhere(drafts.value, item) && (
@@ -126,6 +139,16 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
             setViewMode("raw");
           }}
         />
+      ) : viewMode === "credentials" ? (
+        <CredentialsPanel
+          key={item.id}
+          raw={currentRaw}
+          direction={isRequest ? "request" : "response"}
+          onSelectSpan={(span) => {
+            setHighlightSpan((prev) => ({ ...span, seq: (prev?.seq ?? 0) + 1 }));
+            setViewMode("raw");
+          }}
+        />
       ) : (
         <RawEditor
           key={item.id}
@@ -133,6 +156,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           original={item.raw}
           edited={edited}
           highlightSpan={highlightSpan}
+          credentialDirection={isRequest ? "request" : "response"}
           onChange={(text) => (drafts.value = setDraft(drafts.value, item, text))}
         />
       )}

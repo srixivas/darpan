@@ -1,15 +1,17 @@
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { RepeaterResultDto } from "../../../shared/dto";
+import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { MessageViewer } from "../../components/MessageViewer";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { Pill } from "../../components/Pill";
 import { buildMessageView, type BodyMode, type MessageView } from "../../format/message-view";
 import { bodyKindOf } from "../../format/raw-lang";
+import { findCredentialInHistory } from "../../state/history-filter";
 import { formatBytes, formatDuration } from "../history/columns";
 
-type ResponseMode = BodyMode | "params";
-const MODES: ResponseMode[] = ["raw", "pretty", "hex", "params"];
+type ResponseMode = BodyMode | "params" | "credentials";
+const MODES: ResponseMode[] = ["raw", "pretty", "hex", "params", "credentials"];
 
 type Props = {
   result: RepeaterResultDto | undefined;
@@ -34,6 +36,9 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
     view: MessageView | null;
     span: HighlightSpan | null;
   }>({ view: null, span: null });
+  useEffect(() => {
+    setHighlightState({ view: null, span: null });
+  }, [view]);
   const mode = modeState.view === view ? modeState.mode : defaultMode;
 
   return (
@@ -135,6 +140,19 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
               setModeState({ view, mode: "raw" });
             }}
           />
+        ) : mode === "credentials" ? (
+          <CredentialsPanel
+            raw={view.doc("raw")}
+            direction="response"
+            onFindInHistory={findCredentialInHistory}
+            onSelectSpan={(span) => {
+              setHighlightState((prev) => ({
+                view,
+                span: { ...span, seq: (prev.span?.seq ?? 0) + 1 },
+              }));
+              setModeState({ view, mode: "raw" });
+            }}
+          />
         ) : (
           <MessageViewer
             text={view.doc(mode)}
@@ -142,6 +160,7 @@ export function RepeaterResponse({ result, sending, hidden = false }: Props) {
             highlightSpan={
               mode === "raw" && highlightState.view === view ? highlightState.span : null
             }
+            credentialDirection={mode === "raw" ? "response" : undefined}
             testId="repeater-response-viewer"
           />
         ))

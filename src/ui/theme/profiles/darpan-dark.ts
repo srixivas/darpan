@@ -86,5 +86,8 @@ export const darpanDark: Profile = {
     "ed-comment": "#8a93a3",
     "ed-meta": "#d7dae0",
     "ed-invalid": "#ff8a80",
+    "secret-fg": "#f7d08a",
+    "secret-bg": "#3b2c12",
+    "secret-border": "#d99a38",
   },
 };

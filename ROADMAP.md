@@ -8,7 +8,6 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 
 | #   | Item                                                              | Issue            | Status |
 | --- | ----------------------------------------------------------------- | ---------------- | ------ |
-| 1   | Credentials panel (History, Intercept, Repeater)                  | #11              | open   |
 | 2   | Persistence, JSON/HAR export, and `.darpan` project save/import   | #18              | open   |
 | 3   | Site map, then search everywhere                                  | #17, #22         | open   |
 | 4   | Skins: emoji, then Sheesh Mahal and genre skins                   | #19–#21          | open   |

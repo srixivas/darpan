@@ -5,9 +5,14 @@ import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { editorTheme, followTheme } from "../../components/cm-theme";
 import { convertMenu } from "../../components/convert-menu";
+import {
+  credentialHighlightExtension,
+  followCredentialRules,
+} from "../../components/credential-highlight";
 import { useHighlightSpan, type HighlightSpan } from "../../components/highlight-span";
 import { editorKeymap } from "../../format/raw-keys";
 import { bodyKindOfRaw, rawLanguage, type BodyKind } from "../../format/raw-lang";
+import { credentialRules } from "../../state/credential-rules";
 
 type Props = {
   value: string;
@@ -54,6 +59,7 @@ export function RepeaterEditor({ value, onChange, highlightSpan }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lang = useRef(new Compartment());
+  const cred = useRef(new Compartment());
   const change = useRef(onChange);
   change.current = onChange;
   const syncing = useRef(false);
@@ -90,12 +96,15 @@ export function RepeaterEditor({ value, onChange, highlightSpan }: Props) {
             }
           }),
           editorTheme(),
+          cred.current.of(credentialHighlightExtension("request", credentialRules.peek())),
         ],
       }),
     });
     view.current = v;
     const unfollow = followTheme(v);
+    const unfollowCred = followCredentialRules(v, cred.current, () => "request");
     return () => {
+      unfollowCred();
       unfollow();
       v.destroy();
     };

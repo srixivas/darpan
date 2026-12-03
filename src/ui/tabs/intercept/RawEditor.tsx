@@ -1,13 +1,19 @@
 import { history } from "@codemirror/commands";
 import { highlightSelectionMatches } from "@codemirror/search";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useRef } from "preact/hooks";
 import { editorTheme, followTheme } from "../../components/cm-theme";
 import { editorKeymap } from "../../format/raw-keys";
 import { convertMenu } from "../../components/convert-menu";
+import {
+  credentialHighlightExtension,
+  followCredentialRules,
+  type CredentialDirection,
+} from "../../components/credential-highlight";
 import { useHighlightSpan, type HighlightSpan } from "../../components/highlight-span";
 import { bodyKindOfRaw, rawLanguage } from "../../format/raw-lang";
+import { credentialRules } from "../../state/credential-rules";
 
 type Props = {
   /** Text the editor opens with (the draft, or the original). */
@@ -17,13 +23,23 @@ type Props = {
   edited: boolean;
   onChange: (text: string) => void;
   highlightSpan?: HighlightSpan | null;
+  credentialDirection?: CredentialDirection | undefined;
 };
 
 /** Editable raw message. The parent keys it by item id so each item gets its own view. */
-export function RawEditor({ initial, original, edited, onChange, highlightSpan }: Props) {
+export function RawEditor({
+  initial,
+  original,
+  edited,
+  onChange,
+  highlightSpan,
+  credentialDirection,
+}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const cred = useRef(new Compartment());
   const change = useRef(onChange);
+  const lastCredDir = useRef<CredentialDirection | undefined>(credentialDirection);
   change.current = onChange;
 
   useEffect(() => {
@@ -53,12 +69,19 @@ export function RawEditor({ initial, original, edited, onChange, highlightSpan }
             if (u.docChanged) change.current(u.state.doc.toString());
           }),
           editorTheme(),
+          cred.current.of(
+            credentialDirection
+              ? credentialHighlightExtension(credentialDirection, credentialRules.peek())
+              : [],
+          ),
         ],
       }),
     });
     view.current = v;
     const unfollow = followTheme(v);
+    const unfollowCred = followCredentialRules(v, cred.current, () => lastCredDir.current);
     return () => {
+      unfollowCred();
       unfollow();
       v.destroy();
     };
@@ -71,6 +94,19 @@ export function RawEditor({ initial, original, edited, onChange, highlightSpan }
     if (!v || edited || v.state.doc.toString() === original) return;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: original } });
   }, [original]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v || lastCredDir.current === credentialDirection) return;
+    lastCredDir.current = credentialDirection;
+    v.dispatch({
+      effects: cred.current.reconfigure(
+        credentialDirection
+          ? credentialHighlightExtension(credentialDirection, credentialRules.peek())
+          : [],
+      ),
+    });
+  }, [credentialDirection]);
 
   useHighlightSpan(view, highlightSpan);
 

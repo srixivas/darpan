@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
-import { filterInput, visibleIds } from "../../state/history-filter";
+import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
@@ -51,7 +51,10 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     if (!wantsDrawer) return;
     drawerRequested.value = false;
     // Another surface asked for an entry the filter hides: show it rather than a blank panel.
-    if (hiddenRef.current) filterInput.value = "";
+    if (hiddenRef.current) {
+      filterInput.value = "";
+      credentialValueFilter.value = null;
+    }
     dispatch({ type: "focus", narrow });
   }, [wantsDrawer, narrow]);
   const selected = selectedHistoryId.value;

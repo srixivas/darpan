@@ -89,5 +89,8 @@ export const dracula: Profile = {
     "ed-comment": "#8390b7",
     "ed-meta": "#8be9fd",
     "ed-invalid": "#ff5555",
+    "secret-fg": "#ffb86c",
+    "secret-bg": "#443628",
+    "secret-border": "#e09245",
   },
 };

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { maskSecret } from "../../../shared/credentials";
 import { BUILT_IN_PRESETS } from "../../../shared/filter/presets";
 import {
   addPreset,
@@ -8,7 +9,7 @@ import {
   userPresets,
 } from "../../state/filter-presets";
 import { FilterInput } from "./FilterInput";
-import { filterErrors, filterInput } from "../../state/history-filter";
+import { credentialValueFilter, filterErrors, filterInput } from "../../state/history-filter";
 
 export function FilterBar() {
   const [name, setName] = useState("");
@@ -18,6 +19,7 @@ export function FilterBar() {
   const query = filterInput.value;
   const custom = userPresets.value;
   const selected = custom.find((p) => p.query === query);
+  const credFilter = credentialValueFilter.value;
 
   return (
     <div class="filter-bar" role="search">
@@ -76,6 +78,23 @@ export function FilterBar() {
           >
             Delete "{selected.name}"
           </button>
+        )}
+        {credFilter !== null && (
+          <span
+            class="credential-filter-chip"
+            data-testid="credential-filter-chip"
+            title="Matches URLs and inspected entries"
+          >
+            <span>Secret: {maskSecret(credFilter)}</span>
+            <button
+              type="button"
+              aria-label="Clear credential filter"
+              data-testid="credential-filter-clear"
+              onClick={() => (credentialValueFilter.value = null)}
+            >
+              ×
+            </button>
+          </span>
         )}
       </div>
       {presetError.value && (

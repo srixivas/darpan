@@ -4,7 +4,11 @@ import { AuthLine } from "../../components/AuthLine";
 import { KindLine } from "../../components/KindLine";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
-import { filterInput } from "../../state/history-filter";
+import {
+  credentialValueFilter,
+  filterInput,
+  findCredentialInHistory,
+} from "../../state/history-filter";
 import { buildMessageView } from "../../format/message-view";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
@@ -38,7 +42,13 @@ export function DetailPane({
     return (
       <div class="detail-empty" data-testid="detail-hidden" role="status" aria-live="polite">
         The selected request is hidden by the filter.{" "}
-        <button type="button" onClick={() => (filterInput.value = "")}>
+        <button
+          type="button"
+          onClick={() => {
+            filterInput.value = "";
+            credentialValueFilter.value = null;
+          }}
+        >
           Clear filter
         </button>
       </div>
@@ -63,6 +73,7 @@ export function DetailPane({
           kind="request"
           testId="detail-request"
           view={request}
+          onFindInHistory={findCredentialInHistory}
           actions={
             <button
               type="button"
@@ -83,6 +94,7 @@ export function DetailPane({
           kind="response"
           testId="detail-response"
           view={response}
+          onFindInHistory={findCredentialInHistory}
         />
       ) : (
         <div class="detail-empty" data-testid="detail-response">

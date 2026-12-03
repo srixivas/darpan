@@ -85,5 +85,8 @@ export const light: Profile = {
     "ed-comment": "#57606a",
     "ed-meta": "#6e7781",
     "ed-invalid": "#cf222e",
+    "secret-fg": "#7a4700",
+    "secret-bg": "#fff3d6",
+    "secret-border": "#c27d18",
   },
 };

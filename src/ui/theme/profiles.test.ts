@@ -28,6 +28,7 @@ const BODY: [TokenName, TokenName][] = [
   ["ed-comment", "ed-bg"],
   ["ed-meta", "ed-bg"],
   ["ed-invalid", "ed-bg"],
+  ["secret-fg", "secret-bg"],
 ];
 const PILL_KEYS = TOKEN_NAMES.filter((n) => n.startsWith("pill-") && n !== "pill-fg");
 const PILLS: [TokenName, TokenName][] = PILL_KEYS.map((n) => ["pill-fg", n]);

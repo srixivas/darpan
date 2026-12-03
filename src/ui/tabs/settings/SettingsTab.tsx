@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import { ICON_ACTIONS, type IconAction } from "../../../shared/dto";
 import { online, setIconAction, uiSettings } from "../../state/bg-client";
 import { ShortcutList } from "../intercept/ShortcutSheet";
+import { CredentialRulesSection } from "./CredentialRulesSection";
 import { ThemePicker } from "./ThemePicker";
 import { ICON_ACTION_LABELS as LABELS, iconActionNote } from "./icon-action-note";
 
@@ -48,6 +49,10 @@ export function SettingsTab() {
       <section>
         <h2>Theme</h2>
         <ThemePicker />
+      </section>
+      <section>
+        <h2>Credentials detection</h2>
+        <CredentialRulesSection />
       </section>
       <section>
         <h2>About</h2>
