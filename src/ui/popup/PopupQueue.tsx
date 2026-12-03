@@ -13,6 +13,8 @@ export const POPUP_QUEUE_MAX = 5;
 
 export function PopupQueue() {
   const queue = intercept.value.queue;
+  // The popup is sent only the first rows plus the total.
+  const total = intercept.value.total ?? queue.length;
   const visible = queue.slice(0, POPUP_QUEUE_MAX);
   function selectRow(id: string): void {
     selectedId.value = id;
@@ -39,13 +41,13 @@ export function PopupQueue() {
       <h2>
         Paused{" "}
         <span class="count-badge" data-testid="popup-pending-count">
-          {queue.length}
+          {total}
         </span>
       </h2>
       <QueueFullBanner />
       <BulkConfirm />
       <ElsewhereConfirm />
-      {queue.length === 0 && <p class="muted">Nothing paused</p>}
+      {total === 0 && <p class="muted">Nothing paused</p>}
       {visible.map((item, index) => (
         <div
           key={item.id}
@@ -83,9 +85,9 @@ export function PopupQueue() {
           </button>
         </div>
       ))}
-      {queue.length > POPUP_QUEUE_MAX && (
+      {total > POPUP_QUEUE_MAX && (
         <p class="muted">
-          +{queue.length - POPUP_QUEUE_MAX} more.{" "}
+          +{total - POPUP_QUEUE_MAX} more.{" "}
           <button
             type="button"
             data-testid="popup-open-queue"

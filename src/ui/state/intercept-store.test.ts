@@ -23,7 +23,7 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
   url: `https://example.com/${id}`,
   resourceType: "XHR",
   pausedAt: 0,
-  raw: `GET /${id} HTTP/1.1`,
+  rev: 1,
   redirect: false,
   notes: [],
   setCookies: [],
@@ -35,16 +35,23 @@ const item = (id: string, over: Partial<PausedItemDto> = {}): PausedItemDto => (
 describe("drafts", () => {
   it("keeps a draft only while it differs from the original", () => {
     const a = item("a");
-    let d = setDraft(new Map(), a, "changed");
-    expect(draftText(d, a)).toBe("changed");
+    const original = "GET /a HTTP/1.1";
+    let d = setDraft(new Map(), a, "changed", original);
+    expect(draftText(d, a, original)).toBe("changed");
     expect(isEdited(d, a)).toBe(true);
-    d = setDraft(d, a, a.raw);
+    d = setDraft(d, a, original, original);
     expect(d.size).toBe(0);
-    expect(draftText(d, a)).toBe(a.raw);
+    expect(draftText(d, a, original)).toBe(original);
     expect(isEdited(d, a)).toBe(false);
   });
+  it("prune keeps the same map when nothing left, so nothing is notified", () => {
+    const d = setDraft(new Map(), item("a"), "x", "o");
+    expect(pruneDrafts(d, [item("a")])).toBe(d);
+    const none: ReadonlyMap<string, string> = new Map();
+    expect(pruneDrafts(none, [])).toBe(none);
+  });
   it("drops drafts for items that left the queue", () => {
-    const d = setDraft(setDraft(new Map(), item("a"), "x"), item("b"), "y");
+    const d = setDraft(setDraft(new Map(), item("a"), "x", "o"), item("b"), "y", "o");
     expect([...pruneDrafts(d, [item("b")]).keys()]).toEqual(["b"]);
   });
 });
@@ -98,7 +105,7 @@ describe("splitByDraft", () => {
   it("separates edited targets", () => {
     const a = item("a");
     const b = item("b");
-    const d = setDraft(new Map(), a, "x");
+    const d = setDraft(new Map(), a, "x", "o");
     const r = splitByDraft([a, b], d);
     expect(r.edited.map((i) => i.id)).toEqual(["a"]);
     expect(r.plain.map((i) => i.id)).toEqual(["b"]);

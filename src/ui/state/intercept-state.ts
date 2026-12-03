@@ -1,6 +1,7 @@
-import { signal } from "@preact/signals";
+import { batch, signal } from "@preact/signals";
 import type {
   ForwardResultDto,
+  InterceptDeltaDto,
   InterceptSnapshotDto,
   InterceptStateDto,
   PausedItemDto,
@@ -90,31 +91,123 @@ export const elsewhereConfirm = signal<ElsewhereConfirm | null>(null);
 /** When the selection last changed because the queue did, not the user. */
 export const autoSelectedAt = signal(0);
 
+const sameItem = (a: PausedItemDto, b: PausedItemDto): boolean =>
+  a.rev === b.rev &&
+  a.hasDraft === b.hasDraft &&
+  a.stage === b.stage &&
+  a.status === b.status &&
+  a.bodyUnavailable === b.bodyUnavailable;
+
+/** `next` with every row the same as in `prev` replaced by the old object (and the old array if all are). */
+function reuseItems(prev: PausedItemDto[], next: PausedItemDto[]): PausedItemDto[] {
+  const before = new Map(prev.map((i) => [i.id, i]));
+  const out = next.map((n) => {
+    const old = before.get(n.id);
+    return old && sameItem(old, n) ? old : n;
+  });
+  return out.length === prev.length && out.every((o, i) => o === prev[i]) ? prev : out;
+}
+
+const sameState = (a: InterceptStateDto, b: InterceptStateDto): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Shows a new queue and keeps everything derived from it (selection, ticks, drafts) consistent in
+ * one batch. Rows that did not change keep their identity, and a message that changed nothing
+ * writes no signal at all.
+ */
+function settle(next: InterceptSnapshotDto, fresh: boolean): void {
+  const prev = intercept.value;
+  const queue = reuseItems(prev.queue, next.queue);
+  const queueChanged = queue !== prev.queue;
+  const state = sameState(prev.state, next.state) ? prev.state : next.state;
+  batch(() => {
+    const { requestsPhase: phase, requestsError: error } = next.state;
+    if (enablePending.value && (fresh || phase !== "off" || error !== undefined)) {
+      enablePending.value = false;
+    }
+    if (state !== prev.state || queueChanged || next.total !== prev.total) {
+      intercept.value = {
+        state,
+        queue,
+        ...(next.total !== undefined && { total: next.total }),
+      };
+    }
+    if (pendingResponseMode.value === next.state.responseMode) {
+      pendingResponseMode.value = null;
+    }
+    if (queueChanged || fresh) {
+      // Only items the filter shows can become the selection.
+      const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
+      const nextIds = queue.map((i) => i.id);
+      const chosen = selectAfterChange(visible(prev.queue), visible(queue), selectedId.value);
+      if (chosen !== selectedId.value) {
+        autoSelectedAt.value = Date.now();
+        selectedId.value = chosen;
+      }
+      checkedIds.value = pruneSelection(checkedIds.value, nextIds);
+      drafts.value = pruneDrafts(drafts.value, queue);
+      wantResponse.value = pruneWanted(nextIds);
+    } else {
+      wantResponse.value = pruneWanted(queue.map((i) => i.id));
+    }
+  });
+}
+
+/** Response-interception marks follow the queue, and all go when response interception is off. */
+function pruneWanted(queueIds: readonly string[]): ReadonlySet<string> {
+  const off = intercept.value.state.responseMode === "off" && pendingResponseMode.value === null;
+  if (off) return wantResponse.value.size === 0 ? wantResponse.value : new Set();
+  return pruneSelection(wantResponse.value, queueIds);
+}
+
 /**
  * `fresh` marks a full snapshot (connect or reconnect), which restarts the sequence: the worker
  * may have restarted and count from zero again. A later update older than what is shown is stale.
  */
 export function applyIntercept(next: InterceptSnapshotDto, fresh = false): void {
   if (!fresh && next.state.seq < intercept.value.state.seq) return;
-  const { requestsPhase: phase, requestsError: error } = next.state;
-  if (fresh || phase !== "off" || error !== undefined) enablePending.value = false;
-  // Only items the filter shows can become the selection.
-  const visible = (q: PausedItemDto[]) => filterQueue(q, filterText.value).map((i) => i.id);
-  const prevIds = visible(intercept.value.queue);
-  const nextIds = next.queue.map((i) => i.id);
-  intercept.value = next;
-  if (pendingResponseMode.value === next.state.responseMode) {
-    pendingResponseMode.value = null;
+  settle(next, fresh);
+}
+
+/** The version of the queue this window shows; null until a whole queue has arrived. */
+let queueVersion: number | null = null;
+
+/** Forgets the version: the next queue message must be a whole queue (a new connection). */
+export function resetQueueVersion(): void {
+  queueVersion = null;
+}
+
+/** A whole light queue at version `v` (snapshot, resync, or a change deltas cannot express). */
+export function applyQueueState(v: number, next: InterceptSnapshotDto, fresh = false): void {
+  queueVersion = v;
+  applyIntercept(next, fresh);
+}
+
+/**
+ * Applies the delta for version `v`. "gap" means a version was missed (or none was received
+ * yet): the caller must ask for a resync, and later deltas are ignored until the queue arrives.
+ */
+export function applyQueueDelta(v: number, delta: InterceptDeltaDto): "applied" | "stale" | "gap" {
+  if (queueVersion === null || v > queueVersion + 1) return "gap";
+  if (v <= queueVersion) return "stale";
+  queueVersion = v;
+  const prev = intercept.value;
+  const rows = new Map(prev.queue.map((i) => [i.id, i]));
+  for (const id of delta.removed) rows.delete(id);
+  for (const u of delta.upserts) rows.set(u.id, u);
+  for (const [ids, hasDraft] of [
+    [delta.draftOn, true],
+    [delta.draftOff, false],
+  ] as const) {
+    for (const id of ids) {
+      const row = rows.get(id);
+      if (row) rows.set(id, { ...row, hasDraft });
+    }
   }
-  const chosen = selectAfterChange(prevIds, visible(next.queue), selectedId.value);
-  if (chosen !== selectedId.value) autoSelectedAt.value = Date.now();
-  selectedId.value = chosen;
-  checkedIds.value = pruneSelection(checkedIds.value, nextIds);
-  wantResponse.value =
-    next.state.responseMode === "off" && pendingResponseMode.value === null
-      ? new Set()
-      : pruneSelection(wantResponse.value, nextIds);
-  drafts.value = pruneDrafts(drafts.value, next.queue);
+  const total = prev.total === undefined ? {} : { total: prev.total };
+  settle({ state: delta.state, queue: [...rows.values()], ...total }, false);
+  return "applied";
 }
 
 export function selectedItem(): PausedItemDto | undefined {
