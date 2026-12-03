@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
@@ -42,6 +42,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const listRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const restoreMenuFocusRef = useRef(false);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
   const hiddenRef = useRef(false);
@@ -62,6 +63,29 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   // must not claim a row the list does not show.
   const hidden = selected !== null && byId.has(selected) && !ids.includes(selected);
   const showDrawer = narrow && open && selected !== null && !hidden;
+
+  useLayoutEffect(() => {
+    if (contextMenu) {
+      menuRef.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
+      const menu = menuRef.current;
+      if (menu) {
+        const rect = menu.getBoundingClientRect();
+        const left = Math.max(8, Math.min(contextMenu.x, window.innerWidth - rect.width - 8));
+        const top = Math.max(8, Math.min(contextMenu.y, window.innerHeight - rect.height - 8));
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+      }
+    } else if (restoreMenuFocusRef.current) {
+      restoreMenuFocusRef.current = false;
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-id='${selectedHistoryId.value}']`,
+      );
+      (
+        row?.querySelector<HTMLElement>("[tabindex='0']") ??
+        listRef.current?.querySelector<HTMLElement>("[role='rowgroup']")
+      )?.focus();
+    }
+  }, [contextMenu]);
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back.
   useEffect(() => {
@@ -116,7 +140,10 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       setContextMenu(null);
     };
     const onEscape = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") setContextMenu(null);
+      if (e.key === "Escape") {
+        restoreMenuFocusRef.current = true;
+        setContextMenu(null);
+      }
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onEscape, true);
@@ -125,6 +152,42 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       document.removeEventListener("keydown", onEscape, true);
     };
   }, [contextMenu]);
+
+  function openContextMenu(id: number, x: number, y: number): void {
+    select(id);
+    setContextMenu({ id, x, y });
+  }
+
+  function onRowKeyDown(id: number, e: KeyboardEvent): void {
+    if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+    e.preventDefault();
+    const row = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+    const rect = row?.getBoundingClientRect();
+    openContextMenu(id, rect?.left ?? 8, rect?.bottom ?? 8);
+  }
+
+  function onMenuKeyDown(e: KeyboardEvent): void {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>(
+      "[role='menuitem']:not(:disabled)",
+    );
+    if (!items?.length) return;
+    const current = [...items].indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === "Home" || (e.key === "ArrowDown" && current < 0)
+        ? 0
+        : e.key === "End" || (e.key === "ArrowUp" && current < 0)
+          ? items.length - 1
+          : e.key === "ArrowDown"
+            ? (current + 1) % items.length
+            : e.key === "ArrowUp"
+              ? (current - 1 + items.length) % items.length
+              : e.key === "Home"
+                ? 0
+                : items.length - 1;
+    items[next]?.focus();
+  }
 
   function sendRowToRepeater(rowId: number): void {
     setContextMenu(null);
@@ -203,13 +266,9 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      select(rowId);
-                      setContextMenu({
-                        id: rowId,
-                        x: Math.min(e.clientX, Math.max(8, window.innerWidth - 180)),
-                        y: Math.min(e.clientY, Math.max(8, window.innerHeight - 60)),
-                      });
+                      openContextMenu(rowId, e.clientX, e.clientY);
                     }}
+                    onKeyDown={(e) => onRowKeyDown(rowId, e)}
                   />
                 ) : null;
               }}
@@ -247,6 +306,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
           role="menu"
           aria-label="History entry actions"
           data-testid="history-context-menu"
+          onKeyDown={onMenuKeyDown}
           style={{
             position: "fixed",
             left: `${contextMenu.x}px`,

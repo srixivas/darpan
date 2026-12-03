@@ -11,7 +11,8 @@ Status: `open` · `claimed (<agent>, <branch>)` · `in review (#PR)`
 | 2   | Persistence, JSON/HAR export, and `.darpan` project save/import   | #18              | open   |
 | 3   | Site map, then search everywhere                                  | #17, #22         | open   |
 | 4   | Skins: emoji, then Sheesh Mahal and genre skins                   | #19–#21          | open   |
-| 5   | UX polish                                                         | #39–#41, #43–#44 | open   |
+| 5   | UX polish                                                         | #39–#41, #43    | open   |
+| 5a  | History context menu keyboard and focus behavior                   | #44              | claimed (Codex, feat/history-menu-keyboard) |
 | 6   | Researcher conversation / safe Copy for LLM (depends on #17, #15) | #45              | open   |
 | 7   | Stable Intercept actions and Forward/Forward all hierarchy        | #62              | open   |
 | 9   | UI-event and JS response-consumer tracing spike                   | #64              | open   |
