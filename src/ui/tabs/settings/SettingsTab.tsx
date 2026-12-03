@@ -70,11 +70,22 @@ export function SettingsTab() {
       </section>
       <section>
         <h2>About</h2>
-        <p data-testid="about-version">Darpan v{chrome.runtime.getManifest().version}</p>
-        <p>
-          Darpan works through Chrome&apos;s own network stack: requests are sent by the browser
-          itself, so its TLS fingerprint, cookies and connections are untouched.
-        </p>
+        <div class="about-brand">
+          <img
+            class="about-medallion"
+            src={chrome.runtime.getURL("darpan-medallion.png")}
+            alt=""
+            aria-hidden="true"
+            data-testid="about-medallion"
+          />
+          <div>
+            <p data-testid="about-version">Darpan v{chrome.runtime.getManifest().version}</p>
+            <p>
+              Darpan works through Chrome&apos;s own network stack: requests are sent by the browser
+              itself, so its TLS fingerprint, cookies and connections are untouched.
+            </p>
+          </div>
+        </div>
       </section>
     </div>
   );
