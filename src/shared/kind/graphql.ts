@@ -38,10 +38,12 @@ function urlParams(url: string): Map<string, string> {
 
 /** Names are attacker-controlled and stored per entry: strip control chars and clamp. */
 export function cleanName(name: string): string {
-  return name
-    .slice(0, MAX_NAME_LENGTH * 2)
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .slice(0, MAX_NAME_LENGTH);
+  let out = "";
+  for (let i = 0; i < name.length && out.length < MAX_NAME_LENGTH; i++) {
+    const c = name.charCodeAt(i);
+    if (c >= 0x20 && c !== 0x7f) out += name[i];
+  }
+  return out;
 }
 
 function hasPersisted(ext: unknown): boolean {
