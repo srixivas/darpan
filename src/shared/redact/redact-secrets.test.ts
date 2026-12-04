@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "../http/bytes";
 import type { Header, HttpRequest } from "../http/types";
 import { DEFAULT_CREDENTIAL_RULES } from "../credentials";
-import { redactHeaders, redactRequest, redactSecrets, redactUrl } from "./redact-secrets";
+import {
+  redactHeaders,
+  redactRequest,
+  redactResponse,
+  redactSecrets,
+  redactUrl,
+} from "./redact-secrets";
 
 const base: HttpRequest = {
   method: "GET",
@@ -163,5 +169,46 @@ describe("review scenarios", () => {
     const body = { base64: bytesToBase64(new TextEncoder().encode('{"password":"x"}')) };
     const out = redactSecrets({ ...base, method: "POST", body }, undefined);
     expect(atob(out.body?.base64 ?? "")).toBe('{"password":"<redacted>"}');
+  });
+});
+
+describe("redactResponse and custom masks", () => {
+  const res = {
+    status: 200,
+    statusText: "OK",
+    httpVersion: "HTTP/1.1",
+    headers: [
+      { name: "Set-Cookie", value: "sid=abc123; Path=/" },
+      { name: "Content-Type", value: "application/json" },
+    ],
+    body: { base64: bytesToBase64(new TextEncoder().encode('{"access_token":"abc123","n":1}')) },
+  };
+
+  it("redacts Set-Cookie and body fields in a response, leaving the input untouched", () => {
+    const before = JSON.stringify(res);
+    const out = redactResponse(res);
+    expect(out.response.headers[0]?.value).toBe("sid=<redacted>; Path=/");
+    expect(atob(out.response.body?.base64 ?? "")).toBe('{"access_token":"<redacted>","n":1}');
+    expect(JSON.stringify(res)).toBe(before);
+  });
+
+  it("fails closed on a binary response body", () => {
+    const bin = { ...res, body: { base64: bytesToBase64(new Uint8Array([0, 1, 2])) } };
+    const out = redactResponse(bin);
+    expect(out.bodyOmitted).toBe(true);
+    expect(atob(out.response.body?.base64 ?? "")).toContain("<body redacted");
+  });
+
+  it("uses the supplied mask in headers, URLs and bodies", () => {
+    const mask = (v: string) => `<m:${v.length}>`;
+    expect(
+      redactHeaders([{ name: "Authorization", value: "Bearer abcd" }], undefined, mask)[0]?.value,
+    ).toBe("Bearer <m:4>");
+    expect(redactUrl("https://u:pw@example.com/?token=xyz", undefined, mask)).toBe(
+      "https://<m:4>@example.com/?token=<m:3>",
+    );
+    expect(atob(redactResponse(res, undefined, mask).response.body?.base64 ?? "")).toBe(
+      '{"access_token":"<m:6>","n":1}',
+    );
   });
 });

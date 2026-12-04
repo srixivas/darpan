@@ -2,6 +2,7 @@ import type { CredentialRules } from "../credentials";
 import { base64ToBytes, bytesToBase64, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Body, Header } from "../http/types";
 import { scanJsonSecrets, type Span } from "./json-scan";
+import { defaultMask, type Mask } from "./mask";
 import { hasSecretWord, isSecretKey } from "./key-match";
 
 const BOM = String.fromCharCode(0xfeff);
@@ -39,12 +40,24 @@ function formSpans(src: string, rules?: CredentialRules): Span[] {
   return spans;
 }
 
-function replaceSpans(src: string, spans: readonly Span[], json: boolean): string {
-  const mask = json ? `"${PLACEHOLDER}"` : PLACEHOLDER;
+/** The value a span holds: a JSON string unquoted, a form value decoded, anything else verbatim. */
+function spanValue(raw: string, json: boolean): string {
+  if (!json) return safeDecode(raw);
+  if (!raw.startsWith('"')) return raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "string" ? parsed : raw;
+  } catch {
+    return raw;
+  }
+}
+
+function replaceSpans(src: string, spans: readonly Span[], json: boolean, mask: Mask): string {
   let out = "";
   let at = 0;
   for (const s of spans) {
-    out += src.slice(at, s.start) + mask;
+    const masked = mask(spanValue(src.slice(s.start, s.end), json));
+    out += src.slice(at, s.start) + (json ? JSON.stringify(masked) : masked);
     at = s.end;
   }
   return out + src.slice(at);
@@ -67,6 +80,7 @@ export function redactBody(
   body: Body | undefined,
   headers: readonly Header[],
   rules?: CredentialRules,
+  mask: Mask = defaultMask,
 ): RedactedBody {
   if (!body || body.unavailable !== undefined || body.base64 === "") {
     return { body, omitted: false };
@@ -96,6 +110,6 @@ export function redactBody(
   if (spans === null) return omit();
   if (spans.length === 0) return { body, omitted: false };
   const bom = json && src.startsWith(BOM) ? BOM : "";
-  const text = replaceSpans(src.slice(bom.length), spans, json);
+  const text = replaceSpans(src.slice(bom.length), spans, json, mask);
   return { body: { ...body, base64: bytesToBase64(utf8Encode(bom + text)) }, omitted: false };
 }

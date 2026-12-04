@@ -1,4 +1,13 @@
 export { redactBody } from "./redact-body";
 export { hasSecretWord, isSecretKey } from "./key-match";
-export { REDACTED, redactHeaders, redactRequest, redactSecrets, redactUrl } from "./redact-secrets";
-export type { RedactedRequest } from "./redact-secrets";
+export { defaultMask } from "./mask";
+export type { Mask } from "./mask";
+export {
+  REDACTED,
+  redactHeaders,
+  redactRequest,
+  redactResponse,
+  redactSecrets,
+  redactUrl,
+} from "./redact-secrets";
+export type { RedactedRequest, RedactedResponse } from "./redact-secrets";
