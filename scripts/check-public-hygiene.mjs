@@ -24,6 +24,8 @@ const PATH_RULES = [
   [/(^|\/)payloads\//, "payloads directory"],
   [/(^|\/)wordlists\//, "wordlists directory"],
   [/\.private\.[^/]+$/, "*.private.* file"],
+  // #107 will replace this with an explicit single-plugin allowlist.
+  [/^src\/extensions\/(?!index\.ts$)/, "file under src/extensions/ besides index.ts"],
 ];
 
 // The checker and its tests spell out the forbidden strings.
@@ -54,6 +56,16 @@ export function checkText(file, text) {
     }
   }
   return problems;
+}
+
+// The public registry must stay empty; #107 will replace this with an explicit single-plugin allowlist.
+const EMPTY_REGISTRY = /export const PLUGINS: readonly DarpanPlugin\[\] = \[\];/;
+
+export function checkRegistry(text) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  return EMPTY_REGISTRY.test(code)
+    ? []
+    : ["src/extensions/index.ts: PLUGINS must be an empty array"];
 }
 
 export function checkManifest(manifest) {
@@ -100,6 +112,7 @@ export function runChecks(root) {
     if (BINARY.test(f) || f === "package-lock.json") continue;
     problems.push(...checkText(f, readFileSync(abs(f), "utf8")));
   }
+  problems.push(...checkRegistry(readFileSync(abs("src/extensions/index.ts"), "utf8")));
   problems.push(...checkManifest(JSON.parse(readFileSync(abs("public/manifest.json"), "utf8"))));
   problems.push(...checkLockfile(JSON.parse(readFileSync(abs("package-lock.json"), "utf8"))));
   problems.push(...checkSizes(files.map((f) => [f, statSync(abs(f)).size])));

@@ -30,7 +30,8 @@ export type PauseContext = {
   tabId(): number | null;
   state(): { requests: boolean; responses: boolean; scope: Scope };
   isLiveTarget?: (target: CdpTarget) => boolean;
-  plugins?: Pick<PluginHost, "hasPlugins" | "transformPause">;
+  plugins?: Pick<PluginHost, "hasPlugins" | "transformPause"> &
+    Partial<Pick<PluginHost, "abortInFlight">>;
 };
 
 function setCookiesOf(extra: { headers: Record<string, string> } | undefined): string[] {
@@ -47,6 +48,8 @@ export interface PauseHandler {
   onPaused(target: CdpTarget, p: Protocol.Fetch.RequestPausedEvent): void;
   /** Waits for a pending body read of this item (bounded by the read timeout). */
   settled(id: string): Promise<void>;
+  /** Cancels plugin hooks running for this pause id so a release does not wait for them. */
+  abortPlugins(id: string): void;
   flags: ResponseFlags;
   /** Forgets flags of a detached session, or all of them. */
   forget(sessionId?: string): void;
@@ -145,13 +148,19 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
         const { body, stuck } = await loadResponseBody(cdp, item);
         setBody(item.id, body, stuck);
         if (ctx.plugins?.hasPlugins && !stuck && body.unavailable === undefined) {
-          const updated = queue.get(item.id);
-          if (updated) {
-            const edit = await ctx.plugins.transformPause(toPauseTransformInput(updated));
+          // A plugin must never keep the item from being released: any failure keeps it unedited.
+          try {
+            const updated = queue.get(item.id);
+            const edit = updated
+              ? await ctx.plugins.transformPause(toPauseTransformInput(updated))
+              : null;
             if (edit) queue.update(item.id, (cur) => applyPluginTransform(cur, edit));
+          } catch (err) {
+            log("plugin transform of a response failed; keeping it unchanged", err);
           }
         }
       })
+      .catch((err: unknown) => log("reading a response body failed", err))
       .finally(() => reads.delete(item.id));
     reads.set(item.id, read);
   }
@@ -251,8 +260,12 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
   return {
     onPaused,
     settled: (id) => reads.get(id) ?? Promise.resolve(),
+    abortPlugins: (id) => ctx.plugins?.abortInFlight?.((hookId) => hookId === id),
     flags,
     forget(sessionId) {
+      ctx.plugins?.abortInFlight?.(
+        sessionId === undefined ? undefined : (id) => id.startsWith(`${sessionId}:`),
+      );
       if (sessionId === undefined) forgetEpoch++;
       else sessionEpoch.set(sessionId, (sessionEpoch.get(sessionId) ?? 0) + 1);
       for (const set of [flags, carried]) {

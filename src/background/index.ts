@@ -57,6 +57,9 @@ bindCapture(manager, collector);
 
 const pluginHost = createPluginHost(PLUGINS);
 
+// The worker is going away: cancel hooks so nothing waits on them.
+chrome.runtime.onSuspend.addListener(() => pluginHost.abortInFlight());
+
 const engine = createInterceptEngine({
   cdp,
   tabId: () => {

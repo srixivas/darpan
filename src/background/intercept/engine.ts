@@ -156,10 +156,14 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
     const running = (async (): Promise<T.ForwardResult> => {
       try {
         // A body read still running decides how the item may be released (P3b Q7); wait for it.
+        handler.abortPlugins(id);
         await handler.settled(id);
         const item = queue.get(id);
         return item ? { id, ...(await run(item)) } : notPaused(id);
       } catch (err) {
+        // Whatever failed, the item must not stay paused: continue it.
+        const stuck = queue.get(id);
+        if (stuck) await release(stuck, null, []).catch(() => undefined);
         return { id, ok: false, warnings: [], error: errorMessage(err) };
       }
     })().finally(() => inflight.delete(id));

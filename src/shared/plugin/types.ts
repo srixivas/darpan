@@ -43,6 +43,8 @@ export type PluginHookContext = {
 
 export interface DarpanPlugin {
   readonly id: string;
+  /** Must equal PLUGIN_API_VERSION of the core the plugin is built into. */
+  readonly apiVersion: number;
   readonly name: string;
   onPauseTransform?: (
     input: PauseTransformInput,

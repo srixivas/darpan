@@ -138,8 +138,48 @@ describe("createForwarders with pluginTransform", () => {
       requestId: "r1",
       responseCode: 499,
       responsePhrase: "Unknown",
-      responseHeaders: [{ name: "X-Test", value: "1" }],
+      responseHeaders: [
+        { name: "X-Test", value: "1" },
+        { name: "Content-Encoding", value: "gzip" },
+      ],
     });
+  });
+
+  it("keeps the original framing on a headers-only response edit and drops hop-by-hop headers", async () => {
+    const item = applyPluginTransform(
+      {
+        ...baseRes,
+        response: {
+          ...baseResponse,
+          headers: [
+            { name: "Content-Encoding", value: "gzip" },
+            { name: "Content-Length", value: "4" },
+          ],
+        },
+      },
+      {
+        headers: [
+          { name: "Content-Length", value: "999" },
+          { name: "Content-Encoding", value: "br" },
+          { name: "Transfer-Encoding", value: "chunked" },
+          { name: "Connection", value: "close" },
+          { name: "X-Test", value: "1" },
+        ],
+      },
+    );
+    const s = makeSetup();
+    await s.forwarders.response(item);
+    expect(s.send).toHaveBeenCalledWith(
+      item.target,
+      "Fetch.continueResponse",
+      expect.objectContaining({
+        responseHeaders: [
+          { name: "X-Test", value: "1" },
+          { name: "Content-Encoding", value: "gzip" },
+          { name: "Content-Length", value: "4" },
+        ],
+      }),
+    );
   });
 
   it("ignores plugin response transform on a 3xx redirect item", async () => {
