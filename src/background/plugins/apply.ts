@@ -2,12 +2,39 @@ import { base64ToBytes, removeHeader, setHeader, type Header } from "../../share
 import type { PauseTransformInput, PauseTransformResult } from "../../shared/plugin/types";
 import type { PausedItem } from "../intercept/types";
 
+// Connection-level headers describe one hop, not the message; an edit must not set them.
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "upgrade",
+]);
+const FRAMING = ["Content-Length", "Content-Encoding", "Transfer-Encoding"];
+
+function withoutHopByHop(headers: Header[]): Header[] {
+  return headers.filter((h) => !HOP_BY_HOP.has(h.name.toLowerCase()));
+}
+
 function withUpdatedBodyHeaders(headers: Header[], len: number): Header[] {
   return setHeader(
-    removeHeader(removeHeader(headers, "Content-Encoding"), "Transfer-Encoding"),
+    removeHeader(removeHeader(withoutHopByHop(headers), "Content-Encoding"), "Transfer-Encoding"),
     "Content-Length",
     String(len),
   );
+}
+
+/** The body is unchanged, so its framing headers stay exactly as they were. */
+function withOriginalFraming(edited: Header[], original: Header[]): Header[] {
+  let out = withoutHopByHop(edited);
+  for (const name of FRAMING) out = removeHeader(out, name);
+  const keep = original.filter((h) =>
+    FRAMING.some((n) => n.toLowerCase() === h.name.toLowerCase()),
+  );
+  return [...out, ...keep.map((h) => ({ ...h }))];
 }
 
 /** Builds the read-only plugin hook input from a paused item. */
@@ -49,6 +76,8 @@ export function applyPluginTransform(item: PausedItem, edit: PauseTransformResul
     if (edit.bodyBase64 !== undefined) {
       headers = withUpdatedBodyHeaders(headers, base64ToBytes(edit.bodyBase64).length);
       body = { base64: edit.bodyBase64 };
+    } else if (edit.headers !== undefined) {
+      headers = withOriginalFraming(headers, item.response.headers);
     }
     return {
       ...item,
@@ -66,6 +95,8 @@ export function applyPluginTransform(item: PausedItem, edit: PauseTransformResul
   if (edit.bodyBase64 !== undefined) {
     headers = withUpdatedBodyHeaders(headers, base64ToBytes(edit.bodyBase64).length);
     body = { base64: edit.bodyBase64 };
+  } else if (edit.headers !== undefined) {
+    headers = withOriginalFraming(headers, item.request.headers);
   }
   return {
     ...item,

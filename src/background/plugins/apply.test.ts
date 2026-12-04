@@ -118,4 +118,27 @@ describe("applyPluginTransform", () => {
     if (resH) resH.value = "mutated";
     expect(baseResponseItem.response?.headers[0]?.value).toBe("text/plain");
   });
+
+  it("restores framing headers on a headers-only request edit", () => {
+    const out = applyPluginTransform(baseRequestItem, {
+      headers: [
+        { name: "Content-Length", value: "99" },
+        { name: "Transfer-Encoding", value: "chunked" },
+        { name: "Upgrade", value: "h2c" },
+        { name: "X-A", value: "1" },
+      ],
+    });
+    expect(out.request.headers).toEqual([
+      { name: "X-A", value: "1" },
+      { name: "Content-Length", value: "3" },
+    ]);
+  });
+
+  it("drops hop-by-hop headers when the body is replaced", () => {
+    const out = applyPluginTransform(baseResponseItem, {
+      headers: [{ name: "Keep-Alive", value: "timeout=5" }],
+      bodyBase64: btoa("hello"),
+    });
+    expect(out.response?.headers).toEqual([{ name: "Content-Length", value: "5" }]);
+  });
 });
