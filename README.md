@@ -265,6 +265,15 @@ Darpan is for authorized security testing and debugging only.
 
 Report vulnerabilities in Darpan itself through the process in [SECURITY.md](SECURITY.md).
 
+## Privacy
+
+Darpan does not collect, sell, or transmit user data.
+
+- **Local-only storage**: Captured HTTP history, intercept rules, repeater tabs, and settings are stored locally in your browser (`IndexedDB` and `chrome.storage`).
+- **No external network calls**: Darpan makes no network requests of its own and includes no analytics, tracking, or telemetry. All inspected or replayed requests run strictly through Chrome's own network stack on tabs you explicitly attach.
+- **No remote code**: All extension scripts and assets are bundled locally in the extension package.
+- **User control**: You can clear stored history and extension data at any time from the UI or Chrome's extension storage settings.
+
 ## 📄 License
 
 Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and `THIRD_PARTY_NOTICES.txt` (bundled in every build). The logo and icons are original project artwork generated with an AI image tool and released under the project license. Contributions need a DCO sign-off; see [CONTRIBUTING.md](CONTRIBUTING.md).
