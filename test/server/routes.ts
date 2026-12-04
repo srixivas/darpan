@@ -44,6 +44,23 @@ const html =
 
 export const routes = new Map<string, Handler>([
   ["ANY /echo", (req, res) => json(res, echo(req))],
+  [
+    "GET /reflect",
+    (req, res) => {
+      // Echoes the access_token parameter in several encodings, under neutral keys and a header.
+      const token = new URL(req.path, "http://localhost").searchParams.get("access_token") ?? "";
+      json(
+        res,
+        {
+          plain: token,
+          urlencoded: encodeURIComponent(token),
+          nested: JSON.stringify({ inner: token }),
+          html: `<a href="/x?ref=${encodeURIComponent(token)}">x</a>`,
+        },
+        { location: `/landing?ref=${encodeURIComponent(token)}` },
+      );
+    },
+  ],
   ["GET /json", (_req, res) => json(res, { ok: true, items: [1, 2, 3] })],
   [
     "GET /slow",

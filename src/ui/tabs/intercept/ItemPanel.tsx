@@ -2,7 +2,9 @@ import { useEffect, useState } from "preact/hooks";
 import { Pill } from "../../components/Pill";
 import type { PausedItemDto } from "../../../shared/dto";
 import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
+import { CopyForLlm } from "../../components/CopyForLlm";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
+import type { LlmSource } from "../../components/llm-source";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
@@ -25,6 +27,7 @@ import { rawFor, requestRaw } from "../../state/raw-cache";
 import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
 import { curlRequestFromRaw } from "./curl-source";
 import { mac } from "./intercept-keys";
+import { llmSourceFromRaw } from "./llm-source";
 import { RawEditor } from "./RawEditor";
 import { ariaShortcut, shortcutLabel, type ShortcutAction } from "./shortcut";
 
@@ -33,6 +36,13 @@ function curlSource(item: PausedItemDto, original: string | undefined): RequestS
   if (original === undefined) return { ok: false, error: "still loading" };
   const scheme = item.url.startsWith("http://") ? "http" : "https";
   return curlRequestFromRaw(draftText(drafts.value, item, original), scheme);
+}
+
+function llmSource(item: PausedItemDto, original: string | undefined): LlmSource {
+  if (item.stage !== "request") return { ok: false, error: "only requests can be copied" };
+  if (original === undefined) return { ok: false, error: "still loading" };
+  const scheme = item.url.startsWith("http://") ? "http" : "https";
+  return llmSourceFromRaw(draftText(drafts.value, item, original), scheme);
 }
 
 function Kbd({ action }: { action: ShortcutAction }) {
@@ -233,6 +243,11 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           <CopyCurlButton
             key={item.id}
             source={() => curlSource(item, original)}
+            disabled={!isRequest}
+          />
+          <CopyForLlm
+            key={`llm-${item.id}`}
+            source={() => llmSource(item, original)}
             disabled={!isRequest}
           />
           <button

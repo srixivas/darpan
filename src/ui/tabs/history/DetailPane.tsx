@@ -3,7 +3,9 @@ import type { HistoryEntryDto } from "../../../shared/dto";
 import { AuthLine } from "../../components/AuthLine";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
+import { CopyForLlm } from "../../components/CopyForLlm";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
+import type { LlmSource } from "../../components/llm-source";
 import { MessagePane } from "../../components/MessagePane";
 import {
   credentialValueFilter,
@@ -14,6 +16,20 @@ import { buildMessageView } from "../../format/message-view";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
+
+function entryLlmSource(entry: HistoryEntryDto): LlmSource {
+  return {
+    ok: true,
+    exchanges: [
+      {
+        request: entry.request,
+        ...(entry.response ? { response: entry.response } : {}),
+        ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
+        ...(entry.error === undefined ? {} : { error: entry.error }),
+      },
+    ],
+  };
+}
 
 export function DetailPane({
   entry,
@@ -64,6 +80,7 @@ export function DetailPane({
           {entry.request.url}
         </span>
         <CopyCurlButton key={entry.id} source={() => ({ ok: true, request: entry.request })} />
+        <CopyForLlm key={`llm-${entry.id}`} source={() => entryLlmSource(entry)} />
       </div>
       <AuthLine request={entry.request} />
       <KindLine request={entry.request} response={entry.response} />
