@@ -61,7 +61,13 @@ npm ci && npm run build
 
 ### 📦 Releases
 
-Download `darpan-vX.Y.Z.zip` (and its `.sha256`) from the Releases page, unzip it, then open `chrome://extensions`, switch on **Developer mode** and **Load unpacked** the unzipped folder.
+Install in 60 seconds from the [Releases](https://github.com/srixivas/darpan/releases) page:
+
+- ⬇️ **Download & unzip**: Grab the latest `darpan-vX.Y.Z.zip` and unzip it into a folder you'll keep (Chrome runs directly from this folder).
+- 🔐 **Verify _(optional)_**: `shasum -a 256 -c darpan-vX.Y.Z.zip.sha256`
+- 🧩 **Enable Developer Mode**: Open `chrome://extensions` in Chrome and flip **Developer mode** **ON** (top-right).
+- 📂 **Load the extension**: Click **Load unpacked** and pick the unzipped folder (the one containing `manifest.json`).
+- 📌 **Pin & go**: Pin **Darpan** to your Chrome toolbar, open a tab you're authorized to test, click the icon, and hit **Attach**!
 
 Maintainers: `npm version minor && git push --follow-tags`. The version script syncs `manifest.json`, and the pushed `v*` tag runs CI, builds and publishes the release. `npm run package` builds the same zip locally (needs the `zip` CLI).
 
