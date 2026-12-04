@@ -1,3 +1,4 @@
+import { CopyForLlm } from "../../components/CopyForLlm";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { online, session } from "../../state/bg-client";
 import {
@@ -7,8 +8,19 @@ import {
   type RepeaterTab,
 } from "../../state/repeater-store";
 import { curlRequestFromRaw } from "../intercept/curl-source";
+import { llmSourceFromRaw } from "../intercept/llm-source";
 import { mac } from "../intercept/intercept-keys";
 import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
+
+function latestResponse(tab: RepeaterTab) {
+  const result = tab.history[tab.cursor]?.result;
+  if (!result || result.error !== undefined) return undefined;
+  const { status, statusText, httpVersion, headers, body } = result;
+  return {
+    value: { status, statusText, httpVersion, headers, ...(body ? { body } : {}) },
+    durationMs: result.timings.ms,
+  };
+}
 
 function inferScheme(tab: RepeaterTab): "http" | "https" {
   if (tab.scheme) return tab.scheme;
@@ -85,6 +97,10 @@ export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
         Paste cURL
       </button>
       <CopyCurlButton key={tab.id} source={() => curlRequestFromRaw(tab.raw, inferScheme(tab))} />
+      <CopyForLlm
+        key={`llm-${tab.id}`}
+        source={() => llmSourceFromRaw(tab.raw, inferScheme(tab), latestResponse(tab))}
+      />
     </div>
   );
 }

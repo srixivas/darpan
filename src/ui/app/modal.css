@@ -5,6 +5,8 @@
   align-items: center;
   justify-content: center;
   background: var(--backdrop);
+  /* Above CodeMirror panes and the drawer, which stack at 1 to 5. */
+  z-index: 100;
 }
 
 .modal {
@@ -25,4 +27,33 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+
+.llm-modal {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.llm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.llm-actions {
+  flex-wrap: wrap;
+}
+
+.llm-warning {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.llm-note {
+  color: var(--muted);
+}
+
+.llm-modal > * {
+  flex-shrink: 0;
 }
