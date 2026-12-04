@@ -11,6 +11,9 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@darpan-extensions": ["./src/extensions/index.ts"]
+    }
   }
 }

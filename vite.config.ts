@@ -1,8 +1,14 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import preact from "@preact/preset-vite";
 
 export default defineConfig(({ mode }) => ({
   plugins: [preact()],
+  resolve: {
+    alias: {
+      "@darpan-extensions": resolve(import.meta.dirname, "src/extensions/index.ts"),
+    },
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,
