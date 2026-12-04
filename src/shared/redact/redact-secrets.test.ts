@@ -212,3 +212,55 @@ describe("redactResponse and custom masks", () => {
     );
   });
 });
+
+describe("value-shaped secrets", () => {
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl";
+  const b64 = (s: string) => bytesToBase64(new TextEncoder().encode(s));
+  const decode = (b?: { base64: string }) => atob(b?.base64 ?? "");
+
+  it("redacts URL-valued headers and JWTs in any header", () => {
+    const out = redactHeaders([
+      { name: "Location", value: "https://example.com/cb?code=1&token=locsecret1" },
+      { name: "Referer", value: "https://u:pw12@example.com/a?access_token=refsecret1" },
+      { name: "X-Debug", value: jwt },
+      { name: "Accept", value: "text/html" },
+    ]);
+    expect(out[0]?.value).toBe("https://example.com/cb?code=1&token=<redacted>");
+    expect(out[1]?.value).toBe("https://<redacted>@example.com/a?access_token=<redacted>");
+    expect(out[2]?.value).toBe("<redacted>");
+    expect(out[3]?.value).toBe("text/html");
+  });
+
+  it("redacts token path segments in the request URL and keeps UUIDs", () => {
+    expect(redactUrl("https://example.com/reset/a8Fk29xQp0Lm3Zr7?x=1")).toBe(
+      "https://example.com/reset/<redacted>?x=1",
+    );
+    const keep = "https://example.com/u/123e4567-e89b-12d3-a456-426614174000";
+    expect(redactUrl(keep)).toBe(keep);
+  });
+
+  it("redacts JWTs, URL params and prefixed tokens in JSON and text bodies under neutral keys", () => {
+    const json = redactResponse({
+      status: 200,
+      statusText: "OK",
+      httpVersion: "HTTP/1.1",
+      headers: [{ name: "Content-Type", value: "application/json" }],
+      body: {
+        base64: b64(`{"data":"${jwt}","url":"https://x.example/?token=abc999","n":"hello"}`),
+      },
+    });
+    expect(decode(json.response.body)).toBe(
+      '{"data":"<redacted>","url":"https://x.example/?token=<redacted>","n":"hello"}',
+    );
+    const text = redactResponse({
+      status: 200,
+      statusText: "OK",
+      httpVersion: "HTTP/1.1",
+      headers: [{ name: "Content-Type", value: "text/html" }],
+      body: { base64: b64("Your link: https://x.example/verify/a8Fk29xQp0Lm3Zr7 thanks") },
+    });
+    expect(decode(text.response.body)).toBe(
+      "Your link: https://x.example/verify/<redacted> thanks",
+    );
+  });
+});

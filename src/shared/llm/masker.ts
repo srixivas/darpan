@@ -1,14 +1,15 @@
 import type { Mask } from "../redact";
+import { isScrubbable, variantsOf } from "./variants";
 
 export type SecretMasker = {
   mask: Mask;
-  /** Replaces any remaining copy of a masked value, e.g. an echoed URL, with its placeholder. */
+  /** Replaces every remaining copy of a masked value (any common encoding) with its placeholder. */
   scrub: (text: string) => string;
   count: () => number;
 };
 
-// Shorter values ("1", "true") would also match ordinary text, so they are only masked in place.
-const MIN_SCRUB_LENGTH = 4;
+const PLACEHOLDER = /^<secret-\d+>$/;
+const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * One `<secret-N>` per distinct value, so a token repeated in a cookie, a header and a body stays
@@ -17,6 +18,27 @@ const MIN_SCRUB_LENGTH = 4;
 export function createSecretMasker(): SecretMasker {
   const seen = new Map<string, number>();
   const label = (n: number): string => `<secret-${n}>`;
+  let compiled: { size: number; re: RegExp; lookup: Map<string, number> } | null = null;
+
+  function matcher(): { re: RegExp; lookup: Map<string, number> } | null {
+    if (compiled?.size === seen.size) return compiled;
+    const lookup = new Map<string, number>();
+    for (const [value, n] of seen) {
+      if (!isScrubbable(value)) continue;
+      for (const v of variantsOf(value)) if (!lookup.has(v)) lookup.set(v, n);
+    }
+    if (lookup.size === 0) return null;
+    // Existing placeholders come first so they are consumed whole and never rescanned; longest
+    // variants next so a value that contains another is replaced as one. One pass over the text.
+    const literals = [...lookup.keys()].sort((a, b) => b.length - a.length).map(escapeRegex);
+    compiled = {
+      size: seen.size,
+      re: new RegExp(`<secret-\\d+>|${literals.join("|")}`, "g"),
+      lookup,
+    };
+    return compiled;
+  }
+
   return {
     mask: (value) => {
       const key = value.trim();
@@ -28,17 +50,13 @@ export function createSecretMasker(): SecretMasker {
       return label(n);
     },
     scrub: (text) => {
-      const forms = new Map<string, number>();
-      for (const [value, n] of seen) {
-        if (value.length < MIN_SCRUB_LENGTH) continue;
-        forms.set(value, n);
-        forms.set(encodeURIComponent(value), n);
-      }
-      // Longest first, so a value that contains another is replaced whole.
-      const ordered = [...forms].sort((a, b) => b[0].length - a[0].length);
-      let out = text;
-      for (const [value, n] of ordered) out = out.split(value).join(label(n));
-      return out;
+      const m = matcher();
+      if (!m) return text;
+      return text.replace(m.re, (hit) => {
+        if (PLACEHOLDER.test(hit)) return hit;
+        const n = m.lookup.get(hit);
+        return n === undefined ? hit : label(n);
+      });
     },
     count: () => seen.size,
   };

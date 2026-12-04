@@ -183,3 +183,92 @@ describe("buildPrompt", () => {
     expect(built.text).toContain("(none)");
   });
 });
+
+describe("buildPrompt scrub and value detection (review findings)", () => {
+  const pw = "pa55word&x y/z+q";
+  const echoes = (v: string): string[] => [
+    v,
+    encodeURIComponent(v),
+    encodeURIComponent(v).toLowerCase(),
+    encodeURIComponent(v).replaceAll("%20", "+"),
+    JSON.stringify(v).slice(1, -1).replaceAll("/", "\\/"),
+    v.replace(/&/g, "&amp;"),
+    btoa(v),
+    btoa(v).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""),
+  ];
+
+  it("replaces every encoded copy of a masked value, including in headers", () => {
+    const body = JSON.stringify({ password: pw, echo: echoes(pw).join(" | ") });
+    const ex = exchange(
+      { body: text(body) },
+      {
+        headers: [{ name: "X-Echo", value: echoes(pw)[1] as string }],
+        body: text(echoes(pw).join("\n")),
+      },
+    );
+    const out = build(ex).text;
+    for (const variant of echoes(pw)) expect(out).not.toContain(variant);
+    expect(out).not.toContain("pa55word");
+  });
+
+  it("does not value-scrub short values or scalars, and never corrupts placeholders", () => {
+    const ex = exchange(
+      {
+        body: text('{"password":"abc12","pin":1234,"token":"true","secure":true,"n":"abc"}'),
+        headers: [{ name: "X-Note", value: "abc12 1234 true" }],
+      },
+      { body: text("true 1234 abc12") },
+    );
+    const out = build(ex).text;
+    expect(out).toContain("X-Note: abc12 1234 true");
+    expect(out).toContain('"secure":true');
+    expect(out).not.toMatch(/<<|<secret-\d+>-/);
+    expect(out).toMatch(/"password":"<secret-\d+>"/);
+  });
+
+  it("is single-pass: a value inside a placeholder name does not rewrite it", () => {
+    const out = build(
+      exchange({ body: text('{"password":"secret-1","other_token":"another1"}') }),
+    ).text;
+    expect(out).not.toMatch(/<<secret/);
+    expect(out).toContain('"password":"<secret-1>"');
+  });
+
+  it("handles a 1 MB body in linear time", () => {
+    const big = "lorem ipsum ".repeat(70_000);
+    const start = Date.now();
+    const built = build(exchange({}, { body: text(`{"password":"hunter2hunter2","x":"${big}"}`) }));
+    expect(Date.now() - start).toBeLessThan(3000);
+    expect(built.text).toContain("body truncated");
+  });
+
+  it("scrubs before cutting, so no fragment of a secret straddles the cap", () => {
+    const secret = "ZyXwVu9876ZyXw";
+    const filler = "a ".repeat(3995);
+    const body = `{"password":"${secret}","pad":"${filler}${secret}"}`;
+    const out = build(exchange({}, { body: text(body) })).text;
+    expect(out).not.toContain("ZyXw");
+    expect(out).not.toMatch(/<secret(-\d*)?\n/);
+  });
+
+  it("masks credentials by value under neutral keys and in URL-valued headers", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl";
+    const ex = exchange(
+      { url: "https://example.com/reset/a8Fk29xQp0Lm3Zr7" },
+      {
+        headers: [{ name: "Location", value: "https://example.com/cb?code=1&token=locsecret99" }],
+        body: text(`{"data":"${jwt}","id":"123e4567-e89b-12d3-a456-426614174000"}`),
+      },
+    );
+    const out = build(ex).text;
+    expect(out).not.toContain("locsecret99");
+    expect(out).not.toContain("eyJhbGci");
+    expect(out).not.toContain("a8Fk29xQp0Lm3Zr7");
+    expect(out).toContain("123e4567-e89b-12d3-a456-426614174000");
+  });
+
+  it("labels a body truncated to zero bytes as truncated", () => {
+    const out = build(exchange({ body: { base64: "", truncated: true } })).text;
+    expect(out).toContain("[body omitted: capture was truncated");
+  });
+});

@@ -3,6 +3,7 @@ import { base64ToBytes, bytesToBase64, utf8Decode, utf8Encode } from "../http/by
 import type { Body, Header } from "../http/types";
 import { scanJsonSecrets, type Span } from "./json-scan";
 import { defaultMask, type Mask } from "./mask";
+import { redactText } from "./value-patterns";
 import { hasSecretWord, isSecretKey } from "./key-match";
 
 const BOM = String.fromCharCode(0xfeff);
@@ -82,9 +83,13 @@ export function redactBody(
   rules?: CredentialRules,
   mask: Mask = defaultMask,
 ): RedactedBody {
-  if (!body || body.unavailable !== undefined || body.base64 === "") {
-    return { body, omitted: false };
+  if (body?.unavailable !== undefined) {
+    return {
+      body: { ...body, unavailable: redactText(body.unavailable, rules, mask) },
+      omitted: false,
+    };
   }
+  if (!body || body.base64 === "") return { body, omitted: false };
   const bytes = base64ToBytes(body.base64);
   const omit = (): RedactedBody => ({
     body: {
@@ -93,6 +98,13 @@ export function redactBody(
     },
     omitted: true,
   });
+  // Value-shaped secrets (JWTs, tokens, URL credentials) go even where no key names them.
+  const finish = (text: string): RedactedBody => {
+    const out = redactText(text, rules, mask);
+    return out === src
+      ? { body, omitted: false }
+      : { body: { ...body, base64: bytesToBase64(utf8Encode(out)) }, omitted: false };
+  };
   const src = bytes.includes(0) ? null : utf8Decode(bytes);
   if (src === null || isMultipart(headers) || bytes.length > MAX_BODY_BYTES) return omit();
 
@@ -105,11 +117,11 @@ export function redactBody(
   } else if (FORM_SHAPE.test(probe)) {
     spans = formSpans(src, rules);
   } else {
-    return hasSecretWord(src) ? omit() : { body, omitted: false };
+    return hasSecretWord(src) ? omit() : finish(src);
   }
   if (spans === null) return omit();
-  if (spans.length === 0) return { body, omitted: false };
   const bom = json && src.startsWith(BOM) ? BOM : "";
-  const text = replaceSpans(src.slice(bom.length), spans, json, mask);
-  return { body: { ...body, base64: bytesToBase64(utf8Encode(bom + text)) }, omitted: false };
+  const masked =
+    spans.length === 0 ? src : bom + replaceSpans(src.slice(bom.length), spans, json, mask);
+  return finish(masked);
 }

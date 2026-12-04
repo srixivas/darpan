@@ -3,6 +3,7 @@ import type { Header, HttpRequest, HttpResponse } from "../http/types";
 import { isSecretKey } from "./key-match";
 import { defaultMask, type Mask } from "./mask";
 import { redactBody } from "./redact-body";
+import { redactPathSegments, redactText, redactTokens } from "./value-patterns";
 
 export const REDACTED = "<redacted>";
 
@@ -63,7 +64,10 @@ export function redactHeaders(
   mask: Mask = defaultMask,
 ): Header[] {
   return headers.map((h) => {
-    if (!isSecretKey(h.name, rules, "header")) return h;
+    // Not a credential header, but the value may still hold a URL, token or JWT (Location, Referer).
+    if (!isSecretKey(h.name, rules, "header")) {
+      return { name: h.name, value: redactText(h.value, rules, mask) };
+    }
     return { name: h.name, value: redactHeaderValue(h.name.trim().toLowerCase(), h.value, mask) };
   });
 }
@@ -104,7 +108,9 @@ export function redactUrl(url: string, rules?: CredentialRules, mask: Mask = def
   }
   const q = out.indexOf("?");
   if (q !== -1) out = `${out.slice(0, q + 1)}${redactPairs(out.slice(q + 1), rules, mask)}`;
-  return out + fragment;
+  const q2 = out.indexOf("?");
+  const path = redactPathSegments(q2 === -1 ? out : out.slice(0, q2), mask);
+  return redactTokens(path + (q2 === -1 ? "" : out.slice(q2)) + fragment, mask);
 }
 
 export type RedactedRequest = {

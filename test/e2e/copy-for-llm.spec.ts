@@ -128,3 +128,37 @@ test("Repeater offers Copy for LLM with redacted text", async ({ context, server
   expect(text).toContain("POST ");
   for (const raw of SECRETS) expect(text).not.toContain(raw);
 });
+
+test("Copy for LLM hides a token echoed encoded, JSON-escaped and in Location", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  const token = "refl/ect+tok en&77";
+  await target.evaluate(
+    (t) => fetch(`/reflect?access_token=${encodeURIComponent(t)}`).then((r) => r.text()),
+    token,
+  );
+  const row = `/reflect?access_token=${encodeURIComponent(token)}`;
+  await expect(historyRow(ui, row)).toHaveCount(1);
+  await historyRow(ui, row).click();
+  await ui.getByTestId("copy-llm-button").click();
+  await ui.getByTestId("llm-copy").click();
+  await expect(ui.getByTestId("llm-status")).toHaveText("Copied");
+  await ui.bringToFront();
+  const clip = await ui.evaluate(() => navigator.clipboard.readText());
+  const variants = [
+    token,
+    encodeURIComponent(token),
+    encodeURIComponent(token).toLowerCase(),
+    JSON.stringify(token).slice(1, -1),
+    JSON.stringify(JSON.stringify({ inner: token })).slice(1, -1),
+    "ect+tok",
+  ];
+  for (const v of variants) expect(clip).not.toContain(v);
+  expect(clip).toMatch(/Location: \/landing\?ref=<secret-\d+>/i);
+});

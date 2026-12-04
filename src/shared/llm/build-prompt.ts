@@ -40,9 +40,10 @@ function formatExchange(
   index: number,
   total: number,
   dropped: { request: number; response: number },
+  scrub: (text: string) => string,
 ): string {
   const { request, response } = ex;
-  const reqBody = renderBody(request.body);
+  const reqBody = renderBody(request.body, { scrub });
   const out = [
     `=== Exchange ${index} of ${total} ===`,
     "--- Request ---",
@@ -56,7 +57,7 @@ function formatExchange(
     out.push(ex.error ? `[no response: ${ex.error}]` : "[no response yet]");
   } else {
     const timing = ex.durationMs === undefined ? "" : `, ${Math.round(ex.durationMs)} ms`;
-    const resBody = renderBody(response.body);
+    const resBody = renderBody(response.body, { scrub });
     out.push(
       `${response.httpVersion} ${response.status} ${response.statusText}${timing}`.trim(),
       ...headerLines(response.headers, dropped.response),
@@ -88,10 +89,15 @@ export function buildPrompt(opts: BuildPromptOptions): BuiltPrompt {
     header.length = 1;
   }
 
-  const sections = opts.exchanges.map((ex, i) => {
-    const prepared = redactExchange(ex, includeSecrets ? null : masker.mask, opts.rules);
-    return formatExchange(prepared.exchange, i + 1, opts.exchanges.length, prepared.droppedHeaders);
-  });
+  // Redact every exchange first: the masker must know all values before anything is written, so a
+  // secret seen in exchange 2 is also hidden where exchange 1 echoes it.
+  const prepared = opts.exchanges.map((ex) =>
+    redactExchange(ex, includeSecrets ? null : masker.mask, opts.rules),
+  );
+  const scrub = (text: string): string => (includeSecrets ? text : masker.scrub(text));
+  const sections = prepared.map((p, i) =>
+    scrub(formatExchange(p.exchange, i + 1, prepared.length, p.droppedHeaders, scrub)),
+  );
 
   let question = opts.question.trim();
   if (question.length > QUESTION_CHAR_CAP) {
@@ -100,7 +106,7 @@ export function buildPrompt(opts: BuildPromptOptions): BuiltPrompt {
   }
   const tail = `\n\n=== Question ===\n${question === "" ? "(none)" : question}`;
   const joined = sections.join("\n\n");
-  let body = `${header.join("\n")}\n\n${includeSecrets ? joined : masker.scrub(joined)}`;
+  let body = `${header.join("\n")}\n\n${joined}`;
   const room = Math.max(0, cap - tail.length - MARKER(body.length, cap).length);
   if (body.length > room) {
     const omitted = body.length - room;

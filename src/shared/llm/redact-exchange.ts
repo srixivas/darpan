@@ -1,6 +1,6 @@
 import type { CredentialRules } from "../credentials";
 import type { Header } from "../http/types";
-import { redactRequest, redactResponse, type Mask } from "../redact";
+import { redactRequest, redactResponse, redactText, type Mask } from "../redact";
 import type { LlmExchange } from "./types";
 
 export type RedactedExchange = {
@@ -34,12 +34,15 @@ export function redactExchange(
     ...ex,
     request: mask ? redactRequest(request, rules, mask).request : request,
   };
+  // Free-form strings (a failure message can carry a URL with a token) get the same value pass.
+  if (mask && ex.error !== undefined) out.error = redactText(ex.error, rules, mask);
   const dropped = { request: ex.request.headers.length - reqHeaders.length, response: 0 };
   if (ex.response) {
     const resHeaders = wellFormed(ex.response.headers);
     dropped.response = ex.response.headers.length - resHeaders.length;
     const response = { ...ex.response, headers: resHeaders };
     out.response = mask ? redactResponse(response, rules, mask).response : response;
+    if (mask) out.response.statusText = redactText(response.statusText, rules, mask);
   }
   return { exchange: out, droppedHeaders: dropped };
 }

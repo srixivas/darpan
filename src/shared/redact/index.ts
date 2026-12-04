@@ -11,3 +11,4 @@ export {
   redactUrl,
 } from "./redact-secrets";
 export type { RedactedRequest, RedactedResponse } from "./redact-secrets";
+export { redactText, redactTokens } from "./value-patterns";
