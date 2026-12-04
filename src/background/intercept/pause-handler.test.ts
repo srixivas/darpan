@@ -307,3 +307,59 @@ describe("pause-handler plugin async races", () => {
     });
   });
 });
+
+describe("response-stage plugin failures", () => {
+  function setupResponse(transformPause: () => Promise<null>) {
+    const queue = createPausedQueue({
+      store: { load: async () => [], save: async () => undefined },
+      badge: () => undefined,
+      ready: Promise.resolve(),
+    });
+    const log = vi.fn();
+    const handler = createPauseHandler({
+      cdp: {
+        send: vi.fn(async (_t: CdpTarget, method: string) =>
+          method === "Fetch.getResponseBody" ? { body: "x", base64Encoded: false } : {},
+        ),
+      } as never,
+      queue,
+      collector: {
+        markIntercept: vi.fn(),
+        pendingResponseExtra: vi.fn(() => undefined),
+        initiatorFor: vi.fn(() => undefined),
+        onInitiator: () => () => undefined,
+      },
+      log,
+      now: () => 1000,
+      tabId: () => TAB,
+      state: () => ({ requests: true, responses: true, scope: DEFAULT_SCOPE }),
+      plugins: { hasPlugins: true, transformPause },
+    });
+    const event: Protocol.Fetch.RequestPausedEvent = {
+      requestId: "f1",
+      networkId: "n1",
+      frameId: "fr1",
+      resourceType: "Fetch",
+      request: {
+        url: "https://example.com/api",
+        method: "GET",
+        headers: {},
+        initialPriority: "High",
+        referrerPolicy: "no-referrer",
+      },
+      responseStatusCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "text/plain" }],
+    };
+    return { queue, handler, log, event };
+  }
+
+  it("a rejecting plugin does not reject the read and leaves the item unedited", async () => {
+    const s = setupResponse(() => Promise.reject(new Error("hook")));
+    s.handler.onPaused({ tabId: TAB }, s.event);
+    await expect(s.handler.settled("root:f1:response")).resolves.toBeUndefined();
+    const item = s.queue.get("root:f1:response");
+    expect(item?.readPending).toBeUndefined();
+    expect(item?.pluginTransform).toBeUndefined();
+    expect(s.log).toHaveBeenCalled();
+  });
+});

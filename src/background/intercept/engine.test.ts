@@ -3,13 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
 import { serializeRequest, serializeResponse } from "../../shared/http";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
+import type { DarpanPlugin } from "../../shared/plugin/types";
+import { PLUGIN_API_VERSION } from "../../shared/plugin/types";
+import { createPluginHost } from "../plugins/host";
 import { createInterceptEngine } from "./engine";
 import type { PausedRecord } from "./types";
 
 type Sent = { target: CdpTarget; method: string; params?: Record<string, unknown> };
 type Handler = (t: CdpTarget, p: unknown) => void;
 
-function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void } = {}) {
+function harness(
+  opts: {
+    persisted?: PausedRecord[];
+    badge?: (n: number) => void;
+    plugins?: NonNullable<Parameters<typeof createInterceptEngine>[0]["plugins"]>;
+  } = {},
+) {
   const handlers = new Map<string, Set<Handler>>();
   const detaches = new Set<(t: CdpTarget, r: string) => void>();
   const sent: Sent[] = [];
@@ -59,6 +68,7 @@ function harness(opts: { persisted?: PausedRecord[]; badge?: (n: number) => void
     log,
     now: () => 1000,
     writeIntervalMs: 0,
+    ...(opts.plugins && { plugins: opts.plugins }),
   });
   return {
     engine,
@@ -639,8 +649,8 @@ const responsePause = (o: Partial<Protocol.Fetch.RequestPausedEvent> = {}) => ({
   ...o,
 });
 
-async function withResponses() {
-  const h = harness();
+async function withResponses(plugins?: NonNullable<Parameters<typeof harness>[0]>["plugins"]) {
+  const h = harness(plugins ? { plugins } : {});
   h.setRespond(respond200);
   await h.engine.recover(1);
   await h.engine.setResponses(true);
@@ -968,6 +978,44 @@ describe("response interception", () => {
     resolveBody({ body: "x", base64Encoded: false });
     expect((await pending).ok).toBe(true);
     expect(methods(h.sent)).toEqual(["Fetch.getResponseBody", "Fetch.continueResponse"]);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("a forward cancels a hanging response-stage plugin hook and releases at once", async () => {
+    const hanging: DarpanPlugin = {
+      id: "hang",
+      apiVersion: PLUGIN_API_VERSION,
+      name: "hang",
+      onPauseTransform: () => new Promise(() => undefined),
+    };
+    const h = await withResponses(createPluginHost([hanging], { timeoutMs: 60_000 }));
+    h.pause(responsePause());
+    await flush();
+    const out = await h.engine.forward("root:f1:response");
+    expect(out.ok).toBe(true);
+    expect(methods(h.sent)).toEqual(["Fetch.getResponseBody", "Fetch.continueResponse"]);
+    expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("a plugin that throws on a response leaves it releasable", async () => {
+    const bad: DarpanPlugin = {
+      id: "bad",
+      apiVersion: PLUGIN_API_VERSION,
+      name: "bad",
+      onPauseTransform: () =>
+        new Proxy(
+          {},
+          {
+            ownKeys: () => {
+              throw new Error("hostile");
+            },
+          },
+        ),
+    };
+    const h = await withResponses(createPluginHost([bad]));
+    h.pause(responsePause());
+    await flush();
+    expect((await h.engine.forward("root:f1:response")).ok).toBe(true);
     expect(h.engine.queue()).toEqual([]);
   });
 
