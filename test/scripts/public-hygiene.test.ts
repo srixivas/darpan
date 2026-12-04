@@ -5,6 +5,7 @@ import {
   checkLockfile,
   checkManifest,
   checkPaths,
+  checkRegistry,
   checkSizes,
   checkText,
   runChecks,
@@ -86,5 +87,20 @@ describe("checkSizes", () => {
 describe("current tree", () => {
   it("passes", () => {
     expect(runChecks(resolve(import.meta.dirname, "../.."))).toEqual([]);
+  });
+});
+
+describe("registry invariant", () => {
+  it("accepts the empty registry, with comments", () => {
+    const text = `/** doc */\nexport const PLUGINS: readonly DarpanPlugin[] = [];\n`;
+    expect(checkRegistry(text)).toEqual([]);
+  });
+  it("flags a non-empty registry and a commented-out empty one", () => {
+    expect(checkRegistry("export const PLUGINS: readonly DarpanPlugin[] = [a];")).toHaveLength(1);
+    expect(checkRegistry("// export const PLUGINS: readonly DarpanPlugin[] = [];")).toHaveLength(1);
+  });
+  it("flags extra files under src/extensions but not index.ts", () => {
+    expect(checkPaths(["src/extensions/index.ts"])).toEqual([]);
+    expect(checkPaths(["src/extensions/x.ts", "src/extensions/a/b.ts"])).toHaveLength(2);
   });
 });
