@@ -280,7 +280,13 @@
 }
 
 .pane-bar > .q-url {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  flex: 1 1 12ch;
   min-width: 2ch;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .warnings {

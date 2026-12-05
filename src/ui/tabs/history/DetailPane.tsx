@@ -7,6 +7,7 @@ import { KindLine } from "../../components/KindLine";
 import { CopyForLlm } from "../../components/CopyForLlm";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import type { LlmSource } from "../../components/llm-source";
+import { LongUrl } from "../../components/LongUrl";
 import { MessagePane } from "../../components/MessagePane";
 import { fetchEntry, history as historyStore } from "../../state/bg-client";
 import { historySummaries } from "../../state/history-store";
@@ -82,9 +83,7 @@ export function DetailPane({
   return (
     <div class="detail">
       <div class="detail-bar">
-        <span class="detail-url" data-testid="detail-url">
-          {entry.request.url}
-        </span>
+        <LongUrl key={entry.id} url={entry.request.url} testId="detail-url" />
         {UI_PLUGINS.map((plugin) =>
           plugin.renderHistoryDetailActions?.({
             entry,
