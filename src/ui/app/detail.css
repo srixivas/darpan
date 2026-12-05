@@ -27,11 +27,19 @@
   font-size: 12px;
 }
 
+/* The Intercept bar scrolls sideways; here a clipped Send to Repeater would be unreachable. */
+.detail .pane-bar {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
 .pane-actions {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 6px;
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .toggle.on {
