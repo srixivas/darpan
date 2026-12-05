@@ -25,7 +25,10 @@ const PATH_RULES = [
   [/(^|\/)wordlists\//, "wordlists directory"],
   [/\.private\.[^/]+$/, "*.private.* file"],
   // #107 will replace this with an explicit single-plugin allowlist.
-  [/^src\/extensions\/(?!index\.ts$)/, "file under src/extensions/ besides index.ts"],
+  [
+    /^src\/extensions\/(?!(?:index|ui)\.ts$)/,
+    "file under src/extensions/ besides index.ts and ui.ts",
+  ],
 ];
 
 // The checker and its tests spell out the forbidden strings.
@@ -60,6 +63,15 @@ export function checkText(file, text) {
 
 // The public registry must stay empty; #107 will replace this with an explicit single-plugin allowlist.
 const EMPTY_REGISTRY = /export const PLUGINS: readonly DarpanPlugin\[\] = \[\];/;
+
+const EMPTY_UI_REGISTRY = /export const UI_PLUGINS: readonly DarpanUiPlugin\[\] = \[\];/;
+
+export function checkUiRegistry(text) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  return EMPTY_UI_REGISTRY.test(code)
+    ? []
+    : ["src/extensions/ui.ts: UI_PLUGINS must be an empty array"];
+}
 
 export function checkRegistry(text) {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -113,6 +125,7 @@ export function runChecks(root) {
     problems.push(...checkText(f, readFileSync(abs(f), "utf8")));
   }
   problems.push(...checkRegistry(readFileSync(abs("src/extensions/index.ts"), "utf8")));
+  problems.push(...checkUiRegistry(readFileSync(abs("src/extensions/ui.ts"), "utf8")));
   problems.push(...checkManifest(JSON.parse(readFileSync(abs("public/manifest.json"), "utf8"))));
   problems.push(...checkLockfile(JSON.parse(readFileSync(abs("package-lock.json"), "utf8"))));
   problems.push(...checkSizes(files.map((f) => [f, statSync(abs(f)).size])));
