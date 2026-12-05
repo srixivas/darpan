@@ -17,6 +17,12 @@ export type HistoryEntry = {
   requestId: string;
   /** Session that reported the Network events (page, frame, worker or SW context). */
   sessionId?: string;
+  /** Tab the request came through. Chrome reuses ids, so read it together with `tabEpoch`. */
+  tabId: number;
+  /** Counts capture starts, so two attaches to the same tab id stay apart. */
+  tabEpoch: number;
+  /** Capped title of the tab when it was attached; may be sensitive, so exports omit it. */
+  tabTitle?: string;
   contextType: ContextType;
   resourceType: string;
   /** Epoch ms (wallTime * 1000). */
@@ -138,6 +144,8 @@ export type CollectorDeps = {
 export interface Collector {
   /** Starts capturing the tab's Network events; the returned function stops it (and supersedes any earlier start). */
   start(tabId: number): () => void;
+  /** Sets the title stamped on entries recorded from now on. */
+  setTabTitle(title: string): void;
   entries(): readonly HistoryEntry[];
   get(id: number): HistoryEntry | undefined;
   onChange(l: (changed: HistoryEntry[]) => void): () => void;

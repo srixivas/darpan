@@ -7,7 +7,7 @@ import type { SessionManager } from "./session/manager";
  */
 export function bindCapture(
   manager: Pick<SessionManager, "onState">,
-  collector: Pick<Collector, "start">,
+  collector: Pick<Collector, "start" | "setTabTitle">,
 ): void {
   let running: { tabId: number; stop: () => void } | null = null;
 
@@ -20,6 +20,7 @@ export function bindCapture(
   manager.onState((s) => {
     if (s.kind === "attaching" || s.kind === "attached") {
       ensure(s.tabId);
+      if (s.kind === "attached") collector.setTabTitle(s.title);
       return;
     }
     running?.stop();

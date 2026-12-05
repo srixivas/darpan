@@ -1,5 +1,11 @@
 import { FIELD_KEYS } from "./query-lex";
-import { AUTH_FILTER_VALUES, GQL_OPS, HAS_KINDS, KIND_FILTER_VALUES } from "./query-terms";
+import {
+  AUTH_FILTER_VALUES,
+  CTX_VALUES,
+  GQL_OPS,
+  HAS_KINDS,
+  KIND_FILTER_VALUES,
+} from "./query-terms";
 
 export type TokenSpan = { start: number; end: number; text: string };
 
@@ -11,6 +17,7 @@ const VALUES: Readonly<Record<string, readonly string[]>> = {
   auth: AUTH_FILTER_VALUES,
   kind: KIND_FILTER_VALUES,
   op: GQL_OPS,
+  ctx: CTX_VALUES,
   in: ["scope"],
 };
 

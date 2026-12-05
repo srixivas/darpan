@@ -7,6 +7,7 @@ import {
   MAX_URL_LENGTH,
 } from "./initiator";
 import { KIND_KEYS } from "./kind/types";
+import { MAX_TAB_TITLE_CHARS } from "./tab/tab-title";
 import { isScope } from "./filter/scope-guard";
 
 // Runtime checks of what the service worker sends. The worker is trusted; these keep a shape
@@ -20,6 +21,8 @@ export const isInt = (v: unknown): v is number => typeof v === "number" && Numbe
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+const isId = (v: unknown): boolean => isInt(v) && v >= 0;
+const isTitle = (v: unknown): boolean => isStr(v) && v.length <= MAX_TAB_TITLE_CHARS;
 const isStrs = (v: unknown): boolean => Array.isArray(v) && v.every(isStr);
 const opt = (v: unknown, check: (x: unknown) => boolean): boolean => v === undefined || check(v);
 const oneOf =
@@ -62,6 +65,9 @@ const isEntryBase = (v: Obj): boolean =>
   isInt(v["id"]) &&
   isStr(v["requestId"]) &&
   opt(v["sessionId"], isStr) &&
+  opt(v["tabId"], isId) &&
+  opt(v["tabEpoch"], isId) &&
+  opt(v["tabTitle"], isTitle) &&
   oneOf("page", "iframe", "worker", "service_worker", "other")(v["contextType"]) &&
   isStr(v["resourceType"]) &&
   isNum(v["startedAt"]) &&

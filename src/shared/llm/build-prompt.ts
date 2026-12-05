@@ -46,6 +46,7 @@ function formatExchange(
   const reqBody = renderBody(request.body, { scrub });
   const out = [
     `=== Exchange ${index} of ${total} ===`,
+    ...(ex.tabTitle === undefined ? [] : [`Tab: ${ex.tabTitle}`]),
     "--- Request ---",
     `${request.method} ${request.url} ${request.httpVersion}`,
     ...headerLines(request.headers, dropped.request),

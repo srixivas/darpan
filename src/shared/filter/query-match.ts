@@ -105,6 +105,13 @@ function term(t: Term, env: MatchEnv): RowTest {
       return (r) => r.e.kind?.gql?.op === t.op;
     case "gql":
       return (r) => r.e.kind?.gql?.name?.toLowerCase().includes(t.value) === true;
+    case "tab":
+      // A number names the tab id; anything else (or a number-only title) matches the title text.
+      return (r) =>
+        (t.id !== undefined && r.e.tabId === t.id) ||
+        (r.e.tabTitle?.toLowerCase().includes(t.text) ?? false);
+    case "ctx":
+      return (r) => r.e.contextType === t.value;
     case "auth":
       // Rows without a classification (older data) count as unauthn.
       return (r) => (r.e.auth?.state ?? "unauthn") === t.state;

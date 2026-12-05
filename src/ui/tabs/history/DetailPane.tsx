@@ -31,6 +31,7 @@ function entryLlmSource(entry: HistoryEntryDto): LlmSource {
         ...(entry.response ? { response: entry.response } : {}),
         ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
         ...(entry.error === undefined ? {} : { error: entry.error }),
+        ...(entry.tabTitle === undefined ? {} : { tabTitle: entry.tabTitle }),
       },
     ],
   };

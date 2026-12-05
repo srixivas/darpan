@@ -13,6 +13,13 @@ const BADGES: Record<string, string> = {
   service_worker: "SW",
 };
 
+/** Tooltip text; the epoch tells apart two attaches to a reused tab id. */
+function tabLabel(e: HistorySummaryDto): string {
+  if (e.tabId === undefined) return "";
+  const attach = e.tabEpoch === undefined ? "" : ` (attach ${e.tabEpoch})`;
+  return `Tab ${e.tabId}${attach}${e.tabTitle ? `: ${e.tabTitle}` : ""}`;
+}
+
 type Props = {
   index: number;
   entry: HistorySummaryDto;
@@ -109,6 +116,9 @@ export function HistoryRow({
         {e.kind && <Pill kind="kind" value={e.kind} />}
         {e.kind?.mismatch && <Pill kind="mismatch" value={e.kind.mismatch} />}
       </span>
+      <span role="gridcell" class="c-tab" title={tabLabel(e)}>
+        {e.tabId !== undefined && `${e.tabId}${e.tabTitle ? ` ${e.tabTitle}` : ""}`}
+      </span>
       <span role="gridcell" class="c-len">
         {formatBytes(e.responseBytes ?? e.encodedBytes)}
       </span>
@@ -148,6 +158,9 @@ export function HistoryHeader() {
       </span>
       <span role="columnheader" class="c-kind">
         Kind
+      </span>
+      <span role="columnheader" class="c-tab">
+        Tab
       </span>
       <span role="columnheader" class="c-len">
         Length

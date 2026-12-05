@@ -3,6 +3,7 @@ import { ROW_HEIGHT, VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
+import { loadTabColumn, setTabColumn, showTabColumn } from "../../state/tab-column";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { DetailPane } from "./DetailPane";
@@ -42,6 +43,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const restoreMenuFocusRef = useRef(false);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
+  useEffect(() => void loadTabColumn(), []);
   const hiddenRef = useRef(false);
   const wantsDrawer = drawerRequested.value;
   // Consumed once, so a later layout change cannot re-open it. Runs after the layout effect.
@@ -225,7 +227,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   return (
     <div class="history">
       <div
-        class="history-list"
+        class={showTabColumn.value ? "history-list show-tab" : "history-list"}
         ref={listRef}
         onKeyDown={(e) => {
           // "/" jumps to the filter, like most log viewers.
@@ -239,6 +241,15 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
           <span data-testid="filter-count" role="status" aria-live="polite">
             showing {ids.length} of {total}
           </span>
+          <label class="toolbar-toggle">
+            <input
+              type="checkbox"
+              data-testid="tab-column-toggle"
+              checked={showTabColumn.value}
+              onChange={(e) => void setTabColumn(e.currentTarget.checked)}
+            />
+            Tab column
+          </label>
           <button type="button" onClick={clearHistory}>
             Clear
           </button>

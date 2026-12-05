@@ -33,6 +33,13 @@
   font-size: 12px;
 }
 
+.toolbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 12px 0 auto;
+}
+
 .vtable-scroll {
   flex: 1;
   min-height: 0;
@@ -92,7 +99,26 @@
   outline-offset: -2px;
 }
 
-/* Drop low-priority columns as the history pane narrows: duration, MIME, time, length, host, kind, then the auth label. */
+/* The optional Tab column. :where() keeps these as weak as plain .hrow, so the width rules below still win. */
+.hrow .c-tab {
+  display: none;
+}
+:where(.show-tab) .hrow {
+  --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 120px 80px 64px 100px 80px;
+}
+:where(.show-tab) .hrow .c-tab {
+  display: block;
+}
+
+/* Drop low-priority columns as the history pane narrows: Tab first, then duration, MIME, time, length, host, kind, and the auth label. */
+@container (max-width: 1413px) {
+  .hrow {
+    --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px 64px 100px 80px;
+  }
+  .hrow .c-tab {
+    display: none;
+  }
+}
 @container (max-width: 1293px) {
   .hrow {
     --cols: 56px 64px 180px minmax(0, 1fr) 90px 84px 148px 80px 64px 100px;

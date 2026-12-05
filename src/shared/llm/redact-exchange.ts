@@ -34,6 +34,8 @@ export function redactExchange(
     ...ex,
     request: mask ? redactRequest(request, rules, mask).request : request,
   };
+  // A tab title can carry names or ids, so a redacted copy never has it.
+  if (mask) delete out.tabTitle;
   // Free-form strings (a failure message can carry a URL with a token) get the same value pass.
   if (mask && ex.error !== undefined) out.error = redactText(ex.error, rules, mask);
   const dropped = { request: ex.request.headers.length - reqHeaders.length, response: 0 };

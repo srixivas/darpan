@@ -272,3 +272,20 @@ describe("buildPrompt scrub and value detection (review findings)", () => {
     expect(out).toContain("[body omitted: capture was truncated");
   });
 });
+
+describe("tab title in copies", () => {
+  const titled = { ...exchange(), tabTitle: "Payroll - Jane Doe" };
+  it("is omitted from a redacted copy", () => {
+    const out = buildPrompt({ exchanges: [titled], question: "" });
+    expect(out.text).not.toContain("Payroll");
+    expect(out.text).not.toContain("Tab:");
+  });
+  it("appears only when the user opts in to secrets", () => {
+    const out = buildPrompt({ exchanges: [titled], question: "", includeSecrets: true });
+    expect(out.text).toContain("Tab: Payroll - Jane Doe");
+  });
+  it("does not mutate the captured exchange", () => {
+    buildPrompt({ exchanges: [titled], question: "" });
+    expect(titled.tabTitle).toBe("Payroll - Jane Doe");
+  });
+});

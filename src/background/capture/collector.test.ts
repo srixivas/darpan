@@ -100,6 +100,49 @@ describe("collector", () => {
     expect(s.collector.get(1)).toBe(e);
   });
 
+  it("stamps tab id, attach epoch, title and context on each entry", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.setTabTitle("  Docs\nHome ");
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }), child);
+    const [a, b] = s.collector.entries();
+    expect(a).toMatchObject({
+      tabId: TAB,
+      tabEpoch: 1,
+      tabTitle: "Docs Home",
+      contextType: "page",
+    });
+    expect(b).toMatchObject({ tabId: TAB, tabEpoch: 1, contextType: "worker" });
+  });
+
+  it("starts a new epoch on every start, even for a reused tab id", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.setTabTitle("First");
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    s.collector.start(9);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }), { tabId: 9 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "c" }));
+    const [a, b, c] = s.collector.entries();
+    expect([a?.tabId, a?.tabEpoch]).toEqual([TAB, 1]);
+    expect([b?.tabId, b?.tabEpoch]).toEqual([9, 2]);
+    expect([c?.tabId, c?.tabEpoch]).toEqual([TAB, 3]);
+    // The title belongs to the attach it was set for.
+    expect(a?.tabTitle).toBe("First");
+    expect(b?.tabTitle).toBeUndefined();
+    expect(c?.tabTitle).toBeUndefined();
+  });
+
+  it("leaves the title off when it is empty", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.setTabTitle("   ");
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    expect(s.collector.entries()[0]).not.toHaveProperty("tabTitle");
+  });
+
   it("captures an inline POST body", () => {
     const s = setup();
     s.collector.start(TAB);

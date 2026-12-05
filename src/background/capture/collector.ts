@@ -1,5 +1,6 @@
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import type { Body } from "../../shared/http";
+import { clampTabTitle } from "../../shared/tab/tab-title";
 import { isLazyBodyReason } from "../../shared/lazy-body";
 import { normalizeInitiator, type RequestInitiator } from "../../shared/initiator";
 import type { CdpTarget } from "../session/cdp";
@@ -86,6 +87,9 @@ export function createCollector(deps: CollectorDeps): Collector {
   // requestId -> id of its latest entry; outlives the slot, which is released once a response settles.
   const latest = new Map<string, number>();
   let tabId: number | undefined;
+  // Bumped on every start(), so entries of two attaches to one reused tab id stay apart.
+  let epoch = 0;
+  let tabTitle: string | undefined;
   let created = 0;
   let nextId = 1;
   let slots = new Map<string, Slot>();
@@ -197,6 +201,8 @@ export function createCollector(deps: CollectorDeps): Collector {
     const entry: HistoryEntry = {
       id,
       requestId: p.requestId,
+      tabId: tabId ?? -1,
+      tabEpoch: epoch,
       contextType: deps.contextTypeOf(target.sessionId),
       resourceType: p.type ?? "Other",
       startedAt: p.wallTime * 1000,
@@ -210,6 +216,7 @@ export function createCollector(deps: CollectorDeps): Collector {
       },
     };
     if (target.sessionId) entry.sessionId = target.sessionId;
+    if (tabTitle) entry.tabTitle = tabTitle;
     if (initiator) entry.initiator = initiator;
     const early = earlyMarks.take(p.requestId);
     if (early) entry.flags = { ...entry.flags, ...early };
@@ -414,9 +421,14 @@ export function createCollector(deps: CollectorDeps): Collector {
     },
     initiatorFor: initiators.initiatorFor,
     onInitiator: initiators.onInitiator,
+    setTabTitle(title: string): void {
+      tabTitle = clampTabTitle(title);
+    },
     start(tab: number): () => void {
       stopCurrent?.();
       tabId = tab;
+      epoch++;
+      tabTitle = undefined;
       const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tab;
       const on = <E extends keyof Events>(
         name: E,

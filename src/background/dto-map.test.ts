@@ -24,6 +24,9 @@ import type { SessionState } from "./session/state";
 const entry = (): HistoryEntry => ({
   id: 4,
   requestId: "r1",
+  tabId: 5,
+  tabEpoch: 2,
+  tabTitle: "Docs",
   contextType: "page",
   resourceType: "XHR",
   startedAt: 1000,
@@ -65,6 +68,14 @@ describe("toStateDto", () => {
 });
 
 describe("toSummaryDto / toEntryDto", () => {
+  it("carries the tab fields", () => {
+    expect(toSummaryDto(toSummary(entry()))).toMatchObject({
+      tabId: 5,
+      tabEpoch: 2,
+      tabTitle: "Docs",
+    });
+    expect(toEntryDto(entry())).toMatchObject({ tabId: 5, tabEpoch: 2, tabTitle: "Docs" });
+  });
   it("summary is a detached plain copy", () => {
     const s = toSummary(entry());
     const dto = toSummaryDto(s);
