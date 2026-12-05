@@ -44,6 +44,11 @@ export interface UiPortHubDeps {
   repeater: Pick<RepeaterEngine, "send">;
   ui: {
     get(): UiSettingsDto;
+    /**
+     * Settles once `get()` reflects storage. A restarted worker starts unacknowledged, so a snapshot
+     * sent earlier would re-open the acknowledgement prompt for a user who already accepted.
+     */
+    whenReady?(): Promise<void>;
     setIconAction(mode: IconAction): Promise<void>;
     acceptResponsibleUse(version: number): Promise<void>;
   };
@@ -250,9 +255,12 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
           .acceptResponsibleUse(msg.version)
           .then(() => broadcast({ type: "ui.state", ui: deps.ui.get() }), reportFailure(port));
         return;
-      case "getSnapshot":
-        post(port, snapshot(port));
+      case "getSnapshot": {
+        const ready = deps.ui.whenReady?.();
+        if (ready) void ready.then(() => post(port, snapshot(port)));
+        else post(port, snapshot(port));
         return;
+      }
       case "getEntry":
         sendEntry(port, msg.id);
         return;

@@ -244,6 +244,20 @@ describe("requests", () => {
       },
     ]);
   });
+  it("getSnapshot waits for the acknowledgement to load so a restarted worker is not read as unacknowledged", async () => {
+    const h = setup();
+    let loaded!: () => void;
+    const ready = new Promise<void>((resolve) => (loaded = resolve));
+    Object.assign(h.ui, { whenReady: () => ready });
+    const c = h.connect();
+    c.send({ type: "getSnapshot" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toEqual([]);
+    await h.ui.acceptResponsibleUse();
+    loaded();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.sent).toMatchObject([{ type: "snapshot", ui: { responsibleUseAcked: true } }]);
+  });
   it("getEntry returns the full entry or null", () => {
     const h = setup();
     h.store.set(1, mkEntry(1, 200));
