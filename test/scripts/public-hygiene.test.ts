@@ -6,6 +6,7 @@ import {
   checkManifest,
   checkPaths,
   checkRegistry,
+  checkUiRegistry,
   checkSizes,
   checkText,
   runChecks,
@@ -99,8 +100,17 @@ describe("registry invariant", () => {
     expect(checkRegistry("export const PLUGINS: readonly DarpanPlugin[] = [a];")).toHaveLength(1);
     expect(checkRegistry("// export const PLUGINS: readonly DarpanPlugin[] = [];")).toHaveLength(1);
   });
-  it("flags extra files under src/extensions but not index.ts", () => {
-    expect(checkPaths(["src/extensions/index.ts"])).toEqual([]);
+  it("flags a non-empty UI registry and a commented-out empty one", () => {
+    expect(checkUiRegistry("export const UI_PLUGINS: readonly DarpanUiPlugin[] = [];")).toEqual([]);
+    expect(
+      checkUiRegistry("export const UI_PLUGINS: readonly DarpanUiPlugin[] = [a];"),
+    ).toHaveLength(1);
+    expect(
+      checkUiRegistry("// export const UI_PLUGINS: readonly DarpanUiPlugin[] = [];"),
+    ).toHaveLength(1);
+  });
+  it("flags extra files under src/extensions but not index.ts or ui.ts", () => {
+    expect(checkPaths(["src/extensions/index.ts", "src/extensions/ui.ts"])).toEqual([]);
     expect(checkPaths(["src/extensions/x.ts", "src/extensions/a/b.ts"])).toHaveLength(2);
   });
 });
