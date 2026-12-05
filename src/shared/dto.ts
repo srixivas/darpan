@@ -37,6 +37,12 @@ export type HistorySummaryDto = {
   id: number;
   requestId: string;
   sessionId?: string;
+  /** Tab the request came through; Chrome reuses ids, so pair it with `tabEpoch`. */
+  tabId?: number;
+  /** Capture-start counter that tells apart two attaches to the same tab id. */
+  tabEpoch?: number;
+  /** Capped tab title. May be sensitive: exports and redacted copies leave it out. */
+  tabTitle?: string;
   contextType: ContextTypeDto;
   resourceType: string;
   startedAt: number;

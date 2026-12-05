@@ -11,6 +11,9 @@ it("toSummary flattens request/response fields", () => {
   const e: HistoryEntry = {
     id: 1,
     requestId: "r",
+    tabId: 5,
+    tabEpoch: 2,
+    tabTitle: "Docs",
     contextType: "page",
     resourceType: "Fetch",
     startedAt: 0,
@@ -27,6 +30,7 @@ it("toSummary flattens request/response fields", () => {
     status: 204,
     responseBytes: 9,
   });
+  expect(s).toMatchObject({ tabId: 5, tabEpoch: 2, tabTitle: "Docs", contextType: "page" });
   expect(s).not.toHaveProperty("request");
   expect(s).not.toHaveProperty("response");
 });
@@ -34,6 +38,8 @@ it("toSummary flattens request/response fields", () => {
 const base: HistoryEntry = {
   id: 1,
   requestId: "r",
+  tabId: 5,
+  tabEpoch: 2,
   contextType: "page",
   resourceType: "Fetch",
   startedAt: 0,

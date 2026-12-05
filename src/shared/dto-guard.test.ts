@@ -205,3 +205,25 @@ describe("initiator guards on entry and paused", () => {
     ).toBe(false);
   });
 });
+
+describe("tab identity fields", () => {
+  const tab = { tabId: 4, tabEpoch: 2, tabTitle: "Docs" };
+  it("accepts valid values and their absence", () => {
+    expect(isSummary({ ...base, ...tab })).toBe(true);
+    expect(isEntry({ ...entryBase, ...tab })).toBe(true);
+    expect(isSummary({ ...base, tabId: 0 })).toBe(true);
+  });
+  it.each([
+    { tabId: "4" },
+    { tabId: -1 },
+    { tabId: 1.5 },
+    { tabId: Number.NaN },
+    { tabEpoch: -2 },
+    { tabEpoch: 0.5 },
+    { tabTitle: 5 },
+    { tabTitle: "x".repeat(81) },
+  ])("rejects %j", (bad) => {
+    expect(isSummary({ ...base, ...bad })).toBe(false);
+    expect(isEntry({ ...entryBase, ...bad })).toBe(false);
+  });
+});

@@ -5,6 +5,8 @@ export type LlmExchange = {
   request: HttpRequest;
   response?: HttpResponse;
   durationMs?: number;
+  /** Title of the tab it came from. Sensitive: shown only when secrets are included. */
+  tabTitle?: string;
   /** Why there is no response, e.g. a failed request. */
   error?: string;
 };

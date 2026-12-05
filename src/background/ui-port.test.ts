@@ -13,6 +13,8 @@ const UI = `chrome-extension://${ID}/src/ui/`;
 const mkEntry = (id: number, status = 0): HistoryEntry => ({
   id,
   requestId: `r${id}`,
+  tabId: 1,
+  tabEpoch: 1,
   contextType: "page",
   resourceType: "XHR",
   startedAt: 1,

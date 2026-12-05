@@ -47,6 +47,17 @@ describe("suggest", () => {
   });
 });
 
+describe("suggest tab and ctx", () => {
+  it("offers the tab: and ctx: keys", () => {
+    expect(suggest("ta", [])).toEqual(["tab:"]);
+    expect(suggest("ct", [])).toEqual(["ctx:"]);
+  });
+  it("offers the capture contexts after ctx:", () => {
+    expect(suggest("ctx:", [])).toEqual(["ctx:page", "ctx:iframe", "ctx:worker"]);
+    expect(suggest("ctx:w", [])).toEqual(["ctx:worker"]);
+  });
+});
+
 describe("applySuggestion", () => {
   it("replaces only the term under the caret and moves the caret after it", () => {
     expect(applySuggestion("method:POST ho", 14, "host:")).toEqual({

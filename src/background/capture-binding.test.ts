@@ -6,6 +6,7 @@ function setup() {
   let listener!: (s: SessionState) => void;
   const stops: Array<ReturnType<typeof vi.fn>> = [];
   const collector = {
+    setTabTitle: vi.fn(),
     start: vi.fn((tabId: number) => {
       void tabId;
       const stop = vi.fn();
@@ -26,6 +27,13 @@ const attached = (tabId: number): SessionState => ({
 });
 
 describe("bindCapture", () => {
+  it("passes the tab title once attached", () => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    expect(h.collector.setTabTitle).not.toHaveBeenCalled();
+    h.emit(attached(1));
+    expect(h.collector.setTabTitle).toHaveBeenCalledWith("t");
+  });
   it("starts on attaching, not later, so first requests are kept", () => {
     const h = setup();
     h.emit({ kind: "attaching", tabId: 1 });

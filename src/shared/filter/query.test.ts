@@ -457,3 +457,33 @@ describe("kind terms", () => {
     expect(run("has:introspection", gql("query"))).toBe(false);
   });
 });
+
+describe("tab: and ctx:", () => {
+  it("matches a numeric value against the tab id", () => {
+    expect(run("tab:7", entry({ tabId: 7 }))).toBe(true);
+    expect(run("tab:7", entry({ tabId: 8 }))).toBe(false);
+    expect(run("tab:7", entry())).toBe(false);
+  });
+  it("matches a title substring case-insensitively", () => {
+    const e = entry({ tabId: 3, tabTitle: "Admin Console" });
+    expect(run("tab:console", e)).toBe(true);
+    expect(run('tab:"admin con"', e)).toBe(true);
+    expect(run("tab:billing", e)).toBe(false);
+  });
+  it("lets a numeric value also match a numeric title", () => {
+    expect(run("tab:2024", entry({ tabId: 1, tabTitle: "Report 2024" }))).toBe(true);
+  });
+  it("negates and combines", () => {
+    expect(run("-tab:7", entry({ tabId: 8 }))).toBe(true);
+    expect(run("tab:7 method:POST", entry({ tabId: 7 }))).toBe(false);
+  });
+  it("matches the capture context", () => {
+    expect(run("ctx:iframe", entry({ contextType: "iframe" }))).toBe(true);
+    expect(run("ctx:page", entry({ contextType: "iframe" }))).toBe(false);
+    expect(run("ctx:WORKER", entry({ contextType: "worker" }))).toBe(true);
+  });
+  it("rejects empty and unknown values", () => {
+    expect(errors("tab:")[0]?.message).toContain("Missing value");
+    expect(errors("ctx:popup")[0]?.message).toContain("page, iframe, worker");
+  });
+});

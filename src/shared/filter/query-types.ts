@@ -15,11 +15,16 @@ export type FilterEntry = Pick<
   | "hasCookie"
   | "auth"
   | "kind"
->;
+  | "tabId"
+  | "tabTitle"
+> &
+  Partial<Pick<HistorySummaryDto, "contextType">>;
 
 export type HasKind = "params" | "body" | "cookie" | "mismatch" | "introspection";
 /** GraphQL operation types a filter can name. */
 export type GqlOp = "query" | "mutation" | "subscription";
+/** Capture contexts a filter can name. */
+export type CtxValue = "page" | "iframe" | "worker";
 export type IsKind = "edited" | "intercepted" | "failed" | "preflight";
 
 /** Inclusive status range. */
@@ -38,6 +43,8 @@ export type Term =
   | { t: "kind"; key: KindKey }
   | { t: "op"; op: GqlOp }
   | { t: "gql"; value: string }
+  | { t: "tab"; id?: number; text: string }
+  | { t: "ctx"; value: CtxValue }
   | { t: "scope" };
 
 export type Node =
