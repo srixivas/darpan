@@ -1,3 +1,4 @@
+import { UI_PLUGINS } from "@darpan-extensions-ui";
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { parseDashboardHash } from "../../shared/dashboard-route";
@@ -6,7 +7,17 @@ import { AttachBar } from "../components/AttachBar";
 import { CurrentTab } from "../components/CurrentTab";
 import { HeaderActions } from "../components/HeaderActions";
 import { ResumeInterceptBanner } from "../components/ResumeInterceptBanner";
-import { connection, loadedEntry, online, send, session, synced } from "../state/bg-client";
+import {
+  connection,
+  fetchEntry,
+  history as historyStore,
+  loadedEntry,
+  online,
+  send,
+  session,
+  synced,
+} from "../state/bg-client";
+import { historySummaries } from "../state/history-store";
 import { watchEntryFocus } from "../state/focus-entry";
 import { watchRepeaterFocus } from "../state/focus-repeater";
 import { drawerRequested, selectedHistoryId } from "../state/history-select";
@@ -15,7 +26,10 @@ import type { Layout } from "../state/layout";
 import {
   NARROW_TABS,
   WIDE_TABS,
+  activePluginTab,
   dashboardPicked,
+  openPluginTab,
+  openSection,
   pickSection,
   section,
   type Section,
@@ -147,6 +161,8 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
     if (loaded.entry) sendEntryToRepeater(loaded.entry, handoff.nonce);
   }, [handoff, loaded]);
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;
+  const pluginTabs = UI_PLUGINS.flatMap((plugin) => plugin.tabs ?? []);
+  const selectedPluginTab = pluginTabs.find((t) => t.id === activePluginTab.value) ?? null;
   // Narrow lands on History until the user opens the Dashboard tab.
   const wanted =
     narrow && section.value === "Dashboard" && !dashboardPicked.value ? "History" : section.value;
@@ -166,10 +182,10 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
               id={tabId(tab)}
               type="button"
               role="tab"
-              aria-selected={tab === active}
+              aria-selected={!selectedPluginTab && tab === active}
               aria-controls="panel"
-              tabIndex={tab === active ? 0 : -1}
-              class={tab === active ? "tab active" : "tab"}
+              tabIndex={!selectedPluginTab && tab === active ? 0 : -1}
+              class={!selectedPluginTab && tab === active ? "tab active" : "tab"}
               data-testid={tabId(tab)}
               onClick={() => pickSection(tab)}
             >
@@ -181,6 +197,22 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
               )}
             </button>
           ))}
+          {pluginTabs.map((tab) => (
+            <button
+              key={`plugin-${tab.id}`}
+              id={`tab-plugin-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selectedPluginTab?.id === tab.id}
+              aria-controls="panel"
+              tabIndex={selectedPluginTab?.id === tab.id ? 0 : -1}
+              class={selectedPluginTab?.id === tab.id ? "tab active" : "tab"}
+              data-testid={`tab-plugin-${tab.id}`}
+              onClick={() => openPluginTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
         <HeaderActions surface={surface} />
         <span class="status" data-testid="bg-status" title={connection.value}>
@@ -190,8 +222,23 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
       {narrow && surface !== "dashboard" ? <CurrentTab /> : <AttachBar />}
       <ResumeInterceptBanner />
       <main class="panel">
-        <div id="panel" class="panel-body" role="tabpanel" aria-labelledby={tabId(active)}>
-          {active === "Dashboard" ? (
+        <div
+          id="panel"
+          class="panel-body"
+          role="tabpanel"
+          aria-labelledby={selectedPluginTab ? `tab-plugin-${selectedPluginTab.id}` : tabId(active)}
+        >
+          {selectedPluginTab ? (
+            selectedPluginTab.render({
+              entries: historySummaries(historyStore.value),
+              fetchEntry,
+              selectHistoryEntry: (id) => {
+                openSection("History");
+                selectedHistoryId.value = id;
+                drawerRequested.value = true;
+              },
+            })
+          ) : active === "Dashboard" ? (
             <DashboardTab />
           ) : active === "History" ? (
             <HistoryTab narrow={narrow} />

@@ -7,6 +7,15 @@ export const MAX_ENTRIES = 5000;
 
 export const emptyStore = (): HistoryStore => ({ byId: new Map(), ids: [] });
 
+export function historySummaries(store: HistoryStore): HistorySummaryDto[] {
+  const out: HistorySummaryDto[] = [];
+  for (const id of store.ids) {
+    const row = store.byId.get(id);
+    if (row) out.push(row);
+  }
+  return out;
+}
+
 /** Insert or replace by id, keeping `ids` sorted. Safe to apply in any order, any number of times. */
 export function applyUpserts(store: HistoryStore, upserts: HistorySummaryDto[]): HistoryStore {
   if (upserts.length === 0) return store;

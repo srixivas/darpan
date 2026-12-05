@@ -13,7 +13,8 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "paths": {
-      "@darpan-extensions": ["./src/extensions/index.ts"]
+      "@darpan-extensions": ["./src/extensions/index.ts"],
+      "@darpan-extensions-ui": ["./src/extensions/ui.ts"]
     }
   }
 }

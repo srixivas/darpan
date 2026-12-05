@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@darpan-extensions": resolve(import.meta.dirname, "src/extensions/index.ts"),
+      "@darpan-extensions-ui": resolve(import.meta.dirname, "src/extensions/ui.ts"),
     },
   },
   build: {

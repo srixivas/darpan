@@ -7,9 +7,15 @@ export type Section = (typeof WIDE_TABS)[number];
 
 /** Active top-level UI section, shared so actions like Send to Repeater can switch to Repeater. */
 export const section = signal<Section>("Dashboard");
+export const activePluginTab = signal<string | null>(null);
 
 export function openSection(next: Section): void {
+  activePluginTab.value = null;
   section.value = next;
+}
+
+export function openPluginTab(tabId: string): void {
+  activePluginTab.value = tabId;
 }
 
 /**
@@ -20,5 +26,6 @@ export const dashboardPicked = signal(false);
 
 export function pickSection(next: Section): void {
   if (next === "Dashboard") dashboardPicked.value = true;
+  activePluginTab.value = null;
   section.value = next;
 }
