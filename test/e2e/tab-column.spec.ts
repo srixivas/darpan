@@ -30,8 +30,14 @@ test("entries name their tab and attach, tab: and ctx: filter, and the Tab colum
   await expect(rowA.locator(".c-tab")).toContainText("Alpha Console");
   await expect(rowB.locator(".c-tab")).toContainText("Beta Portal");
   // Same page context, but two separate attaches.
-  await expect(rowA.locator(".c-tab")).toHaveAttribute("title", /\(attach 1\): Alpha Console/);
-  await expect(rowB.locator(".c-tab")).toHaveAttribute("title", /\(attach 2\): Beta Portal/);
+  await expect(rowA.locator(".c-tab")).toHaveAttribute(
+    "title",
+    /\(attach 1\), page title when the request was made: Alpha Console/,
+  );
+  await expect(rowB.locator(".c-tab")).toHaveAttribute(
+    "title",
+    /\(attach 2\), page title when the request was made: Beta Portal/,
+  );
   await expect(rowA.locator(".c-tab")).not.toHaveText(/^\s*$/);
 
   const input = ui.getByTestId("filter-input");
@@ -45,6 +51,9 @@ test("entries name their tab and attach, tab: and ctx: filter, and the Tab colum
   await input.fill("ctx:page");
   await expect(rowA).toHaveCount(1);
   await expect(rowB).toHaveCount(1);
+  // Bare digits are a tab id, never a title match.
+  await input.fill("tab:99999999");
+  await expect(ui.getByTestId("history-row")).toHaveCount(0);
   await input.fill("ctx:worker");
   await expect(ui.getByTestId("history-row")).toHaveCount(0);
   await input.fill("");
@@ -54,8 +63,10 @@ test("entries name their tab and attach, tab: and ctx: filter, and the Tab colum
   await expect(cell).toBeVisible();
   await ui.setViewportSize({ width: 1000, height: 900 });
   await expect(cell).toBeHidden();
+  await expect(ui.getByTestId("tab-column-toggle")).toBeDisabled();
   await ui.setViewportSize({ width: 1700, height: 900 });
   await expect(cell).toBeVisible();
+  await expect(ui.getByTestId("tab-column-toggle")).toBeEnabled();
 
   // The user can hide it, and the choice survives a reload.
   await ui.getByTestId("tab-column-toggle").uncheck();

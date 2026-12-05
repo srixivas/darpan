@@ -53,7 +53,12 @@ const collector = createCollector({
   contextTypeOf: (id) => manager.contextOf(id),
   cleanUrl: (url) => stripMarker(url, markerSecret.peek()),
 });
-bindCapture(manager, collector);
+bindCapture(manager, collector, {
+  onTitle: (listener) =>
+    chrome.tabs.onUpdated.addListener((id, change, tab) => {
+      if (change.title !== undefined || change.url !== undefined) listener(id, tab.title ?? "");
+    }),
+});
 
 const pluginHost = createPluginHost(PLUGINS);
 

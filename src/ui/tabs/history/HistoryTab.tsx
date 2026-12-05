@@ -3,7 +3,13 @@ import { ROW_HEIGHT, VirtualTable } from "../../components/VirtualTable";
 import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
-import { loadTabColumn, setTabColumn, showTabColumn } from "../../state/tab-column";
+import { useWidth } from "../../state/use-width";
+import {
+  loadTabColumn,
+  setTabColumn,
+  showTabColumn,
+  TAB_COLUMN_MIN_WIDTH,
+} from "../../state/tab-column";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
 import { DetailPane } from "./DetailPane";
@@ -44,6 +50,8 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
   useEffect(() => void loadTabColumn(), []);
+  const [rootRef, paneWidth] = useWidth<HTMLDivElement>();
+  const tabColumnFits = !narrow && paneWidth >= TAB_COLUMN_MIN_WIDTH;
   const hiddenRef = useRef(false);
   const wantsDrawer = drawerRequested.value;
   // Consumed once, so a later layout change cannot re-open it. Runs after the layout effect.
@@ -225,7 +233,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
   return (
-    <div class="history">
+    <div class="history" ref={rootRef}>
       <div
         class={showTabColumn.value ? "history-list show-tab" : "history-list"}
         ref={listRef}
@@ -241,11 +249,15 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
           <span data-testid="filter-count" role="status" aria-live="polite">
             showing {ids.length} of {total}
           </span>
-          <label class="toolbar-toggle">
+          <label
+            class="toolbar-toggle"
+            title={tabColumnFits ? undefined : "The pane is too narrow for the Tab column"}
+          >
             <input
               type="checkbox"
               data-testid="tab-column-toggle"
               checked={showTabColumn.value}
+              disabled={!tabColumnFits}
               onChange={(e) => void setTabColumn(e.currentTarget.checked)}
             />
             Tab column

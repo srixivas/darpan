@@ -159,6 +159,8 @@ export function createCollector(deps: CollectorDeps): Collector {
   }
 
   function onRequest(target: CdpTarget, p: Events["Network.requestWillBeSent"][0]): void {
+    // Handlers exist only between start() and stop(), so the tab is always known here.
+    if (tabId === undefined) return;
     const slot = slotFor(p.requestId, target);
     const changed: HistoryEntry[] = [];
     const redirect = p.redirectResponse;
@@ -201,7 +203,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     const entry: HistoryEntry = {
       id,
       requestId: p.requestId,
-      tabId: tabId ?? -1,
+      tabId,
       tabEpoch: epoch,
       contextType: deps.contextTypeOf(target.sessionId),
       resourceType: p.type ?? "Other",
@@ -422,7 +424,18 @@ export function createCollector(deps: CollectorDeps): Collector {
     initiatorFor: initiators.initiatorFor,
     onInitiator: initiators.onInitiator,
     setTabTitle(title: string): void {
-      tabTitle = clampTabTitle(title);
+      const next = clampTabTitle(title);
+      // A blank title (e.g. mid-navigation) keeps the last known one.
+      if (next === undefined) return;
+      tabTitle = next;
+      // Requests recorded before the title was known (capture starts while attaching) get it now.
+      const filled: HistoryEntry[] = [];
+      for (const e of ring.entries()) {
+        if (e.tabEpoch !== epoch || e.tabTitle !== undefined) continue;
+        const updated = ring.update(e.id, (old) => ({ ...old, tabTitle: next }));
+        if (updated) filled.push(updated);
+      }
+      if (filled.length > 0) emit(filled);
     },
     start(tab: number): () => void {
       stopCurrent?.();

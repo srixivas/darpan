@@ -29,6 +29,8 @@ export type Token = {
   key: string;
   /** Unquoted value. */
   value: string;
+  /** The value of a field was written in quotes. */
+  quoted?: boolean;
   start: number;
   end: number;
 };
@@ -88,7 +90,9 @@ export function lex(q: string): { tokens: Token[]; errors: FilterError[] } {
       if (q[valueStart] === '"') {
         const s = readQuoted(q, valueStart);
         if (!s.ok) errors.push({ message: s.message, start: valueStart, end: s.end });
-        else tokens.push({ kind: "field", neg, key, value: s.value, start, end: s.end });
+        else {
+          tokens.push({ kind: "field", neg, key, value: s.value, quoted: true, start, end: s.end });
+        }
         end = s.end;
       } else {
         tokens.push({ kind: "field", neg, key, value: word.slice(colon + 1), start, end });

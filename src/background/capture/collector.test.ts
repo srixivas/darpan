@@ -135,6 +135,33 @@ describe("collector", () => {
     expect(c?.tabTitle).toBeUndefined();
   });
 
+  it("fills the title into requests recorded before it was known", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    expect(s.collector.entries()[0]).not.toHaveProperty("tabTitle");
+    const before = s.changes.length;
+    s.collector.setTabTitle("Docs");
+    expect(s.collector.entries()[0]?.tabTitle).toBe("Docs");
+    expect(s.changes.length).toBe(before + 1);
+  });
+
+  it("stamps the title current at request time as it changes mid-session", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.collector.setTabTitle("Page One");
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    s.collector.setTabTitle("Page Two");
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }));
+    s.collector.setTabTitle("   ");
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "c" }));
+    expect(s.collector.entries().map((e) => e.tabTitle)).toEqual([
+      "Page One",
+      "Page Two",
+      "Page Two",
+    ]);
+  });
+
   it("leaves the title off when it is empty", () => {
     const s = setup();
     s.collector.start(TAB);

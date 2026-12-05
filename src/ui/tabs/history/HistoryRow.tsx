@@ -17,7 +17,7 @@ const BADGES: Record<string, string> = {
 function tabLabel(e: HistorySummaryDto): string {
   if (e.tabId === undefined) return "";
   const attach = e.tabEpoch === undefined ? "" : ` (attach ${e.tabEpoch})`;
-  return `Tab ${e.tabId}${attach}${e.tabTitle ? `: ${e.tabTitle}` : ""}`;
+  return `Tab ${e.tabId}${attach}${e.tabTitle ? `, page title when the request was made: ${e.tabTitle}` : ""}`;
 }
 
 type Props = {

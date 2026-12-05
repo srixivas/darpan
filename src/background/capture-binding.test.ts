@@ -14,8 +14,16 @@ function setup() {
       return stop;
     }),
   };
-  bindCapture({ onState: (l) => ((listener = l), () => undefined) }, collector);
-  return { emit: (s: SessionState) => listener(s), collector, stops };
+  let onTitle!: (tabId: number, title: string) => void;
+  bindCapture({ onState: (l) => ((listener = l), () => undefined) }, collector, {
+    onTitle: (l) => void (onTitle = l),
+  });
+  return {
+    title: (id: number, t: string) => onTitle(id, t),
+    emit: (s: SessionState) => listener(s),
+    collector,
+    stops,
+  };
 }
 
 const attached = (tabId: number): SessionState => ({
@@ -27,6 +35,16 @@ const attached = (tabId: number): SessionState => ({
 });
 
 describe("bindCapture", () => {
+  it("follows title changes and navigation of the captured tab only", () => {
+    const h = setup();
+    h.emit({ kind: "attaching", tabId: 1 });
+    h.title(1, "Next page");
+    h.title(2, "Other tab");
+    expect(h.collector.setTabTitle.mock.calls).toEqual([["Next page"]]);
+    h.emit({ kind: "detached" });
+    h.title(1, "Late");
+    expect(h.collector.setTabTitle).toHaveBeenCalledTimes(1);
+  });
   it("passes the tab title once attached", () => {
     const h = setup();
     h.emit({ kind: "attaching", tabId: 1 });
