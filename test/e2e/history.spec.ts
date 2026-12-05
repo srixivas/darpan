@@ -88,6 +88,33 @@ test("History context menu stays inside a narrow viewport", async ({ context, se
   await expect(row.locator("[tabindex='0']").first()).toBeFocused();
 });
 
+test("Escape pressed the instant the History menu opens still closes it and restores focus", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.evaluate(() => fetch("/json?menu=instant").then((r) => r.text()));
+  const row = historyRow(ui, "/json?menu=instant");
+  await expect(row).toHaveCount(1);
+  // The observer's microtask runs right after the render commit, before any passive effect, which
+  // is as early as a fast key press can arrive on a loaded machine.
+  await ui.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const item = document.querySelector("[data-testid='history-context-repeater']");
+      if (!item || document.activeElement !== item) return;
+      observer.disconnect();
+      item.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await row.click({ button: "right" });
+  await expect(ui.getByTestId("history-context-menu")).toHaveCount(0);
+  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+});
+
 test("Escape restores the same History row after new traffic virtualizes it", async ({
   context,
   server,

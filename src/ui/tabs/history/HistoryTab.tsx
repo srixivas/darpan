@@ -142,7 +142,9 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [detail]);
 
-  useEffect(() => {
+  // A layout effect, not a passive one: the menu item is focused in a layout effect, so a key
+  // pressed the moment it takes focus must already find Escape handled.
+  useLayoutEffect(() => {
     if (!contextMenu) return;
     const onPointerDown = (e: PointerEvent): void => {
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;

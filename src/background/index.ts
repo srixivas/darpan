@@ -101,7 +101,8 @@ manager.onState((s) => {
 const intercept = bindIntercept({ manager, engine, cdp, settings: chromeInterceptSettings() });
 
 // Started before the hub, so a restored session is in flight before any UI attach can arrive.
-void responsibleUse.load().then(() => intercept.start());
+const responsibleUseLoaded = responsibleUse.load();
+void responsibleUseLoaded.then(() => intercept.start());
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && ACK_STORAGE_KEY in changes) {
     void responsibleUse.load();
@@ -138,6 +139,7 @@ createUiPortHub({
   dashboardOpen,
   ui: {
     get: () => ({ ...icon.get(), responsibleUseAcked: responsibleUse.isAcked() }),
+    whenReady: () => responsibleUseLoaded,
     setIconAction: (mode) => icon.set(mode),
     acceptResponsibleUse: (version) => responsibleUse.accept(version),
   },
