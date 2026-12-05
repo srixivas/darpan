@@ -40,6 +40,7 @@ let attempt = 0;
 /** A resync was asked for; deltas are ignored until its answer arrives. */
 let resyncing = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+const pendingEntryFetches = new Map<number, Set<(entry: HistoryEntryDto | null) => void>>();
 
 /** False when nothing was sent (no port, or it died): the caller must not claim the action. */
 export function send(msg: UiToBg): boolean {
@@ -106,6 +107,13 @@ function handle(msg: BgToUi): void {
       break;
     case "entry":
       loadedEntry.value = { id: msg.id, entry: msg.entry };
+      {
+        const waiters = pendingEntryFetches.get(msg.id);
+        if (waiters) {
+          pendingEntryFetches.delete(msg.id);
+          for (const resolve of waiters) resolve(msg.entry);
+        }
+      }
       break;
     case "intercept.state":
       applyQueueState(msg.v, msg);
@@ -223,4 +231,31 @@ export function requestAttach(tabId: number): void {
     return;
   }
   send({ type: "attach", tabId });
+}
+
+/** Requests a full History entry on demand; resolves null if offline or timed out. */
+export function fetchEntry(id: number, timeoutMs = 3000): Promise<HistoryEntryDto | null> {
+  if (loadedEntry.value?.id === id && loadedEntry.value.entry) {
+    return Promise.resolve(loadedEntry.value.entry);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (entry: HistoryEntryDto | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      pendingEntryFetches.get(id)?.delete(finish);
+      resolve(entry);
+    };
+    const timerId = setTimeout(() => finish(null), timeoutMs);
+    let set = pendingEntryFetches.get(id);
+    if (!set) {
+      set = new Set();
+      pendingEntryFetches.set(id, set);
+    }
+    set.add(finish);
+    if (!send({ type: "getEntry", id })) {
+      finish(null);
+    }
+  });
 }

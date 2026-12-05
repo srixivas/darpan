@@ -1,3 +1,4 @@
+import { UI_PLUGINS } from "@darpan-extensions-ui";
 import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { AuthLine } from "../../components/AuthLine";
@@ -5,11 +6,15 @@ import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
 import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { MessagePane } from "../../components/MessagePane";
+import { fetchEntry, history as historyStore } from "../../state/bg-client";
+import { historySummaries } from "../../state/history-store";
 import {
   credentialValueFilter,
   filterInput,
   findCredentialInHistory,
 } from "../../state/history-filter";
+import { drawerRequested, selectedHistoryId } from "../../state/history-select";
+import { openPluginTab, openSection } from "../../state/nav";
 import { buildMessageView } from "../../format/message-view";
 import { sendEntryToRepeater } from "../../state/send-entry";
 import { mac } from "../intercept/intercept-keys";
@@ -63,6 +68,19 @@ export function DetailPane({
         <span class="detail-url" data-testid="detail-url">
           {entry.request.url}
         </span>
+        {UI_PLUGINS.map((plugin) =>
+          plugin.renderHistoryDetailActions?.({
+            entry,
+            entries: historySummaries(historyStore.value),
+            fetchEntry,
+            selectHistoryEntry: (id) => {
+              openSection("History");
+              selectedHistoryId.value = id;
+              drawerRequested.value = true;
+            },
+            openTab: openPluginTab,
+          }),
+        )}
         <CopyCurlButton key={entry.id} source={() => ({ ok: true, request: entry.request })} />
       </div>
       <AuthLine request={entry.request} />

@@ -4,6 +4,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@darpan-extensions": resolve(import.meta.dirname, "src/extensions/index.ts"),
+      "@darpan-extensions-ui": resolve(import.meta.dirname, "src/extensions/ui.ts"),
     },
   },
   test: {
