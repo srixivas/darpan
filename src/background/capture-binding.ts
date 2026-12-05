@@ -1,6 +1,9 @@
 import type { Collector } from "./capture/types";
 import type { SessionManager } from "./session/manager";
 
+/** Reports a tab's title when it may have changed (title change or navigation). */
+export type TabTitleSource = { onTitle(listener: (tabId: number, title: string) => void): void };
+
 /**
  * Ties capture to the session lifecycle. Capture starts on `attaching` so the first requests of
  * the page are not lost, and stops on any detached/error state.
@@ -8,6 +11,7 @@ import type { SessionManager } from "./session/manager";
 export function bindCapture(
   manager: Pick<SessionManager, "onState">,
   collector: Pick<Collector, "start" | "setTabTitle">,
+  tabs?: TabTitleSource,
 ): void {
   let running: { tabId: number; stop: () => void } | null = null;
 
@@ -16,6 +20,11 @@ export function bindCapture(
     // start() supersedes any earlier run, so the old stop needs no call here.
     running = { tabId, stop: collector.start(tabId) };
   };
+
+  // Rows are stamped with the title current when the request was made, so follow it.
+  tabs?.onTitle((id, title) => {
+    if (running?.tabId === id) collector.setTabTitle(title);
+  });
 
   manager.onState((s) => {
     if (s.kind === "attaching" || s.kind === "attached") {

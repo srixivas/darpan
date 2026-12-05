@@ -1,5 +1,8 @@
 import { signal } from "@preact/signals";
 
+/** Pane width above which the column fits; keep in step with the container query in history.css. */
+export const TAB_COLUMN_MIN_WIDTH = 1414;
+
 const KEY = "darpan.history.tabColumn";
 
 /** Whether History shows the Tab column. It also drops out by itself when the pane is narrow. */

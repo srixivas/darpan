@@ -470,8 +470,13 @@ describe("tab: and ctx:", () => {
     expect(run('tab:"admin con"', e)).toBe(true);
     expect(run("tab:billing", e)).toBe(false);
   });
-  it("lets a numeric value also match a numeric title", () => {
-    expect(run("tab:2024", entry({ tabId: 1, tabTitle: "Report 2024" }))).toBe(true);
+  it("treats bare digits as a tab id only, never a title", () => {
+    expect(run("tab:7", entry({ tabId: 8, tabTitle: "Report 2017" }))).toBe(false);
+    expect(run("tab:2024", entry({ tabId: 1, tabTitle: "Report 2024" }))).toBe(false);
+  });
+  it("searches titles for a quoted number", () => {
+    expect(run('tab:"2024"', entry({ tabId: 1, tabTitle: "Report 2024" }))).toBe(true);
+    expect(run('tab:"2024"', entry({ tabId: 2024 }))).toBe(false);
   });
   it("negates and combines", () => {
     expect(run("-tab:7", entry({ tabId: 8 }))).toBe(true);

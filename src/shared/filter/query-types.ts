@@ -43,7 +43,8 @@ export type Term =
   | { t: "kind"; key: KindKey }
   | { t: "op"; op: GqlOp }
   | { t: "gql"; value: string }
-  | { t: "tab"; id?: number; text: string }
+  | { t: "tab"; id: number }
+  | { t: "tab"; text: string }
   | { t: "ctx"; value: CtxValue }
   | { t: "scope" };
 

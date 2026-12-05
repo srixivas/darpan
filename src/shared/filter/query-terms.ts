@@ -62,9 +62,10 @@ export function buildTerm(tok: Token, inScopeAvailable: boolean): Built {
     case "op":
       return buildOp(v.toLowerCase());
     case "tab":
-      return {
-        term: { t: "tab", text: v.toLowerCase(), ...(/^\d+$/.test(v) && { id: Number(v) }) },
-      };
+      // Bare digits name a tab id and nothing else; quote them ("2017") to search titles.
+      return /^\d+$/.test(v) && !tok.quoted
+        ? { term: { t: "tab", id: Number(v) } }
+        : { term: { t: "tab", text: v.toLowerCase() } };
     case "ctx":
       return buildCtx(v.toLowerCase());
     case "gql":
