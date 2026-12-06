@@ -57,6 +57,8 @@ export type UiToBg =
   | { type: "plugins.dismissErrors" }
   | { type: "getSnapshot" }
   | { type: "getEntry"; id: number }
+  /** "Load body" / "Load anyway": fetch a body that is not loaded on its own; answered with an `entry`. */
+  | { type: "history.loadBody"; id: number }
   | { type: "clearHistory" }
   | { type: "intercept.set"; requests: boolean }
   | { type: "intercept.dismissResumeBanner" }
@@ -64,6 +66,8 @@ export type UiToBg =
   | { type: "intercept.scope"; scope: Scope }
   | { type: "intercept.forward"; id: string; raw?: string; interceptResponse?: boolean }
   | { type: "intercept.drop"; id: string }
+  /** Reads a compressed response left unread; it is forwarded unchanged unless its body is edited. */
+  | { type: "intercept.loadBody"; id: string }
   | { type: "intercept.forwardMany"; ids: string[] }
   | { type: "intercept.dropMany"; ids: string[] }
   | { type: "intercept.forwardAll" }
@@ -147,6 +151,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "attach":
       return isPositiveInt(value["tabId"]);
     case "getEntry":
+    case "history.loadBody":
       return isInt(value["id"]);
     case "intercept.set":
       return isBool(value["requests"]);
@@ -161,6 +166,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
         isOptional(value["interceptResponse"], isBool)
       );
     case "intercept.drop":
+    case "intercept.loadBody":
       return isId(value["id"]);
     case "intercept.forwardMany":
     case "intercept.dropMany":

@@ -101,6 +101,8 @@ export interface InterceptEngine {
   ): Promise<ForwardResult>;
   /** Fails the request (either stage) as blocked by client. */
   drop(id: string): Promise<ForwardResult>;
+  /** Reads the body of a compressed response that was left unread; resolves to why it can't. */
+  loadBody(id: string): Promise<string | undefined>;
   /** One result per id, in order; never rejects. */
   forwardMany(ids: string[]): Promise<ForwardResult[]>;
   dropMany(ids: string[]): Promise<ForwardResult[]>;

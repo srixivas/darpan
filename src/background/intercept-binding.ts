@@ -307,6 +307,7 @@ export function bindIntercept(deps: {
     releaseAll: () => engine.releaseAll(),
     forward: (id, raw, opts) => engine.forward(id, raw, opts),
     drop: (id) => engine.drop(id),
+    loadBody: (id) => engine.loadBody(id),
     forwardMany: (ids) => engine.forwardMany(ids),
     dropMany: (ids) => engine.dropMany(ids),
     setDraft: (id, owner, edited) => engine.setDraft(id, owner, edited),

@@ -69,7 +69,8 @@ export async function captureResponseBody(
     return { body: { base64: "" }, size: 0, stuck: false, warnings: [] };
   }
   const maxBytes = opts.maxBodyBytes ?? MAX_BODY_BYTES;
-  const skip = skipBodyReadReason(opts.headers, p.resourceType, maxBytes);
+  // The repeater sent this request itself, so reading its compressed body affects no page.
+  const skip = skipBodyReadReason(opts.headers, p.resourceType, maxBytes, true);
   if (skip !== null) {
     return { body: { base64: "", unavailable: skip }, size: 0, stuck: false, warnings: [] };
   }

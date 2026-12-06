@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
+import { chunkedRoutes } from "./chunked";
 
 export type ReceivedRequest = {
   method: string;
@@ -157,4 +158,5 @@ export const routes = new Map<string, Handler>([
   ["GET /initiator-app.js", (_req, res) => send(res, 200, "text/javascript", INITIATOR_APP_JS)],
   ["GET /sw-page", html(staticFile("sw-page.html"))],
   ["GET /sw.js", (_req, res) => send(res, 200, "text/javascript", staticFile("sw.js"))],
+  ...chunkedRoutes,
 ]);

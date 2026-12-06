@@ -113,7 +113,7 @@ Turn on **Intercept requests** and matching requests pause in a queue.
 
 - Select an item and edit the raw HTTP message in the editor, then **Forward** or **Drop**.
 - Tick **Intercept response to this request** (or use **Forward + intercept response**) to also catch that request's response and edit it.
-- Turn on **Intercept responses** to pause every matching response.
+- Turn on **Intercept responses** to pause every matching response. A compressed response (gzip, br, zstd) is not read until you press **Load body**, or unless you marked it: loading reads the whole decoded body into Darpan. Forwarded unedited it still reaches the page untouched; if you edit the body it is sent decoded with `Content-Encoding` removed and `Content-Length` set. A body over 10 MB is shown as too large to edit and passes through unchanged.
 - The queue has bulk actions: forward or drop the selected items, or everything matching the filter. Bulk actions ask for confirmation and let you choose between your edits and the originals.
 - **Copy as curl** gives you the current message as a curl command, with credentials redacted by default; tick "include secrets" to keep them for that one copy.
 - Open **Scope** to limit interception by method, type and URL.

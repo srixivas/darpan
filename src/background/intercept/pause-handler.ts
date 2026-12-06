@@ -9,7 +9,15 @@ import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
 import { DEFAULT_MAX_QUEUE, type PausedQueue } from "./queue";
 import { continueAt } from "./release";
-import { loadResponseBody, responseId, skipReadReason, toResponseItem } from "./response";
+import { COMPRESSED_NOT_LOADED } from "../../shared/lazy-body";
+import {
+  base64ByteLength,
+  loadResponseBody,
+  MAX_BODY_BYTES,
+  responseId,
+  skipReadReason,
+  toResponseItem,
+} from "./response";
 import type { PausedItem } from "./types";
 
 // A batch forward flags up to a whole queue (and a redirect keeps its flag one hop longer), so the
@@ -17,6 +25,13 @@ import type { PausedItem } from "./types";
 const MAX_FLAGS = DEFAULT_MAX_QUEUE * 2;
 /** Most a pause may queue past the cap when it is a response someone asked to intercept. */
 const FLAGGED_RESERVE = 50;
+/**
+ * Decoded body bytes the worker may hold for queued responses, counting each read in flight as a
+ * whole edit cap (its size is unknown until Chrome has materialized it).
+ */
+export const BODY_BUDGET_BYTES = 64 * 1024 * 1024;
+export const BUDGET_SPENT =
+  "not loaded: too many response bodies are held in memory; forward some first. It continues untouched.";
 
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
@@ -33,6 +48,10 @@ export type PauseContext = {
   plugins?: Pick<PluginHost, "hasPlugins" | "transformPause"> &
     Partial<Pick<PluginHost, "abortInFlight">>;
 };
+
+/** HEAD, 204 and 304 carry no body, whatever Content-Encoding they advertise. */
+const bodyless = (p: Protocol.Fetch.RequestPausedEvent): boolean =>
+  p.request.method === "HEAD" || p.responseStatusCode === 204 || p.responseStatusCode === 304;
 
 function setCookiesOf(extra: { headers: Record<string, string> } | undefined): string[] {
   const entry = Object.entries(extra?.headers ?? {}).find(
@@ -53,6 +72,11 @@ export interface PauseHandler {
   flags: ResponseFlags;
   /** Forgets flags of a detached session, or all of them. */
   forget(sessionId?: string): void;
+  /**
+   * "Load body" on a compressed response that was left unread. Resolves to an error text when the
+   * item can't be loaded; the response is never changed or failed by a refusal.
+   */
+  loadBody(id: string): Promise<string | undefined>;
 }
 
 /**
@@ -67,6 +91,17 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
   // Flags spent on a redirect, waiting for the follow-up hop (`redirectedRequestId`, P3b Q9).
   const carried = new BoundedSet<string>(MAX_FLAGS);
   const reads = new Map<string, Promise<void>>();
+  let inflightReads = 0;
+
+  /** Whether another read fits the memory budget: what queued bodies hold plus one cap per read. */
+  function budgetAllows(): boolean {
+    let held = 0;
+    for (const i of queue.items()) {
+      const body = i.response?.body;
+      if (body && body.unavailable === undefined) held += base64ByteLength(body.base64);
+    }
+    return held + (inflightReads + 1) * MAX_BODY_BYTES <= BODY_BUDGET_BYTES;
+  }
   let forgetEpoch = 0;
   const sessionEpoch = new Map<string, number>();
 
@@ -145,7 +180,8 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
           );
           return;
         }
-        const { body, stuck } = await loadResponseBody(cdp, item);
+        inflightReads++;
+        const { body, stuck } = await loadResponseBody(cdp, item).finally(() => inflightReads--);
         setBody(item.id, body, stuck);
         if (ctx.plugins?.hasPlugins && !stuck && body.unavailable === undefined) {
           // A plugin must never keep the item from being released: any failure keeps it unedited.
@@ -202,9 +238,14 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
         const initiator = ctx.collector.initiatorFor(item.networkId, target.sessionId);
         if (initiator) item.initiator = initiator;
       }
-      const skip = item.response?.body ? skipReadReason(item) : null;
-      if (skip !== null && item.response) {
+      // A marked response is one the user chose to hold and edit, so its compressed body is read.
+      const skip = item.response?.body ? skipReadReason(item, MAX_BODY_BYTES, want.flagged) : null;
+      if (skip === COMPRESSED_NOT_LOADED && item.response && bodyless(p)) {
+        item.response.body = { base64: "" }; // nothing to decode, nothing to load
+      } else if (skip !== null && item.response) {
         item.response.body = { base64: "", unavailable: skip };
+      } else if (item.response?.body && !budgetAllows()) {
+        item.response.body = { base64: "", unavailable: BUDGET_SPENT };
       } else if (item.response?.body) {
         item.readPending = true; // its save is queued with the item, before the read starts
       }
@@ -257,7 +298,20 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
     }
   }
 
+  async function loadBody(id: string): Promise<string | undefined> {
+    const item = queue.get(id);
+    if (item?.response?.body?.unavailable !== COMPRESSED_NOT_LOADED || item.readPending) {
+      return "this body can't be loaded";
+    }
+    if (!budgetAllows()) return BUDGET_SPENT;
+    const reading: PausedItem = { ...item, readPending: true };
+    queue.update(id, () => reading);
+    startRead(reading);
+    return undefined;
+  }
+
   return {
+    loadBody,
     onPaused,
     settled: (id) => reads.get(id) ?? Promise.resolve(),
     abortPlugins: (id) => ctx.plugins?.abortInFlight?.((hookId) => hookId === id),

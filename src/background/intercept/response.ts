@@ -1,4 +1,5 @@
 import type { Protocol } from "devtools-protocol";
+import { COMPRESSED_NOT_LOADED } from "../../shared/lazy-body";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
 import {
@@ -20,7 +21,7 @@ const STREAM_RESOURCES: ReadonlySet<string> = new Set(["EventSource", "Media", "
 
 export const LOADING = "loading";
 export const STREAMING = "streaming response — body not loaded";
-export const COMPRESSED_UNKNOWN = "compressed body not loaded (decoded size unknown)";
+export const COMPRESSED_UNKNOWN = COMPRESSED_NOT_LOADED;
 export const SET_COOKIE_NOTE =
   "Cookies from this response were already stored by Chrome before it paused; Set-Cookie isn't shown in the editable headers.";
 export const REDIRECT_NOTE =
@@ -61,10 +62,19 @@ export function toResponseItem(
   return item;
 }
 
+/** Whether Content-Encoding says the body crosses the wire compressed. */
+export function isCompressed(headers: readonly Header[]): boolean {
+  return getHeaders(headers, "Content-Encoding")
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim().toLowerCase())
+    .some((value) => value !== "" && value !== "identity");
+}
+
 export function skipBodyReadReason(
   headers: readonly Header[],
   resourceType: string,
   maxBytes = MAX_BODY_BYTES,
+  readCompressed = false,
 ): string | null {
   if (STREAM_RESOURCES.has(resourceType)) return STREAMING;
   if (getHeaders(headers, "Content-Type").some((value) => STREAM_TYPES.test(value))) {
@@ -74,24 +84,28 @@ export function skipBodyReadReason(
     .map((value) => Number(value))
     .find((length) => length > maxBytes);
   if (oversized !== undefined) return `too large to edit (${oversized} bytes)`;
-  const encoded = getHeaders(headers, "Content-Encoding")
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().toLowerCase())
-    .some((value) => value !== "" && value !== "identity");
-  // Content-Length is the encoded size and compression ratios are unbounded. getResponseBody
-  // materializes the decoded body before we can measure it, so no compressed body is safe to read
-  // until takeResponseBodyAsStream/IO.read provides a byte-bounded path.
-  if (encoded) return COMPRESSED_UNKNOWN;
+  // getResponseBody materializes the whole decoded body, whatever Content-Length (the encoded size)
+  // says, so a compressed body is read only when asked for: by the user, or by marking it.
+  if (!readCompressed && isCompressed(headers)) return COMPRESSED_UNKNOWN;
   return null;
 }
 
 /**
  * Why the body must not be read at all. A read on a body that never ends can't be cancelled and
  * leaves the request undeliverable by any continue (P3b Q7), so streams are never read; nor is a
- * compressed body whose decoded size can't be bounded. Headers and status stay editable.
+ * compressed body unless `readCompressed`. Headers and status stay editable.
  */
-export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): string | null {
-  return skipBodyReadReason(item.response?.headers ?? [], item.resourceType, maxBytes);
+export function skipReadReason(
+  item: PausedItem,
+  maxBytes = MAX_BODY_BYTES,
+  readCompressed = false,
+): string | null {
+  return skipBodyReadReason(
+    item.response?.headers ?? [],
+    item.resourceType,
+    maxBytes,
+    readCompressed,
+  );
 }
 
 export type BodyRead = { body: Body; stuck: boolean };

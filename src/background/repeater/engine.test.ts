@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../shared/http";
-import { COMPRESSED_UNKNOWN, STREAMING } from "../intercept/response";
+import { STREAMING } from "../intercept/response";
 import { CdpError, CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { createRepeaterEngine } from "./engine";
 
@@ -378,7 +378,7 @@ describe("repeater engine request and response flow", () => {
 });
 
 describe("repeater engine P3b limits and redirects", () => {
-  it("skips getResponseBody for streaming and compressed responses", async () => {
+  it("skips getResponseBody for streaming responses and reads compressed ones", async () => {
     const h = harness();
     const runWith = async (headers: Array<{ name: string; value: string }>, token: string) => {
       h.sent.length = 0;
@@ -405,8 +405,8 @@ describe("repeater engine P3b limits and redirects", () => {
     expect(h.sent.some((s) => s.method === "Fetch.getResponseBody")).toBe(false);
 
     const gz = await runWith([{ name: "Content-Encoding", value: "gzip" }], "tok2");
-    expect(gz.body).toEqual({ base64: "", unavailable: COMPRESSED_UNKNOWN });
-    expect(h.sent.some((s) => s.method === "Fetch.getResponseBody")).toBe(false);
+    expect(gz.body?.unavailable).toBeUndefined();
+    expect(h.sent.some((s) => s.method === "Fetch.getResponseBody")).toBe(true);
   });
 
   it("enforces maxBodyBytes on declared Content-Length and decoded bodies, and skips HEAD/204 reads", async () => {

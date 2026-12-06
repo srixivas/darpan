@@ -8,6 +8,7 @@ import type { LlmSource } from "../../components/llm-source";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
+import { COMPRESSED_NOT_LOADED } from "../../../shared/lazy-body";
 import { send } from "../../state/bg-client";
 import { drop, forward } from "../../state/intercept-actions";
 import {
@@ -131,7 +132,18 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         </p>
       )}
       {(item.bodyUnavailable ?? loaded?.tooLarge) && (
-        <p class="note">Body not shown: {item.bodyUnavailable ?? loaded?.tooLarge}</p>
+        <p class="note">
+          Body not shown: {item.bodyUnavailable ?? loaded?.tooLarge}{" "}
+          {item.bodyUnavailable === COMPRESSED_NOT_LOADED && (
+            <button
+              type="button"
+              data-testid="load-body"
+              onClick={() => send({ type: "intercept.loadBody", id: item.id })}
+            >
+              Load body
+            </button>
+          )}
+        </p>
       )}
       {isRequest && (
         <p class="note">Host and Content-Length are set by Chrome and may be overridden on send.</p>

@@ -1,4 +1,4 @@
-import { get } from "node:http";
+import { get, type IncomingHttpHeaders } from "node:http";
 import { connect } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { routes } from "./routes";
@@ -20,6 +20,15 @@ function rawContentEncoding(url: string): Promise<string | undefined> {
     get(url, (r) => {
       r.resume();
       resolve(r.headers["content-encoding"]);
+    }).on("error", reject);
+  });
+}
+
+function rawHeaders(url: string): Promise<IncomingHttpHeaders> {
+  return new Promise((resolve, reject) => {
+    get(url, (r) => {
+      r.resume();
+      resolve(r.headers);
     }).on("error", reject);
   });
 }
@@ -54,6 +63,35 @@ describe("test server", () => {
     const res = await fetch(`${srv.url}/gzip-large`);
     expect((await res.text()).length).toBe(11 * 1024 * 1024);
     expect(await rawContentEncoding(`${srv.url}/gzip-large`)).toBe("gzip");
+  });
+
+  it.each([
+    ["gzip", "/chunked-gzip-json"],
+    ["br", "/chunked-br-json"],
+  ])("serves %s JSON chunked, without Content-Length, that decodes", async (codec, path) => {
+    const res = await fetch(`${srv.url}${path}`, { method: "POST", body: "{}" });
+    expect(await res.json()).toEqual({ data: { ok: true, name: "alpha", filler: "" } });
+    const raw = await rawHeaders(`${srv.url}${path}`);
+    expect(raw["content-encoding"]).toBe(codec);
+    expect(raw["transfer-encoding"]).toBe("chunked");
+    expect(raw["content-length"]).toBeUndefined();
+    expect(raw["access-control-allow-origin"]).toBe("*");
+  });
+
+  it("serves a chunked gzip JSON that decodes past the 10 MiB cap", async () => {
+    const res = await fetch(`${srv.url}/chunked-gzip-json-large`);
+    expect((await res.text()).length).toBeGreaterThan(10 * 1024 * 1024);
+  });
+
+  it("serves a chunked gzip JSON of 40 MiB decoded", async () => {
+    const res = await fetch(`${srv.url}/chunked-gzip-json-huge`);
+    expect((await res.text()).length).toBeGreaterThan(40 * 1024 * 1024);
+  });
+
+  it("answers the preflight of the chunked routes", async () => {
+    const res = await fetch(`${srv.url}/chunked-br-json`, { method: "OPTIONS" });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-headers")).toContain("content-type");
   });
 
   it("serves bytes 0..255", async () => {

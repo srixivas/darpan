@@ -1,4 +1,5 @@
-import { isLazyBodyReason } from "../../shared/lazy-body";
+import { HARD_MAX_BODY_BYTES, isLazyBodyReason, onDemandBody } from "../../shared/lazy-body";
+import { formatBytes } from "../tabs/history/columns";
 import {
   base64ToBytes,
   getHeader,
@@ -80,12 +81,19 @@ function buildParts(input: Input): Parts {
   if (!body || body.unavailable !== undefined) {
     const reason = body?.unavailable;
     // Only a response body can be fetched again; a request body that is gone is gone.
+    const onDemand = input.kind === "response" ? onDemandBody(reason) : undefined;
     const text =
       reason === undefined
         ? ""
-        : input.kind === "response" && isLazyBodyReason(reason)
-          ? `Body not loaded (${reason}). It loads when the row is opened while its tab is attached.`
-          : `Body unavailable: ${reason}`;
+        : onDemand?.kind === "unknown"
+          ? "Body not loaded: compressed, decoded size unknown."
+          : onDemand?.kind === "large"
+            ? onDemand.loadable
+              ? `Body not loaded: ${formatBytes(onDemand.bytes)} decoded, over the per-entry limit.`
+              : `Body not loaded: ${formatBytes(onDemand.bytes)} decoded, over the ${formatBytes(HARD_MAX_BODY_BYTES)} limit.`
+            : input.kind === "response" && isLazyBodyReason(reason)
+              ? `Body not loaded (${reason}). It loads when the row is opened while its tab is attached.`
+              : `Body unavailable: ${reason}`;
     const marker = [text, incomplete].filter(Boolean).join("; ") || undefined;
     return { head, binary: false, language: "none", marker, body: () => "" };
   }

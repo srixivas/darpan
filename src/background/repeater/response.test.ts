@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { describe, expect, it, vi } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../shared/http";
-import { COMPRESSED_UNKNOWN, STREAMING } from "../intercept/response";
+import { STREAMING } from "../intercept/response";
 import type { Cdp } from "../session/cdp";
 import {
   buildResponseHeaders,
@@ -97,7 +97,7 @@ describe("captureResponseBody", () => {
     expect(vi.mocked(cdp.send)).not.toHaveBeenCalled();
   });
 
-  it("skips redirects, streaming, and compressed bodies and captures binary base64", async () => {
+  it("skips redirects and streaming bodies, reads compressed ones, and captures binary base64", async () => {
     const cdp = cdpReturning(() =>
       Promise.resolve({ body: bytesToBase64(new Uint8Array([1, 2, 3])), base64Encoded: true }),
     );
@@ -122,18 +122,13 @@ describe("captureResponseBody", () => {
       warnings: [],
     });
 
-    expect(
-      await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), {
-        method: "GET",
-        status: 200,
-        headers: [{ name: "Content-Encoding", value: "br" }],
-      }),
-    ).toEqual({
-      body: { base64: "", unavailable: COMPRESSED_UNKNOWN },
-      size: 0,
-      stuck: false,
-      warnings: [],
+    // The repeater's own sends read a compressed body too: it can't affect a page.
+    const br = await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), {
+      method: "GET",
+      status: 200,
+      headers: [{ name: "Content-Encoding", value: "br" }],
     });
+    expect(br.body).toEqual({ base64: bytesToBase64(new Uint8Array([1, 2, 3])) });
 
     const ok = await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), {
       method: "GET",

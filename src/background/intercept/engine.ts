@@ -217,6 +217,8 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
         : forwarders.request(item, raw, responseMode === "off" ? false : opts?.interceptResponse),
     );
 
+  const loadBody = (id: string): Promise<string | undefined> => handler.loadBody(id);
+
   const drop = (id: string): Promise<T.ForwardResult> =>
     settle(id, (item) => {
       const params = { requestId: item.fetchRequestId, errorReason: "BlockedByClient" as const };
@@ -374,6 +376,7 @@ export function createInterceptEngine(deps: T.InterceptDeps): T.InterceptEngine 
       }),
     forward,
     drop,
+    loadBody,
     forwardMany: (ids) => eachId(ids, (id) => forward(id)),
     dropMany: (ids) => eachId(ids, drop),
     forwardAll() {
