@@ -264,6 +264,16 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "getEntry":
         sendEntry(port, msg.id);
         return;
+      case "history.loadBody":
+        collector.loadBody(msg.id, { force: true }).then(
+          () => {
+            const next = collector.get(msg.id);
+            if (ports.has(port))
+              post(port, { type: "entry", id: msg.id, entry: next ? toEntryDto(next) : null });
+          },
+          (err: unknown) => log("loading a body on request failed", err),
+        );
+        return;
       case "notice.dismiss":
         intercept.dismissNotice();
         return;

@@ -74,9 +74,24 @@ describe("buildMessageView", () => {
     expect(lazy.marker).toMatch(/not loaded.*opened/);
     const final = buildMessageView({
       kind: "response",
-      message: res({ base64: "", unavailable: "too large" }),
+      message: res({ base64: "", unavailable: "detached" }),
     });
-    expect(final.marker).toBe("Body unavailable: too large");
+    expect(final.marker).toBe("Body unavailable: detached");
+    const unknown = buildMessageView({
+      kind: "response",
+      message: res({ base64: "", unavailable: "compressed body size unknown" }),
+    });
+    expect(unknown.marker).toMatch(/decoded size unknown/);
+    const large = buildMessageView({
+      kind: "response",
+      message: res({ base64: "", unavailable: "too large (11534336 bytes)" }),
+    });
+    expect(large.marker).toMatch(/11\.0 MB decoded/);
+    const huge = buildMessageView({
+      kind: "response",
+      message: res({ base64: "", unavailable: "too large (99999999 bytes)" }),
+    });
+    expect(huge.marker).toMatch(/95\.4 MB decoded, over the 32\.0 MB limit/);
     // A request body can't be fetched again, so it never offers to.
     const request = buildMessageView({
       kind: "request",

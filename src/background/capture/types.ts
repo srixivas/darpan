@@ -151,7 +151,7 @@ export interface Collector {
   onChange(l: (changed: HistoryEntry[]) => void): () => void;
   clear(): void;
   /** Fetches a body that was not auto-loaded or was evicted; resolves when the entry is updated. */
-  loadBody(id: number): Promise<void>;
+  loadBody(id: number, opts?: { force?: boolean }): Promise<void>;
   /** Sizes of the internal maps, for leak checks. */
   sizes(): {
     slots: number;

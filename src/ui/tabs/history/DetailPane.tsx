@@ -1,5 +1,6 @@
 import { UI_PLUGINS } from "@darpan-extensions-ui";
 import { useMemo } from "preact/hooks";
+import { onDemandBody } from "../../../shared/lazy-body";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import { AuthLine } from "../../components/AuthLine";
 import { InitiatorLine } from "../../components/InitiatorLine";
@@ -9,7 +10,7 @@ import { CopyCurlButton } from "../../components/CopyCurlButton";
 import type { LlmSource } from "../../components/llm-source";
 import { LongUrl } from "../../components/LongUrl";
 import { MessagePane } from "../../components/MessagePane";
-import { fetchEntry, history as historyStore } from "../../state/bg-client";
+import { fetchEntry, history as historyStore, send } from "../../state/bg-client";
 import { historySummaries } from "../../state/history-store";
 import {
   credentialValueFilter,
@@ -36,6 +37,21 @@ function entryLlmSource(entry: HistoryEntryDto): LlmSource {
       },
     ],
   };
+}
+
+/** The button for a body that is only fetched when asked for; none when nothing can be loaded. */
+function loadAction(entry: HistoryEntryDto) {
+  const onDemand = onDemandBody(entry.response?.body?.unavailable);
+  if (!onDemand || (onDemand.kind === "large" && !onDemand.loadable)) return undefined;
+  return (
+    <button
+      type="button"
+      data-testid="load-body"
+      onClick={() => send({ type: "history.loadBody", id: entry.id })}
+    >
+      {onDemand.kind === "unknown" ? "Load body (size unknown)" : "Load anyway"}
+    </button>
+  );
 }
 
 export function DetailPane({
@@ -132,6 +148,7 @@ export function DetailPane({
           testId="detail-response"
           view={response}
           onFindInHistory={findCredentialInHistory}
+          actions={loadAction(entry)}
         />
       ) : (
         <div class="detail-empty" data-testid="detail-response">

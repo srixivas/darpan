@@ -1,7 +1,7 @@
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import type { Body } from "../../shared/http";
 import { clampTabTitle } from "../../shared/tab/tab-title";
-import { isLazyBodyReason } from "../../shared/lazy-body";
+import { HARD_MAX_BODY_BYTES, isLazyBodyReason, onDemandBody } from "../../shared/lazy-body";
 import { normalizeInitiator, type RequestInitiator } from "../../shared/initiator";
 import type { CdpTarget } from "../session/cdp";
 import { fetchRequestBody, fetchResponseBody } from "./bodies";
@@ -345,10 +345,15 @@ export function createCollector(deps: CollectorDeps): Collector {
     emit([next]);
   }
 
-  async function completeResponseBody(id: number, target: CdpTarget, requestId: string) {
+  async function completeResponseBody(
+    id: number,
+    target: CdpTarget,
+    requestId: string,
+    limit = maxBody,
+  ) {
     const g = gen;
     fetching.add(id);
-    const body = await fetchResponseBody(cdp, target, requestId, maxBody);
+    const body = await fetchResponseBody(cdp, target, requestId, limit);
     fetching.delete(id);
     if (g !== gen) return;
     const next = ring.update(id, (e) => ({
@@ -361,15 +366,25 @@ export function createCollector(deps: CollectorDeps): Collector {
     }
   }
 
-  function loadBody(id: number): Promise<void> {
+  /**
+   * Fetches a body again. On its own only the lazy reasons are fetched; `force` is the user's
+   * "load anyway": a body of unknown size, or an over-cap one up to the hard max, which is also
+   * the most that is kept.
+   */
+  function loadBody(id: number, opts: { force?: boolean } = {}): Promise<void> {
     const e = ring.get(id);
     const reason = e?.response?.body?.unavailable;
     if (!e || e.state !== "complete" || tabId === undefined || fetching.has(id)) {
       return Promise.resolve();
     }
-    if (!isLazyBodyReason(reason)) return Promise.resolve();
+    const onDemand = onDemandBody(reason);
+    const forced =
+      opts.force === true &&
+      onDemand !== undefined &&
+      (onDemand.kind === "unknown" || onDemand.loadable);
+    if (!isLazyBodyReason(reason) && !forced) return Promise.resolve();
     const target: CdpTarget = { tabId, ...(e.sessionId && { sessionId: e.sessionId }) };
-    return completeResponseBody(id, target, e.requestId);
+    return completeResponseBody(id, target, e.requestId, forced ? HARD_MAX_BODY_BYTES : maxBody);
   }
 
   function onFailed(target: CdpTarget, p: Events["Network.loadingFailed"][0]): void {

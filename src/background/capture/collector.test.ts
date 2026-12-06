@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { serializeRequest } from "../../shared/http";
+import { HARD_MAX_BODY_BYTES } from "../../shared/lazy-body";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { createCollector } from "./collector";
 import * as fx from "./fixtures";
@@ -314,7 +315,7 @@ describe("collector", () => {
     expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
     expect(s.collector.entries()[0]?.response?.body).toEqual({
       base64: "",
-      unavailable: "too large",
+      unavailable: "too large (11 bytes)",
     });
   });
 
@@ -331,7 +332,7 @@ describe("collector", () => {
     expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
     expect(s.collector.entries()[0]?.response?.body).toEqual({
       base64: "",
-      unavailable: "too large",
+      unavailable: "too large (12 bytes)",
     });
   });
 
@@ -364,6 +365,60 @@ describe("collector", () => {
       base64: "",
       unavailable: "compressed body size unknown",
     });
+  });
+
+  it("fetches a chunked compressed body by its decoded size, not its encoded size", async () => {
+    const s = setup({ maxBodyBytes: 100 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ method: "POST" }));
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "br" } }),
+    );
+    s.emit("dataReceived", fx.dataReceived("r1", 40, 12));
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 12 }));
+    await s.flush();
+    expect(s.sent.filter((c) => c.method === "Network.getResponseBody")).toHaveLength(1);
+    expect(s.collector.entries()[0]?.response?.body).toEqual({ base64: "aGVsbG8=" });
+  });
+
+  it("loads a body of unknown size only on request, once", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent());
+    s.emit(
+      "responseReceived",
+      fx.responseReceived("r1", { headers: { "Content-Encoding": "gzip" } }),
+    );
+    s.emit("loadingFinished", fx.loadingFinished("r1", { encodedDataLength: 1 }));
+    await s.flush();
+    await s.collector.loadBody(1);
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    await s.collector.loadBody(1, { force: true });
+    expect(s.sent.filter((c) => c.method === "Network.getResponseBody")).toHaveLength(1);
+    expect(s.collector.get(1)?.response?.body).toEqual({ base64: "aGVsbG8=" });
+  });
+
+  it("loads an over-cap body anyway, up to the hard max, and never past it", async () => {
+    const s = setup({ maxBodyBytes: 10 });
+    s.collector.start(TAB);
+    const finish = (id: string, decoded: number) => {
+      s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: id }));
+      s.emit("responseReceived", fx.responseReceived(id));
+      s.emit("dataReceived", fx.dataReceived(id, decoded, 4));
+      s.emit("loadingFinished", fx.loadingFinished(id, { encodedDataLength: 4 }));
+    };
+    finish("r1", 12);
+    finish("r2", HARD_MAX_BODY_BYTES + 1);
+    await s.flush();
+    expect(s.collector.get(1)?.response?.body?.unavailable).toBe("too large (12 bytes)");
+    await s.collector.loadBody(1);
+    expect(s.sent.some((c) => c.method === "Network.getResponseBody")).toBe(false);
+    await s.collector.loadBody(1, { force: true });
+    expect(s.collector.get(1)?.response?.body).toEqual({ base64: "aGVsbG8=" });
+    await s.collector.loadBody(2, { force: true });
+    expect(s.sent.filter((c) => c.method === "Network.getResponseBody")).toHaveLength(1);
+    expect(s.collector.get(2)?.response?.body?.unavailable).toMatch(/^too large \(/);
   });
 
   it("detects compression in a later combined response header", async () => {

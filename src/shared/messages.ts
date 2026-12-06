@@ -57,6 +57,8 @@ export type UiToBg =
   | { type: "plugins.dismissErrors" }
   | { type: "getSnapshot" }
   | { type: "getEntry"; id: number }
+  /** "Load body" / "Load anyway": fetch a body that is not loaded on its own; answered with an `entry`. */
+  | { type: "history.loadBody"; id: number }
   | { type: "clearHistory" }
   | { type: "intercept.set"; requests: boolean }
   | { type: "intercept.dismissResumeBanner" }
@@ -147,6 +149,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
     case "attach":
       return isPositiveInt(value["tabId"]);
     case "getEntry":
+    case "history.loadBody":
       return isInt(value["id"]);
     case "intercept.set":
       return isBool(value["requests"]);

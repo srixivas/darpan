@@ -1,5 +1,6 @@
 import type { HistoryEntry } from "./types";
 import { getHeaders } from "../../shared/http";
+import { SIZE_UNKNOWN_REASON, tooLargeReason } from "../../shared/lazy-body";
 
 const bodyless = (e: HistoryEntry): boolean =>
   e.request.method === "HEAD" || e.response?.status === 204 || e.response?.status === 304;
@@ -14,8 +15,10 @@ const hasUnknownCompressedSize = (e: HistoryEntry, decodedBytes: number | undefi
 
 const LAZY_TYPES = new Set(["Image", "Media", "Font"]);
 
-const unavailableReason = (unknownCompressed: boolean, tooLarge: boolean): string =>
-  unknownCompressed ? "compressed body size unknown" : tooLarge ? "too large" : "not loaded";
+// Over-cap and unknown-size bodies are never fetched on their own, but each says why and can be
+// loaded on request (see onDemandBody): no reason here is a dead end.
+const unavailableReason = (unknownCompressed: boolean, tooLarge: boolean, size: number): string =>
+  unknownCompressed ? SIZE_UNKNOWN_REASON : tooLarge ? tooLargeReason(size) : "not loaded";
 
 /**
  * Marks the entry complete; says whether its body should be fetched or why it never will be.
@@ -44,7 +47,7 @@ export function finishEntry(
             ? { base64: "" }
             : {
                 base64: "",
-                unavailable: unavailableReason(unknownCompressed, tooLarge),
+                unavailable: unavailableReason(unknownCompressed, tooLarge, size),
               },
         }
       : e.response;

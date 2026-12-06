@@ -308,6 +308,17 @@ describe("requests", () => {
     expect(c.sent).toHaveLength(1);
   });
 
+  it("history.loadBody forces the load of an unloaded body and sends the entry with it", async () => {
+    const h = setup();
+    h.store.set(1, withBody(1, { base64: "", unavailable: "compressed body size unknown" }));
+    const c = h.connect();
+    c.send({ type: "history.loadBody", id: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.collector.loadBody).toHaveBeenCalledWith(1, { force: true });
+    expect(c.sent).toHaveLength(1);
+    expect(c.sent[0]).toMatchObject({ type: "entry", id: 1 });
+  });
+
   it("clearHistory clears and tells every port without resending the queue", () => {
     const h = setup();
     h.store.set(1, mkEntry(1));
