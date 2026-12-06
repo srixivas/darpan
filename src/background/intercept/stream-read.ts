@@ -21,7 +21,7 @@ export type StreamRead =
  * most `hardMax` bytes of it. Unlike getResponseBody this is bounded: a compressed body whose
  * decoded size is unknown is never materialized past the limit. The stream carries the decoded
  * bytes. Taking it is one-way (checked in Chromium 159): continueResponse is then rejected with
- * "Unable to continue request as is after body is taken", even for a stream closed unread, and
+ * "Unable to continue request as is after body is taken", even after the stream was closed, and
  * the request stays paused. The caller must end the pause with fulfillRequest or failRequest.
  */
 export async function readBodyStream(

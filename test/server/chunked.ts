@@ -2,7 +2,11 @@ import type { ServerResponse } from "node:http";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import type { Handler } from "./routes";
 
-const CORS = { "access-control-allow-origin": "*" };
+// The framing headers are exposed so a cross-origin page can check what Chrome delivered.
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-expose-headers": "content-length, content-encoding",
+};
 
 /** A GraphQL-like JSON document; `filler` pads the decoded size without growing the wire size much. */
 export const graphqlBody = (filler = 0): string =>
