@@ -2,14 +2,19 @@ import type { Protocol } from "devtools-protocol";
 import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import type { Scope } from "../../shared/filter/scope";
-import type { Body } from "../../shared/http";
 import { applyPluginTransform, toPauseTransformInput } from "../plugins/apply";
 import type { PluginHost } from "../plugins/host";
 import { BoundedSet } from "./bounded-set";
 import { isResponseStage, outOfScope, pausedId, toPausedItem } from "./paused";
 import { DEFAULT_MAX_QUEUE, type PausedQueue } from "./queue";
 import { continueAt } from "./release";
-import { loadResponseBody, responseId, skipReadReason, toResponseItem } from "./response";
+import {
+  loadResponseBody,
+  responseId,
+  skipReadReason,
+  toResponseItem,
+  type BodyRead,
+} from "./response";
 import type { PausedItem } from "./types";
 
 // A batch forward flags up to a whole queue (and a redirect keeps its flag one hop longer), so the
@@ -17,6 +22,8 @@ import type { PausedItem } from "./types";
 const MAX_FLAGS = DEFAULT_MAX_QUEUE * 2;
 /** Most a pause may queue past the cap when it is a response someone asked to intercept. */
 const FLAGGED_RESERVE = 50;
+const TAKEN_NOTE =
+  "Compressed response: it is forwarded decoded, with Content-Encoding removed and Content-Length set to its size.";
 
 export type PauseContext = {
   cdp: Pick<Cdp, "send">;
@@ -138,15 +145,16 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
       .saved()
       .then(async (saved) => {
         if (!saved) {
-          setBody(
-            item.id,
-            { base64: "", unavailable: "body not loaded: paused state could not be saved" },
-            false,
-          );
+          setBody(item.id, {
+            body: { base64: "", unavailable: "body not loaded: paused state could not be saved" },
+            stuck: false,
+          });
           return;
         }
-        const { body, stuck } = await loadResponseBody(cdp, item);
-        setBody(item.id, body, stuck);
+        const loaded = await loadResponseBody(cdp, item);
+        if (loaded.overflow) return failOversized(item, loaded);
+        setBody(item.id, loaded);
+        const { body, stuck } = loaded;
         if (ctx.plugins?.hasPlugins && !stuck && body.unavailable === undefined) {
           // A plugin must never keep the item from being released: any failure keeps it unedited.
           try {
@@ -165,12 +173,31 @@ export function createPauseHandler(ctx: PauseContext): PauseHandler {
     reads.set(item.id, read);
   }
 
-  function setBody(id: string, body: Body, stuck: boolean): void {
+  /**
+   * The decoded body outgrew the hard max while it was being taken as a stream. It can neither be
+   * continued (the stream is gone) nor be fulfilled whole, and a truncated fulfil would hand the
+   * page a corrupt response, so the request fails and leaves the queue.
+   */
+  function failOversized(item: PausedItem, read: BodyRead): void {
+    log(`response body over the hard limit; request failed (${read.body.unavailable ?? ""})`, null);
+    queue.removeId(item.id);
+    cdp
+      .send(item.target, "Fetch.failRequest", {
+        requestId: item.fetchRequestId,
+        errorReason: "BlockedByClient",
+      })
+      .catch((err: unknown) => log("failing an oversized response failed", err));
+  }
+
+  function setBody(id: string, read: BodyRead): void {
     queue.update(id, (i) => {
       if (!i.response) return i;
-      const next: PausedItem = { ...i, response: { ...i.response, body } };
+      const next: PausedItem = { ...i, response: { ...i.response, body: read.body } };
       delete next.readPending; // the read is over: a stuck one is tracked by mustTerminate
-      if (stuck) next.mustTerminate = true;
+      if (read.stuck) next.mustTerminate = true;
+      if (read.consumed) next.streamTaken = true;
+      if (read.bytes) next.taken = read.bytes;
+      if (read.consumed) next.notes = [...(next.notes ?? []), TAKEN_NOTE];
       return next;
     });
   }

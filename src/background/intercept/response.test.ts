@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Cdp } from "../session/cdp";
+import { bytesToBase64, utf8Encode } from "../../shared/http";
 import { responseEvent } from "./fixtures";
 import {
-  COMPRESSED_UNKNOWN,
+  isCompressed,
   loadResponseBody,
+  readResponseBody,
   skipReadReason,
   STREAMING,
   toResponseItem,
@@ -105,17 +107,17 @@ describe("loadResponseBody", () => {
   });
 });
 
-describe("skipReadReason", () => {
-  const withHeaders = (headers: Record<string, string>, resourceType = "Fetch") =>
-    toResponseItem(
-      { tabId: 1 },
-      responseEvent({
-        resourceType: resourceType as never,
-        responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
-      }),
-      0,
-    );
+const withHeaders = (headers: Record<string, string>, resourceType = "Fetch") =>
+  toResponseItem(
+    { tabId: 1 },
+    responseEvent({
+      resourceType: resourceType as never,
+      responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+    }),
+    0,
+  );
 
+describe("skipReadReason", () => {
   it.each([
     [{ "Content-Type": "text/event-stream; charset=utf-8" }, "Fetch"],
     [{ "content-type": "multipart/x-mixed-replace; boundary=x" }, "Fetch"],
@@ -133,28 +135,34 @@ describe("skipReadReason", () => {
     expect(skipReadReason(withHeaders({ "Content-Type": "application/json" }))).toBeNull();
   });
 
-  it("never reads a compressed body because its decoded size can't be bounded", () => {
-    expect(skipReadReason(withHeaders({ "Content-Encoding": "gzip" }))).toBe(COMPRESSED_UNKNOWN);
-    const big = { "Content-Encoding": "br", "Content-Length": "51" };
-    expect(skipReadReason(withHeaders(big), 1000)).toBe(COMPRESSED_UNKNOWN);
-    // Content-Length is encoded bytes; even a tiny transfer can decode past the cap.
+  it("does not skip a compressed body by header: its decoded size is bounded by a stream read", () => {
+    expect(skipReadReason(withHeaders({ "Content-Encoding": "gzip" }))).toBeNull();
+    // Content-Length is the encoded size; a tiny transfer can decode past the cap.
     const small = { "content-encoding": "gzip", "content-length": "50" };
-    expect(skipReadReason(withHeaders(small), 1000)).toBe(COMPRESSED_UNKNOWN);
+    expect(skipReadReason(withHeaders(small), 1000)).toBeNull();
   });
 
-  it("treats an identity encoding as uncompressed", () => {
-    expect(skipReadReason(withHeaders({ "Content-Encoding": "identity" }))).toBeNull();
+  it("still skips a compressed body whose encoded size is already over the cap", () => {
+    const big = { "Content-Encoding": "br", "Content-Length": "1001" };
+    expect(skipReadReason(withHeaders(big), 1000)).toBe("too large to edit (1001 bytes)");
   });
+});
 
+describe("isCompressed", () => {
+  const h = (value: string) => [{ name: "content-encoding", value }];
+  it("treats identity and absence as uncompressed", () => {
+    expect(isCompressed([])).toBe(false);
+    expect(isCompressed(h("identity"))).toBe(false);
+    expect(isCompressed(h(""))).toBe(false);
+  });
   it("checks every repeated and comma-separated content encoding", () => {
-    const repeated = withHeaders({ "Content-Encoding": "identity" });
-    repeated.response?.headers.push({ name: "content-encoding", value: "gzip" });
-    expect(skipReadReason(repeated)).toBe(COMPRESSED_UNKNOWN);
-    expect(skipReadReason(withHeaders({ "Content-Encoding": "identity, br" }))).toBe(
-      COMPRESSED_UNKNOWN,
-    );
+    expect(isCompressed([...h("identity"), ...h("gzip")])).toBe(true);
+    expect(isCompressed(h("identity, br"))).toBe(true);
+    expect(isCompressed(h("ZSTD"))).toBe(true);
   });
+});
 
+describe("skipReadReason duplicates", () => {
   it("checks all duplicate Content-Type and Content-Length headers", () => {
     const dupType = withHeaders({ "Content-Type": "text/plain" });
     dupType.response?.headers.push({ name: "content-type", value: "text/event-stream" });
@@ -163,5 +171,117 @@ describe("skipReadReason", () => {
     const dupLen = withHeaders({ "Content-Length": "5" });
     dupLen.response?.headers.push({ name: "content-length", value: "25" });
     expect(skipReadReason(dupLen, 10)).toBe("too large to edit (25 bytes)");
+  });
+});
+
+type Chunk = { data: string; base64Encoded?: boolean; eof?: boolean };
+
+/** A fake CDP serving a body stream; every call is recorded. */
+function streamCdp(chunks: Chunk[], opts: { refuse?: boolean; failAt?: number } = {}) {
+  const sent: Array<{ method: string; params: unknown }> = [];
+  let read = 0;
+  const cdp = {
+    send: vi.fn((_t: unknown, method: string, params: unknown) => {
+      sent.push({ method, params });
+      if (method === "Fetch.takeResponseBodyAsStream") {
+        return opts.refuse
+          ? Promise.reject(new Error("not paused"))
+          : Promise.resolve({ stream: "h1" });
+      }
+      if (method === "IO.read") {
+        if (read === opts.failAt) return Promise.reject(new Error("timed out"));
+        const c = chunks[read++] ?? { data: "", eof: true };
+        return Promise.resolve({ base64Encoded: false, eof: false, ...c });
+      }
+      return Promise.resolve({});
+    }),
+  } as unknown as Cdp;
+  return { cdp, sent, methods: () => sent.map((s) => s.method) };
+}
+
+const GZIP = [{ name: "Content-Encoding", value: "gzip" }];
+const read = (cdp: Cdp, maxBytes: number, hardMaxBytes: number) =>
+  readResponseBody(cdp, { tabId: 1 }, "f1", GZIP, { maxBytes, hardMaxBytes });
+
+describe("readResponseBody on a compressed body", () => {
+  it("reads the decoded bytes through a stream, in chunks, and closes it", async () => {
+    const s = streamCdp([{ data: '{"a":' }, { data: "1}", eof: true }]);
+    const r = await read(s.cdp, 100, 1000);
+    expect(r.body).toEqual({ base64: bytesToBase64(utf8Encode('{"a":1}')) });
+    expect(r.consumed).toBe(true);
+    expect(r.bytes).toEqual(utf8Encode('{"a":1}'));
+    expect(s.methods()).toEqual([
+      "Fetch.takeResponseBodyAsStream",
+      "IO.read",
+      "IO.read",
+      "IO.close",
+    ]);
+    expect(s.methods()).not.toContain("Fetch.getResponseBody");
+  });
+
+  it("decodes base64 chunks losslessly", async () => {
+    const bin = new Uint8Array([0, 255, 128, 10]);
+    const s = streamCdp([{ data: bytesToBase64(bin), base64Encoded: true, eof: true }]);
+    expect((await read(s.cdp, 100, 1000)).bytes).toEqual(bin);
+  });
+
+  it("an empty body is an editable empty body", async () => {
+    const s = streamCdp([{ data: "", eof: true }]);
+    const r = await read(s.cdp, 100, 1000);
+    expect(r.body).toEqual({ base64: "" });
+    expect(r.consumed).toBe(true);
+  });
+
+  it("keeps a body over the edit cap for a fulfil, marked too large to edit", async () => {
+    const s = streamCdp([{ data: "x".repeat(50) }, { data: "x".repeat(50), eof: true }]);
+    const r = await read(s.cdp, 60, 1000);
+    expect(r.body).toEqual({ base64: "", unavailable: "too large to edit (>60 bytes)" });
+    expect(r.bytes?.length).toBe(100);
+    expect(r.consumed).toBe(true);
+    expect(r.stuck).toBe(false);
+  });
+
+  it("names the cap in MB once it is that large", async () => {
+    const MB = 1024 * 1024;
+    const s = streamCdp([{ data: "x".repeat(2 * MB), eof: true }]);
+    const r = await read(s.cdp, MB, 4 * MB);
+    expect(r.body.unavailable).toBe("too large to edit (>1 MB)");
+  });
+
+  it("stops reading past the hard max and says the request must fail", async () => {
+    const s = streamCdp([{ data: "x".repeat(60) }, { data: "x".repeat(60) }, { data: "x" }]);
+    const r = await read(s.cdp, 50, 100);
+    expect(r.overflow).toBe(true);
+    expect(r.consumed).toBe(true);
+    expect(r.bytes).toBeUndefined();
+    expect(r.body.unavailable).toMatch(/^too large \(>/);
+    expect(s.methods().filter((m) => m === "IO.read")).toHaveLength(2);
+    expect(s.methods()).toContain("IO.close");
+  });
+
+  it("a stream Chrome refuses leaves the pause continuable", async () => {
+    const s = streamCdp([], { refuse: true });
+    const r = await read(s.cdp, 100, 1000);
+    expect(r.consumed).toBeUndefined();
+    expect(r.stuck).toBe(false);
+    expect(r.body.unavailable).toMatch(/could not be read: .*not paused/);
+  });
+
+  it("a read that fails after the stream was taken is stuck and consumed", async () => {
+    const s = streamCdp([{ data: "ab" }], { failAt: 1 });
+    const r = await read(s.cdp, 100, 1000);
+    expect(r.stuck).toBe(true);
+    expect(r.consumed).toBe(true);
+    expect(r.bytes).toBeUndefined();
+    expect(r.body.unavailable).toMatch(/timed out/);
+    expect(s.methods()).toContain("IO.close");
+  });
+
+  it("an uncompressed body still uses getResponseBody", async () => {
+    const cdp = cdpReturning(() => Promise.resolve({ body: "hi", base64Encoded: false }));
+    const r = await readResponseBody(cdp, { tabId: 1 }, "f1", [], {});
+    expect(r.body).toEqual({ base64: bytesToBase64(utf8Encode("hi")) });
+    expect(r.consumed).toBeUndefined();
+    expect(vi.mocked(cdp.send).mock.calls[0]?.[1]).toBe("Fetch.getResponseBody");
   });
 });

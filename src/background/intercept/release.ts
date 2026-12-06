@@ -1,6 +1,7 @@
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
 import { mapLanes } from "./bounded";
+import { fulfilTaken } from "./response-edit";
 import type { ForwardResult, PausedItem, Stage } from "./types";
 
 export type Outcome = { ok: boolean; warnings: string[]; error?: string };
@@ -38,11 +39,19 @@ export const terminate = (
 ): Promise<unknown> =>
   cdp.send(target, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
 
-/** The unmodified release for an item: continue, or fail when it must be terminated. */
-export const plainRelease = (cdp: Pick<Cdp, "send">, item: PausedItem): Promise<unknown> =>
-  item.mustTerminate
-    ? terminate(cdp, item.target, item.fetchRequestId)
-    : continueAt(cdp, item.target, item.fetchRequestId, item.stage);
+/**
+ * The unmodified release for an item: continue, or fail when it must be terminated. A taken body
+ * stream can't be continued (Chrome rejects it), so that body is fulfilled as it was read.
+ */
+export function plainRelease(cdp: Pick<Cdp, "send">, item: PausedItem): Promise<unknown> {
+  const end = (): Promise<unknown> => terminate(cdp, item.target, item.fetchRequestId);
+  if (item.mustTerminate) return end();
+  if (item.streamTaken) {
+    const params = fulfilTaken(item);
+    return params ? cdp.send(item.target, "Fetch.fulfillRequest", params) : end();
+  }
+  return continueAt(cdp, item.target, item.fetchRequestId, item.stage);
+}
 
 /**
  * Sends `first` (or the plain release when null). If it fails, falls back to a plain continue so

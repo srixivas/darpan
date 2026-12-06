@@ -1,7 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../shared/http";
-import { COMPRESSED_UNKNOWN, STREAMING } from "../intercept/response";
+import { STREAMING } from "../intercept/response";
 import { CdpError, CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import { createRepeaterEngine } from "./engine";
 
@@ -378,7 +378,7 @@ describe("repeater engine request and response flow", () => {
 });
 
 describe("repeater engine P3b limits and redirects", () => {
-  it("skips getResponseBody for streaming and compressed responses", async () => {
+  it("skips getResponseBody for streaming responses and streams compressed ones", async () => {
     const h = harness();
     const runWith = async (headers: Array<{ name: string; value: string }>, token: string) => {
       h.sent.length = 0;
@@ -393,6 +393,8 @@ describe("repeater engine P3b limits and redirects", () => {
           h.pause({ responseStatusCode: 200, responseStatusText: "OK", responseHeaders: headers });
           return {};
         }
+        if (s.method === "Fetch.takeResponseBodyAsStream") return { stream: "s1" };
+        if (s.method === "IO.read") return { data: "decoded", base64Encoded: false, eof: true };
         return {};
       });
       return h.engine.send("GET /s HTTP/1.1\r\nHost: example.com\r\n\r\n", {
@@ -405,8 +407,15 @@ describe("repeater engine P3b limits and redirects", () => {
     expect(h.sent.some((s) => s.method === "Fetch.getResponseBody")).toBe(false);
 
     const gz = await runWith([{ name: "Content-Encoding", value: "gzip" }], "tok2");
-    expect(gz.body).toEqual({ base64: "", unavailable: COMPRESSED_UNKNOWN });
+    expect(gz.body).toEqual({ base64: bytesToBase64(utf8Encode("decoded")) });
     expect(h.sent.some((s) => s.method === "Fetch.getResponseBody")).toBe(false);
+    // The taken stream can't be continued, so the pause ends with the decoded body fulfilled.
+    expect(h.sent.some((s) => s.method === "Fetch.continueResponse")).toBe(false);
+    const fulfil = h.sent.find((s) => s.method === "Fetch.fulfillRequest");
+    expect(fulfil?.params).toMatchObject({
+      body: bytesToBase64(utf8Encode("decoded")),
+      responseHeaders: [{ name: "Content-Length", value: "7" }],
+    });
   });
 
   it("enforces maxBodyBytes on declared Content-Length and decoded bodies, and skips HEAD/204 reads", async () => {

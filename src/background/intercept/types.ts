@@ -35,6 +35,14 @@ export type PausedItem = {
   mustTerminate?: boolean;
   /** A body read is running; until it completes the pause is persisted as `terminate`. */
   readPending?: boolean;
+  /**
+   * The body was taken as a stream (compressed, decoded size unknown). That is one-way: Chrome
+   * rejects continueResponse afterwards, so every release fulfils `taken` (the decoded body) and a
+   * restarted worker fails the pause instead of continuing it. Never sent to the UI.
+   */
+  streamTaken?: true;
+  /** The decoded bytes of a taken stream, held in the worker to fulfil with. */
+  taken?: Uint8Array;
   /** How Chrome initiated this request, when correlated from capture. */
   initiator?: RequestInitiator;
   /** Edits applied by a registered plugin on pause. */

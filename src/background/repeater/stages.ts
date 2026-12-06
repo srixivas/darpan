@@ -1,6 +1,7 @@
 import type { Protocol } from "devtools-protocol";
 import type { RepeaterResultDto } from "../../shared/dto";
 import { continueAt, terminate } from "../intercept/release";
+import { fulfilDecoded } from "../intercept/response-edit";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { errorMessage } from "../session/state";
 import { scopedRequestId, takeResponseExtra, type ActiveJob, type HeldPause } from "./job";
@@ -240,9 +241,17 @@ export function createStageHandlers(ctx: StageContext): StageHandlers {
     pause.readingBody = false;
     if (job.settled) return;
 
-    const release = captured.stuck
-      ? terminate(cdp, target, p.requestId)
-      : continueAt(cdp, target, p.requestId, "response");
+    // A taken body stream can't be continued: it is fulfilled with the decoded bytes just read.
+    const release =
+      captured.stuck || captured.overflow
+        ? terminate(cdp, target, p.requestId)
+        : captured.taken
+          ? cdp.send(
+              target,
+              "Fetch.fulfillRequest",
+              fulfilDecoded(p.requestId, { status, statusText, headers }, captured.taken),
+            )
+          : continueAt(cdp, target, p.requestId, "response");
     await release.catch(() => undefined);
     if (job.heldPause === pause) job.heldPause = null;
     await Promise.resolve();

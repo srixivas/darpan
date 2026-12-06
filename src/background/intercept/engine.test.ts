@@ -812,36 +812,6 @@ describe("response interception", () => {
     expect(h.engine.queue()).toEqual([]);
   });
 
-  it("a compressed response of unknown size is queued unread; headers and status still edit", async () => {
-    const h = await withResponses();
-    h.pause(
-      responsePause({
-        responseHeaders: [
-          { name: "Content-Type", value: "text/plain" },
-          { name: "Content-Encoding", value: "gzip" },
-        ],
-      }),
-    );
-    await flush();
-    expect(methods(h.sent)).not.toContain("Fetch.getResponseBody");
-    const item = h.engine.queue()[0];
-    if (!item?.response) throw new Error("no response");
-    expect(item.response.body).toEqual({
-      base64: "",
-      unavailable: "compressed body not loaded (decoded size unknown)",
-    });
-    expect(item.readPending).toBeUndefined();
-    h.clearSent();
-    const raw = serializeResponse(item.response).replace("200 OK", "404 Not Found");
-    const r = await h.engine.forward(item.id, raw);
-    expect(r.ok).toBe(true);
-    // No body to send, so the edit goes out as continueResponse with the original body.
-    expect(h.sent[0]).toMatchObject({
-      method: "Fetch.continueResponse",
-      params: { requestId: "f1", responseCode: 404 },
-    });
-  });
-
   it("an unedited response continues with continueResponse", async () => {
     const h = await withResponses();
     h.pause(responsePause());

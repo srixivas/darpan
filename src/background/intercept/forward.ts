@@ -3,9 +3,15 @@ import type { Collector } from "../capture/types";
 import type { Cdp, CdpTarget } from "../session/cdp";
 import { buildContinue } from "./edit";
 import { pausedId } from "./paused";
+import { base64ByteLength } from "./response";
 import type { ResponseFlags } from "./pause-handler";
 import type { Outcome } from "./release";
-import { buildResponseRelease, type ResponseSend } from "./response-edit";
+import {
+  buildResponseRelease,
+  fulfilHeaders,
+  fulfilTaken,
+  type ResponseSend,
+} from "./response-edit";
 import { is3xx, phraseFor } from "./status";
 import type { PausedItem } from "./types";
 
@@ -40,12 +46,18 @@ function pluginResponseCall(item: PausedItem): ResponseSend | null {
       method: "Fetch.fulfillRequest",
       params: {
         ...head,
-        responseHeaders: item.response.headers,
+        // A decoded body taken from a stream must not keep the Content-Encoding it came with.
+        responseHeaders: item.streamTaken
+          ? fulfilHeaders(item.response.headers, base64ByteLength(t.bodyBase64))
+          : item.response.headers,
         body: t.bodyBase64,
       },
     };
   }
   if (t.headers !== undefined) {
+    // A taken stream can't be continued: the transformed headers go out with the held body.
+    const taken = fulfilTaken(item);
+    if (taken) return { method: "Fetch.fulfillRequest", params: taken };
     return {
       method: "Fetch.continueResponse",
       params: {

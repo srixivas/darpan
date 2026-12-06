@@ -4,10 +4,11 @@ import { httpVersionFromProtocol, wireHeaders } from "../capture/convert";
 import {
   base64ByteLength,
   MAX_BODY_BYTES,
-  readFetchResponseBody,
+  readResponseBody,
   skipBodyReadReason,
 } from "../intercept/response";
 
+const OVERFLOW_WARNING = "Response body too large to hold; request terminated";
 const REDIRECT_FOLLOW_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export function is3xxRedirect(status: number, headers: readonly Header[]): boolean {
@@ -48,11 +49,15 @@ export type CapturedBody = {
   size: number;
   stuck: boolean;
   warnings: string[];
+  /** The body was taken as a stream: the pause is released by fulfilling these decoded bytes. */
+  taken?: Uint8Array;
+  /** The decoded body outgrew the hard max: the request must be failed. */
+  overflow?: true;
 };
 
 export async function captureResponseBody(
-  cdp: Parameters<typeof readFetchResponseBody>[0],
-  target: Parameters<typeof readFetchResponseBody>[1],
+  cdp: Parameters<typeof readResponseBody>[0],
+  target: Parameters<typeof readResponseBody>[1],
   p: Protocol.Fetch.RequestPausedEvent,
   opts: {
     method: string;
@@ -77,7 +82,11 @@ export async function captureResponseBody(
     maxBytes,
     ...(opts.readTimeoutMs !== undefined && { timeoutMs: opts.readTimeoutMs }),
   };
-  const { body, stuck } = await readFetchResponseBody(cdp, target, p.requestId, readOpts);
+  const read = await readResponseBody(cdp, target, p.requestId, opts.headers, readOpts);
+  const { body, stuck } = read;
+  if (read.overflow) {
+    return { body, size: 0, stuck: false, overflow: true, warnings: [OVERFLOW_WARNING] };
+  }
   if (stuck) {
     return {
       body,
@@ -87,5 +96,5 @@ export async function captureResponseBody(
     };
   }
   const size = body.unavailable === undefined ? base64ByteLength(body.base64) : 0;
-  return { body, size, stuck: false, warnings: [] };
+  return { body, size, stuck: false, warnings: [], ...(read.bytes && { taken: read.bytes }) };
 }
