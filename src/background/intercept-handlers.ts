@@ -15,6 +15,7 @@ export type InterceptControls = Pick<
   | "setScope"
   | "forward"
   | "drop"
+  | "loadBody"
   | "forwardMany"
   | "dropMany"
   | "forwardAll"
@@ -60,6 +61,14 @@ export function handleInterceptMessage(
     }
     case "intercept.drop":
       intercept.drop(msg.id).then(result, fail);
+      return;
+    case "intercept.loadBody":
+      intercept
+        .loadBody(msg.id)
+        .then(
+          (why) => why !== undefined && reply({ type: "error", message: why, ids: [msg.id] }),
+          fail,
+        );
       return;
     case "intercept.forwardMany":
       intercept.forwardMany(msg.ids).then(results, fail);

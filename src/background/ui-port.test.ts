@@ -93,6 +93,7 @@ function setup(opts: { dashboardOpen?: () => Promise<boolean> } = {}) {
     setScope: vi.fn(() => Promise.resolve()),
     forward: vi.fn((id: string) => Promise.resolve(result(id))),
     drop: vi.fn((id: string) => Promise.resolve(result(id))),
+    loadBody: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)),
     forwardMany: vi.fn((ids: string[]) => Promise.resolve(ids.map(result))),
     dropMany: vi.fn((ids: string[]) => Promise.resolve(ids.map(result))),
     forwardAll: vi.fn(() => Promise.resolve()),

@@ -4,11 +4,10 @@ import { httpVersionFromProtocol, wireHeaders } from "../capture/convert";
 import {
   base64ByteLength,
   MAX_BODY_BYTES,
-  readResponseBody,
+  readFetchResponseBody,
   skipBodyReadReason,
 } from "../intercept/response";
 
-const OVERFLOW_WARNING = "Response body too large to hold; request terminated";
 const REDIRECT_FOLLOW_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export function is3xxRedirect(status: number, headers: readonly Header[]): boolean {
@@ -49,15 +48,11 @@ export type CapturedBody = {
   size: number;
   stuck: boolean;
   warnings: string[];
-  /** The body was taken as a stream: the pause is released by fulfilling these decoded bytes. */
-  taken?: Uint8Array;
-  /** The decoded body outgrew the hard max: the request must be failed. */
-  overflow?: true;
 };
 
 export async function captureResponseBody(
-  cdp: Parameters<typeof readResponseBody>[0],
-  target: Parameters<typeof readResponseBody>[1],
+  cdp: Parameters<typeof readFetchResponseBody>[0],
+  target: Parameters<typeof readFetchResponseBody>[1],
   p: Protocol.Fetch.RequestPausedEvent,
   opts: {
     method: string;
@@ -74,7 +69,8 @@ export async function captureResponseBody(
     return { body: { base64: "" }, size: 0, stuck: false, warnings: [] };
   }
   const maxBytes = opts.maxBodyBytes ?? MAX_BODY_BYTES;
-  const skip = skipBodyReadReason(opts.headers, p.resourceType, maxBytes);
+  // The repeater sent this request itself, so reading its compressed body affects no page.
+  const skip = skipBodyReadReason(opts.headers, p.resourceType, maxBytes, true);
   if (skip !== null) {
     return { body: { base64: "", unavailable: skip }, size: 0, stuck: false, warnings: [] };
   }
@@ -82,11 +78,7 @@ export async function captureResponseBody(
     maxBytes,
     ...(opts.readTimeoutMs !== undefined && { timeoutMs: opts.readTimeoutMs }),
   };
-  const read = await readResponseBody(cdp, target, p.requestId, opts.headers, readOpts);
-  const { body, stuck } = read;
-  if (read.overflow) {
-    return { body, size: 0, stuck: false, overflow: true, warnings: [OVERFLOW_WARNING] };
-  }
+  const { body, stuck } = await readFetchResponseBody(cdp, target, p.requestId, readOpts);
   if (stuck) {
     return {
       body,
@@ -96,5 +88,5 @@ export async function captureResponseBody(
     };
   }
   const size = body.unavailable === undefined ? base64ByteLength(body.base64) : 0;
-  return { body, size, stuck: false, warnings: [], ...(read.bytes && { taken: read.bytes }) };
+  return { body, size, stuck: false, warnings: [] };
 }

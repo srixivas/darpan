@@ -300,6 +300,7 @@ export function createUiPortHub(deps: UiPortHubDeps): void {
       case "intercept.scope":
       case "intercept.forward":
       case "intercept.drop":
+      case "intercept.loadBody":
       case "intercept.forwardMany":
       case "intercept.dropMany":
       case "intercept.forwardAll":

@@ -83,6 +83,11 @@ describe("test server", () => {
     expect((await res.text()).length).toBeGreaterThan(10 * 1024 * 1024);
   });
 
+  it("serves a chunked gzip JSON of 40 MiB decoded", async () => {
+    const res = await fetch(`${srv.url}/chunked-gzip-json-huge`);
+    expect((await res.text()).length).toBeGreaterThan(40 * 1024 * 1024);
+  });
+
   it("answers the preflight of the chunked routes", async () => {
     const res = await fetch(`${srv.url}/chunked-br-json`, { method: "OPTIONS" });
     expect(res.status).toBe(204);

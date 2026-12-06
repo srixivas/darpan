@@ -66,6 +66,8 @@ export type UiToBg =
   | { type: "intercept.scope"; scope: Scope }
   | { type: "intercept.forward"; id: string; raw?: string; interceptResponse?: boolean }
   | { type: "intercept.drop"; id: string }
+  /** Reads a compressed response left unread; it is forwarded unchanged unless its body is edited. */
+  | { type: "intercept.loadBody"; id: string }
   | { type: "intercept.forwardMany"; ids: string[] }
   | { type: "intercept.dropMany"; ids: string[] }
   | { type: "intercept.forwardAll" }
@@ -164,6 +166,7 @@ export function isUiToBg(value: unknown): value is UiToBg {
         isOptional(value["interceptResponse"], isBool)
       );
     case "intercept.drop":
+    case "intercept.loadBody":
       return isId(value["id"]);
     case "intercept.forwardMany":
     case "intercept.dropMany":

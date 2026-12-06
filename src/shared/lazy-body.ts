@@ -11,8 +11,16 @@ export const isLazyBodyReason = (reason: string | undefined): boolean =>
 export const SIZE_UNKNOWN_REASON = "compressed body size unknown";
 
 /**
- * The most a "Load anyway" may keep per body. Past it the body stays unloaded: Chrome hands
- * getResponseBody the whole decoded body at once, so this is the bound on what one click can cost.
+ * A compressed paused response is not read unless the user asks (or marked it): reading it
+ * materializes the whole decoded body, whatever its size. Until then it continues untouched.
+ */
+export const COMPRESSED_NOT_LOADED =
+  "compressed, not loaded: Load body reads it (forwarded unchanged unless you edit the body)";
+
+/**
+ * The most a "Load anyway" may keep per body. Past it the body stays unloaded. The bound is exact
+ * only when Network.dataReceived gave the size; "Load body (size unknown)" has Chrome hand over
+ * the whole decoded body first and keeps at most this much of it.
  * It stays well under the retained-bodies budget, which would evict a body larger than itself.
  */
 export const HARD_MAX_BODY_BYTES = 32 * 1024 * 1024;

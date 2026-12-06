@@ -1,11 +1,19 @@
 import type { Protocol } from "devtools-protocol";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SCOPE, patternsFor, type Scope } from "../../shared/filter/scope";
-import { serializeRequest, serializeResponse } from "../../shared/http";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  serializeRequest,
+  serializeResponse,
+  utf8Decode,
+  utf8Encode,
+} from "../../shared/http";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
 import type { DarpanPlugin } from "../../shared/plugin/types";
 import { PLUGIN_API_VERSION } from "../../shared/plugin/types";
 import { createPluginHost } from "../plugins/host";
+import { COMPRESSED_NOT_LOADED } from "../../shared/lazy-body";
 import { createInterceptEngine } from "./engine";
 import type { PausedRecord } from "./types";
 
@@ -810,6 +818,177 @@ describe("response interception", () => {
     ]);
     expect(h.collector.markIntercept).toHaveBeenLastCalledWith("n1", { responseEdited: true });
     expect(h.engine.queue()).toEqual([]);
+  });
+
+  it("a compressed response of unknown size is queued unread; headers and status still edit", async () => {
+    const h = await withResponses();
+    h.pause(
+      responsePause({
+        responseHeaders: [
+          { name: "Content-Type", value: "text/plain" },
+          { name: "Content-Encoding", value: "gzip" },
+        ],
+      }),
+    );
+    await flush();
+    expect(methods(h.sent)).not.toContain("Fetch.getResponseBody");
+    const item = h.engine.queue()[0];
+    if (!item?.response) throw new Error("no response");
+    expect(item.response.body).toEqual({
+      base64: "",
+      unavailable: COMPRESSED_NOT_LOADED,
+    });
+    expect(item.readPending).toBeUndefined();
+    h.clearSent();
+    const raw = serializeResponse(item.response).replace("200 OK", "404 Not Found");
+    const r = await h.engine.forward(item.id, raw);
+    expect(r.ok).toBe(true);
+    // No body to send, so the edit goes out as continueResponse with the original body.
+    expect(h.sent[0]).toMatchObject({
+      method: "Fetch.continueResponse",
+      params: { requestId: "f1", responseCode: 404 },
+    });
+  });
+
+  describe("a compressed response, left unread until asked for", () => {
+    const gzip = (extra: Array<{ name: string; value: string }> = []) =>
+      responsePause({
+        responseHeaders: [
+          { name: "Content-Type", value: "application/json" },
+          { name: "Content-Encoding", value: "gzip" },
+          { name: "Transfer-Encoding", value: "chunked" },
+          ...extra,
+        ],
+      });
+    const decoded = (n: number) => bytesToBase64(utf8Encode(`{"a":"${"x".repeat(n)}"}`));
+    const serve = (h: Awaited<ReturnType<typeof withResponses>>, base64: string) =>
+      h.setRespond((s) =>
+        Promise.resolve(
+          s.method === "Fetch.getResponseBody" ? { body: base64, base64Encoded: true } : {},
+        ),
+      );
+
+    it("continues untouched when forwarded unopened: nothing read, nothing rewritten", async () => {
+      const h = await withResponses();
+      h.pause(gzip());
+      await flush();
+      expect(methods(h.sent)).toEqual([]);
+      h.clearSent();
+      await h.engine.forward("root:f1:response");
+      expect(h.sent).toEqual([
+        { target: { tabId: 1 }, method: "Fetch.continueResponse", params: { requestId: "f1" } },
+      ]);
+    });
+
+    it("Load body reads it with getResponseBody; unedited it still continues unmodified", async () => {
+      const h = await withResponses();
+      serve(h, decoded(3));
+      h.pause(gzip());
+      await flush();
+      expect(await h.engine.loadBody("root:f1:response")).toBeUndefined();
+      await flush();
+      expect(methods(h.sent)).toEqual(["Fetch.getResponseBody"]);
+      const item = h.engine.queue()[0];
+      expect(item?.response?.body).toEqual({ base64: decoded(3) });
+      h.clearSent();
+      await h.engine.forward(item?.id ?? "");
+      expect(h.sent).toEqual([
+        { target: { tabId: 1 }, method: "Fetch.continueResponse", params: { requestId: "f1" } },
+      ]);
+    });
+
+    it("an edit after Load body is fulfilled decoded, with matching framing", async () => {
+      const h = await withResponses();
+      serve(h, decoded(3));
+      h.pause(gzip());
+      await flush();
+      await h.engine.loadBody("root:f1:response");
+      await flush();
+      const item = h.engine.queue()[0];
+      if (!item?.response) throw new Error("no response");
+      h.clearSent();
+      await h.engine.forward(item.id, serializeResponse(item.response).replace("xxx", "edited"));
+      expect(methods(h.sent)).toEqual(["Fetch.fulfillRequest"]);
+      const params = h.sent[0]?.params as {
+        responseHeaders: Array<{ name: string; value: string }>;
+        body: string;
+      };
+      const names = params.responseHeaders.map((x) => x.name.toLowerCase());
+      expect(names).not.toContain("content-encoding");
+      expect(names).not.toContain("transfer-encoding");
+      const body = utf8Decode(base64ToBytes(params.body)) ?? "";
+      expect(body).toBe('{"a":"edited"}');
+      expect(params.responseHeaders.find((x) => x.name === "Content-Length")?.value).toBe(
+        String(body.length),
+      );
+    });
+
+    it("a body over the edit cap is shown as too large and continues unmodified, never failed", async () => {
+      const h = await withResponses();
+      serve(h, bytesToBase64(new Uint8Array(11 * 1024 * 1024).fill(120)));
+      h.pause(gzip());
+      await flush();
+      await h.engine.loadBody("root:f1:response");
+      await flush();
+      const item = h.engine.queue()[0];
+      expect(item?.response?.body?.unavailable).toMatch(/^too large to edit \(\d+ bytes\)$/);
+      h.clearSent();
+      await h.engine.forward(item?.id ?? "");
+      expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+    });
+
+    it("a marked response has its compressed body read without asking", async () => {
+      const h = await enabled();
+      await h.engine.setResponses(false, "marked");
+      h.setRespond((s) =>
+        Promise.resolve(
+          s.method === "Fetch.getResponseBody" ? { body: decoded(3), base64Encoded: true } : {},
+        ),
+      );
+      h.pause();
+      await h.engine.forward("root:f1", undefined, { interceptResponse: true });
+      h.pause(gzip());
+      await flush();
+      expect(methods(h.sent)).toContain("Fetch.getResponseBody");
+      expect(h.engine.queue()[0]?.response?.body).toEqual({ base64: decoded(3) });
+    });
+
+    it("refuses a load when the memory budget is spent, and the response still continues", async () => {
+      const h = await withResponses();
+      serve(h, bytesToBase64(new Uint8Array(9 * 1024 * 1024).fill(120)));
+      const ids: string[] = [];
+      for (let n = 0; n < 8; n++) {
+        h.pause({ ...gzip(), requestId: `f${n}` });
+        ids.push(`root:f${n}:response`);
+      }
+      await flush();
+      const results: Array<string | undefined> = [];
+      for (const id of ids) {
+        results.push(await h.engine.loadBody(id));
+        await flush();
+      }
+      expect(results.slice(0, 6).every((r) => r === undefined)).toBe(true);
+      expect(results.at(-1)).toMatch(/too many response bodies/);
+      h.clearSent();
+      await h.engine.forward(ids.at(-1) ?? "");
+      expect(methods(h.sent)).toEqual(["Fetch.continueResponse"]);
+    });
+
+    it("HEAD and 204 responses advertising an encoding have no body to load", async () => {
+      const h = await withResponses();
+      h.pause({ ...gzip(), method: "HEAD" });
+      await flush();
+      expect(h.engine.queue()[0]?.response?.body).toEqual({ base64: "" });
+      expect(await h.engine.loadBody("root:f1:response")).toMatch(/can't be loaded/);
+    });
+
+    it("refuses Load body for an item that was never deferred", async () => {
+      const h = await withResponses();
+      h.pause(responsePause());
+      await flush();
+      expect(await h.engine.loadBody("root:f1:response")).toMatch(/can't be loaded/);
+      expect(await h.engine.loadBody("root:nope:response")).toMatch(/can't be loaded/);
+    });
   });
 
   it("an unedited response continues with continueResponse", async () => {

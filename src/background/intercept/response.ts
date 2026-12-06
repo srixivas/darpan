@@ -1,7 +1,6 @@
 import type { Protocol } from "devtools-protocol";
+import { COMPRESSED_NOT_LOADED } from "../../shared/lazy-body";
 import { CdpTimeoutError, type Cdp, type CdpTarget } from "../session/cdp";
-import { HARD_MAX_BODY_BYTES } from "../../shared/lazy-body";
-import { readBodyStream } from "./stream-read";
 import { errorMessage } from "../session/state";
 import {
   bytesToBase64,
@@ -22,6 +21,7 @@ const STREAM_RESOURCES: ReadonlySet<string> = new Set(["EventSource", "Media", "
 
 export const LOADING = "loading";
 export const STREAMING = "streaming response — body not loaded";
+export const COMPRESSED_UNKNOWN = COMPRESSED_NOT_LOADED;
 export const SET_COOKIE_NOTE =
   "Cookies from this response were already stored by Chrome before it paused; Set-Cookie isn't shown in the editable headers.";
 export const REDIRECT_NOTE =
@@ -62,7 +62,7 @@ export function toResponseItem(
   return item;
 }
 
-/** Whether Content-Encoding says the body crosses the wire compressed (so Content-Length is not its size). */
+/** Whether Content-Encoding says the body crosses the wire compressed. */
 export function isCompressed(headers: readonly Header[]): boolean {
   return getHeaders(headers, "Content-Encoding")
     .flatMap((value) => value.split(","))
@@ -74,43 +74,41 @@ export function skipBodyReadReason(
   headers: readonly Header[],
   resourceType: string,
   maxBytes = MAX_BODY_BYTES,
+  readCompressed = false,
 ): string | null {
   if (STREAM_RESOURCES.has(resourceType)) return STREAMING;
   if (getHeaders(headers, "Content-Type").some((value) => STREAM_TYPES.test(value))) {
     return STREAMING;
   }
-  // A compressed body is at least as large decoded as it is on the wire, so an encoded size over
-  // the cap settles it. Compressed bodies of unknown or smaller size are read through a bounded
-  // stream (readResponseBody), never skipped.
   const oversized = getHeaders(headers, "Content-Length")
     .map((value) => Number(value))
     .find((length) => length > maxBytes);
   if (oversized !== undefined) return `too large to edit (${oversized} bytes)`;
+  // getResponseBody materializes the whole decoded body, whatever Content-Length (the encoded size)
+  // says, so a compressed body is read only when asked for: by the user, or by marking it.
+  if (!readCompressed && isCompressed(headers)) return COMPRESSED_UNKNOWN;
   return null;
 }
 
 /**
  * Why the body must not be read at all. A read on a body that never ends can't be cancelled and
  * leaves the request undeliverable by any continue (P3b Q7), so streams are never read; nor is a
- * body whose declared size is over the cap. Headers and status stay editable.
+ * compressed body unless `readCompressed`. Headers and status stay editable.
  */
-export function skipReadReason(item: PausedItem, maxBytes = MAX_BODY_BYTES): string | null {
-  return skipBodyReadReason(item.response?.headers ?? [], item.resourceType, maxBytes);
+export function skipReadReason(
+  item: PausedItem,
+  maxBytes = MAX_BODY_BYTES,
+  readCompressed = false,
+): string | null {
+  return skipBodyReadReason(
+    item.response?.headers ?? [],
+    item.resourceType,
+    maxBytes,
+    readCompressed,
+  );
 }
 
-export type BodyRead = {
-  body: Body;
-  stuck: boolean;
-  /**
-   * The body was taken as a stream, which is one-way: continueResponse is rejected from then on
-   * and the pause can only end with fulfillRequest (from `bytes`) or failRequest.
-   */
-  consumed?: true;
-  /** The decoded body, kept so it can be fulfilled. Present even when it is too large to edit. */
-  bytes?: Uint8Array;
-  /** The decoded body outgrew the hard max: reading stopped and the request must be failed. */
-  overflow?: true;
-};
+export type BodyRead = { body: Body; stuck: boolean };
 
 export function base64ByteLength(base64: string): number {
   if (base64.length === 0) return 0;
@@ -161,84 +159,7 @@ export async function readFetchResponseBody(
 export function loadResponseBody(
   cdp: Pick<Cdp, "send">,
   item: PausedItem,
-  opts: { maxBytes?: number; timeoutMs?: number; hardMaxBytes?: number } = {},
+  opts: { maxBytes?: number; timeoutMs?: number } = {},
 ): Promise<BodyRead> {
-  return readResponseBody(
-    cdp,
-    item.target,
-    item.fetchRequestId,
-    item.response?.headers ?? [],
-    opts,
-  );
-}
-
-const mb = (bytes: number): string =>
-  bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024))} MB` : `${bytes} bytes`;
-
-/**
- * A compressed body read through a bounded stream, because its decoded size is unknown until it is
- * decoded. Within `maxBytes` it is editable; up to the hard max it is kept so the pause can still
- * be fulfilled unchanged (a taken stream can't be continued); past that the request has to fail.
- */
-async function readCompressedBody(
-  cdp: Pick<Cdp, "send">,
-  target: CdpTarget,
-  requestId: string,
-  maxBytes: number,
-  hardMax: number,
-): Promise<BodyRead> {
-  const read = await readBodyStream(cdp, target, requestId, hardMax);
-  switch (read.kind) {
-    case "refused":
-      return {
-        body: { base64: "", unavailable: `could not be read: ${read.error}` },
-        stuck: false,
-      };
-    case "broken":
-      return {
-        body: { base64: "", unavailable: `could not be read: ${read.error}` },
-        stuck: true,
-        consumed: true,
-      };
-    case "overflow":
-      return {
-        body: { base64: "", unavailable: `too large (>${mb(hardMax)} decoded); request failed` },
-        stuck: false,
-        consumed: true,
-        overflow: true,
-      };
-    case "bytes":
-      return read.bytes.length > maxBytes
-        ? {
-            body: { base64: "", unavailable: `too large to edit (>${mb(maxBytes)})` },
-            stuck: false,
-            consumed: true,
-            bytes: read.bytes,
-          }
-        : {
-            body: { base64: bytesToBase64(read.bytes) },
-            stuck: false,
-            consumed: true,
-            bytes: read.bytes,
-          };
-  }
-}
-
-/** The decoded body of a paused response: through a bounded stream when compressed, else directly. */
-export function readResponseBody(
-  cdp: Pick<Cdp, "send">,
-  target: CdpTarget,
-  requestId: string,
-  headers: readonly Header[],
-  opts: { maxBytes?: number; timeoutMs?: number; hardMaxBytes?: number } = {},
-): Promise<BodyRead> {
-  if (!isCompressed(headers)) return readFetchResponseBody(cdp, target, requestId, opts);
-  const maxBytes = opts.maxBytes ?? MAX_BODY_BYTES;
-  return readCompressedBody(
-    cdp,
-    target,
-    requestId,
-    maxBytes,
-    Math.max(maxBytes, opts.hardMaxBytes ?? HARD_MAX_BODY_BYTES),
-  );
+  return readFetchResponseBody(cdp, item.target, item.fetchRequestId, opts);
 }

@@ -45,31 +45,9 @@ function knownBytes(body: Body | undefined): Uint8Array | null {
  * body goes out decoded with a matching Content-Length. Set-Cookie lines stay separate entries;
  * a joined value is rejected with -32602 (P3b Q4).
  */
-export function fulfilHeaders(headers: Header[], length: number): Header[] {
+function fulfilHeaders(headers: Header[], length: number): Header[] {
   const stripped = removeHeader(removeHeader(headers, "Content-Encoding"), "Transfer-Encoding");
   return setHeader(stripped, "Content-Length", String(length));
-}
-
-/** The fulfil that releases a response whose body was read as a stream: decoded bytes, matching framing headers. */
-export function fulfilDecoded(
-  requestId: string,
-  head: { status: number; statusText: string; headers: Header[] },
-  bytes: Uint8Array,
-): Protocol.Fetch.FulfillRequestRequest {
-  return {
-    requestId,
-    responseCode: head.status,
-    ...phraseFor(head.status, head.statusText),
-    responseHeaders: fulfilHeaders(head.headers, bytes.length),
-    body: bytesToBase64(bytes),
-  };
-}
-
-/** Releases a pause whose body stream was taken: the decoded body as it was, status and headers as shown. */
-export function fulfilTaken(item: PausedItem): Protocol.Fetch.FulfillRequestRequest | null {
-  return item.response && item.taken
-    ? fulfilDecoded(item.fetchRequestId, item.response, item.taken)
-    : null;
 }
 
 /**
@@ -100,8 +78,7 @@ export function buildResponseRelease(
   if (!edited) return { ok: true, send: null, edited: false, warnings: [] };
   if (item.redirect && is3xx(next.status)) return { ok: false, error: REDIRECT_ERROR };
 
-  // A taken stream keeps its bytes even when the body is too large to show or edit.
-  const original = knownBytes(orig.body) ?? item.taken ?? null;
+  const original = knownBytes(orig.body);
   if (body && body.length > 0 && original && original.length > 0 && utf8Decode(original) === null) {
     return { ok: false, error: BINARY_ERROR };
   }

@@ -35,14 +35,6 @@ export type PausedItem = {
   mustTerminate?: boolean;
   /** A body read is running; until it completes the pause is persisted as `terminate`. */
   readPending?: boolean;
-  /**
-   * The body was taken as a stream (compressed, decoded size unknown). That is one-way: Chrome
-   * rejects continueResponse afterwards, so every release fulfils `taken` (the decoded body) and a
-   * restarted worker fails the pause instead of continuing it. Never sent to the UI.
-   */
-  streamTaken?: true;
-  /** The decoded bytes of a taken stream, held in the worker to fulfil with. */
-  taken?: Uint8Array;
   /** How Chrome initiated this request, when correlated from capture. */
   initiator?: RequestInitiator;
   /** Edits applied by a registered plugin on pause. */
@@ -109,6 +101,8 @@ export interface InterceptEngine {
   ): Promise<ForwardResult>;
   /** Fails the request (either stage) as blocked by client. */
   drop(id: string): Promise<ForwardResult>;
+  /** Reads the body of a compressed response that was left unread; resolves to why it can't. */
+  loadBody(id: string): Promise<string | undefined>;
   /** One result per id, in order; never rejects. */
   forwardMany(ids: string[]): Promise<ForwardResult[]>;
   dropMany(ids: string[]): Promise<ForwardResult[]>;

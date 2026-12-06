@@ -101,6 +101,7 @@ function harness(
     }),
     forward: vi.fn(),
     drop: vi.fn(),
+    loadBody: vi.fn(),
     stopQueuing: vi.fn(),
     forwardMany: vi.fn(),
     dropMany: vi.fn(),

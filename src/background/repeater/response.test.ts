@@ -97,7 +97,7 @@ describe("captureResponseBody", () => {
     expect(vi.mocked(cdp.send)).not.toHaveBeenCalled();
   });
 
-  it("skips redirects and streaming bodies and captures binary base64", async () => {
+  it("skips redirects and streaming bodies, reads compressed ones, and captures binary base64", async () => {
     const cdp = cdpReturning(() =>
       Promise.resolve({ body: bytesToBase64(new Uint8Array([1, 2, 3])), base64Encoded: true }),
     );
@@ -122,6 +122,14 @@ describe("captureResponseBody", () => {
       warnings: [],
     });
 
+    // The repeater's own sends read a compressed body too: it can't affect a page.
+    const br = await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), {
+      method: "GET",
+      status: 200,
+      headers: [{ name: "Content-Encoding", value: "br" }],
+    });
+    expect(br.body).toEqual({ base64: bytesToBase64(new Uint8Array([1, 2, 3])) });
+
     const ok = await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), {
       method: "GET",
       status: 200,
@@ -134,39 +142,5 @@ describe("captureResponseBody", () => {
       warnings: [],
     });
     expect(utf8Encode("x").length).toBe(1);
-  });
-});
-
-describe("captureResponseBody on a compressed body", () => {
-  const streamed = (data: string, more: Partial<{ eof: boolean }> = {}) =>
-    ({
-      send: vi.fn((_t: unknown, method: string) =>
-        Promise.resolve(
-          method === "Fetch.takeResponseBodyAsStream"
-            ? { stream: "s" }
-            : method === "IO.read"
-              ? { data, base64Encoded: false, eof: true, ...more }
-              : {},
-        ),
-      ),
-    }) as unknown as Cdp;
-  const br = { method: "POST", status: 200, headers: [{ name: "Content-Encoding", value: "br" }] };
-
-  it("reads the decoded body through a stream and hands the bytes back to be fulfilled", async () => {
-    const cdp = streamed('{"ok":true}');
-    const res = await captureResponseBody(cdp, { tabId: 1 }, pauseEvent(), br);
-    expect(res.body).toEqual({ base64: bytesToBase64(utf8Encode('{"ok":true}')) });
-    expect(res.size).toBe(11);
-    expect(res.taken).toEqual(utf8Encode('{"ok":true}'));
-    expect(vi.mocked(cdp.send).mock.calls.map((c) => c[1])).not.toContain("Fetch.getResponseBody");
-  });
-
-  it("an oversized body is marked unavailable but still handed back for the fulfil", async () => {
-    const res = await captureResponseBody(streamed("x".repeat(20)), { tabId: 1 }, pauseEvent(), {
-      ...br,
-      maxBodyBytes: 10,
-    });
-    expect(res.body?.unavailable).toMatch(/^too large to edit/);
-    expect(res.taken?.length).toBe(20);
   });
 });

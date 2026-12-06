@@ -51,11 +51,16 @@ const chunked =
 /** 11 MiB decoded: over the 10 MiB body cap, a few KiB on the wire. */
 export const LARGE_FILLER = 11 * 1024 * 1024;
 
+/** 40 MiB decoded: far past the cap and the History hard max. */
+export const HUGE_FILLER = 40 * 1024 * 1024;
+
 export const chunkedRoutes: [string, Handler][] = [
   ["OPTIONS /chunked-gzip-json", preflight],
   ["OPTIONS /chunked-br-json", preflight],
   ["OPTIONS /chunked-gzip-json-large", preflight],
+  ["OPTIONS /chunked-gzip-json-huge", preflight],
   ["ANY /chunked-gzip-json", chunked("gzip")],
   ["ANY /chunked-br-json", chunked("br")],
   ["ANY /chunked-gzip-json-large", chunked("gzip", LARGE_FILLER)],
+  ["ANY /chunked-gzip-json-huge", chunked("gzip", HUGE_FILLER)],
 ];
