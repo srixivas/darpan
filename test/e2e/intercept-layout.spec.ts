@@ -10,6 +10,7 @@ import {
   selectItem,
   startFetch,
 } from "./intercept-helpers";
+import { openSurface } from "./surfaces-helpers";
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -114,3 +115,46 @@ test("Forward all keeps its place while the draft confirmation shows", async ({
   await pageResult(target, "o");
   expect(server.received.filter((r) => r.path === "/echo?layout=draft")).toHaveLength(1);
 });
+
+for (const height of [800, 600]) {
+  test(`Side-panel Intercept keeps the detail header fully visible below the queue at ${height}px tall`, async ({
+    context,
+    server,
+    extensionId,
+  }) => {
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openSurface(context, extensionId, "sidepanel");
+    await ui.setViewportSize({ width: 400, height });
+    await target.bringToFront();
+    await ui.getByTestId("attach-this-tab").click();
+    await expect(ui.getByTestId("session-status")).toContainText("attached:");
+    await ui.getByTestId("tab-intercept").click();
+    await enableIntercept(ui, target);
+
+    await startFetch(target, "hdr", "/echo?header=layout", {
+      method: "POST",
+      body: "a=1&b=2",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    await expect(ui.getByTestId("queue-item")).toHaveCount(1);
+    await selectItem(ui, "header=layout");
+
+    const detail = ui.getByTestId("intercept-detail");
+    const header = detail.locator(".pane-bar");
+    await expect(header.getByTestId("view-credentials")).toBeVisible();
+    // A short panel scrolls the tab instead of squeezing the header; bring it into view first.
+    await header.scrollIntoViewIfNeeded();
+    const h = await box(header);
+    const queue = await box(ui.locator(".queue-list"));
+    expect(h.y).toBeGreaterThanOrEqual(queue.y + queue.height - 1);
+    expect(h.y).toBeGreaterThanOrEqual(0);
+    expect(h.y + h.height).toBeLessThanOrEqual(height);
+    expect(h.x + h.width).toBeLessThanOrEqual(400);
+    // A one-line bar with a toggle button is taller than a squashed strip.
+    const toggle = await box(header.getByTestId("intercept-view-raw"));
+    expect(h.height).toBeGreaterThanOrEqual(toggle.height);
+
+    await ui.getByTestId("forward-button").click();
+    await pageResult(target, "hdr");
+  });
+}

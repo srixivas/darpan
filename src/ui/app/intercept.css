@@ -236,6 +236,7 @@
 }
 
 .pane-bar {
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   min-width: 0;
   overflow-x: auto;
