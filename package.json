@@ -11,11 +11,12 @@
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "node scripts/third-party-notices.mjs && vite build",
-    "typecheck": "tsc -p src/shared && tsc -p src/background && tsc -p src/ui && tsc -p . && tsc -p test/e2e",
+    "typecheck": "tsc -p src/shared && tsc -p src/background && tsc -p src/ui && tsc -p . && tsc -p test/e2e && tsc -p test/demo",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "demo:record": "npm run build && DARPAN_RECORD_DEMO=1 playwright test -c playwright.demo.config.ts",
     "capture:readme": "npm run build && DARPAN_CAPTURE_README=1 playwright test test/e2e/readme-capture.spec.ts",
     "tokens": "UPDATE_TOKENS=1 vitest run test/theme",
     "test:e2e": "npm run build && playwright test",
