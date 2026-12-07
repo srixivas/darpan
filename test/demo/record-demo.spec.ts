@@ -21,15 +21,32 @@ const beat = (page: Page, ms = 900) => page.waitForTimeout(ms);
 
 /** Demo-only highlight ring around the element about to be clicked; it removes itself. */
 async function ring(target: Locator, ms = 1500) {
+  await target.scrollIntoViewIfNeeded();
   await target.evaluate((el, life) => {
-    const box = el.getBoundingClientRect();
     const r = document.createElement("div");
     r.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;border:4px solid #ff3b6b;
-      border-radius:10px;box-shadow:0 0 14px 4px #ff3b6baa;left:${box.left - 6}px;top:${box.top - 6}px;
-      width:${box.width + 12}px;height:${box.height + 12}px`;
+      border-radius:10px;box-shadow:0 0 14px 4px #ff3b6baa`;
     document.body.append(r);
-    setTimeout(() => r.remove(), life);
+    // Follow the element every frame so the ring stays on it if the layout shifts or scrolls.
+    const end = performance.now() + life;
+    const place = () => {
+      const box = el.getBoundingClientRect();
+      r.style.left = `${box.left - 6}px`;
+      r.style.top = `${box.top - 6}px`;
+      r.style.width = `${box.width + 12}px`;
+      r.style.height = `${box.height + 12}px`;
+      if (performance.now() < end && el.isConnected) requestAnimationFrame(place);
+      else r.remove();
+    };
+    place();
   }, ms);
+}
+
+/** Scrolls every scrollable ancestor of the element to the top so its pane header is in view. */
+async function scrollPaneToTop(target: Locator) {
+  await target.evaluate((el) => {
+    for (let node = el.parentElement; node; node = node.parentElement) node.scrollTop = 0;
+  });
 }
 
 async function clickWithRing(target: Locator, lead = 600) {
@@ -168,7 +185,8 @@ test.describe("demo recording", () => {
     await expect(queueItem(panel, "demo=order")).toHaveCount(1);
     await beat(panel, 1800);
     await queueItem(panel, "demo=order").click();
-    await beat(panel, 1000);
+    await scrollPaneToTop(panel.getByTestId("raw-editor"));
+    await beat(panel, 1800);
 
     await say("4 · Edit the body: quantity 1 becomes 25");
     const editor = panel.getByTestId("raw-editor");
