@@ -9,7 +9,6 @@ import { QueueFullBanner } from "./QueueFullBanner";
 import { QueueList } from "./QueueList";
 import { ResultsPanel } from "./ResultsPanel";
 import { ScopeEditor } from "./ScopeEditor";
-import { ShortcutSheet } from "./ShortcutSheet";
 
 export function InterceptTab() {
   useEffect(() => {
@@ -21,7 +20,6 @@ export function InterceptTab() {
   return (
     <div class="intercept">
       <InterceptBar />
-      <ShortcutSheet />
       <div class="intercept-notices" role="region" aria-label="Interception status">
         <QueueFullBanner />
         <BulkConfirm />

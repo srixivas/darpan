@@ -60,20 +60,11 @@ function itemActionCtx(item: PausedItemDto, raw?: string): InterceptItemActionCt
 
 /** Registered only while the Intercept tab is mounted, so Ctrl/Cmd+D never leaks to other tabs. */
 export function onShortcut(e: KeyboardEvent): void {
-  if (e.key === "Escape" && sheetOpen.value) {
-    sheetOpen.value = false;
-    return;
-  }
   const ctx = contextOf(e);
   const { action, swallow } = decide(e, ctx, mac);
   // The browser would open its bookmark dialog for Ctrl/Cmd+D.
   if (swallow) e.preventDefault();
-  if (!action) return;
-  if (action === "help") {
-    e.preventDefault();
-    sheetOpen.value = !sheetOpen.value;
-    return;
-  }
+  if (!action || action === "help") return;
   const item = selectedItem();
   if (!item) return;
   // The popup renders only the first five items. A shortcut must not act on one it cannot show.

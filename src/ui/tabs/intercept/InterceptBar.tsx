@@ -1,7 +1,7 @@
 import { ResponseModeRadios } from "../../components/ResponseModeRadios";
 import { RequestsToggle } from "../../components/RequestsToggle";
 import { session } from "../../state/bg-client";
-import { intercept, sheetOpen } from "../../state/intercept-state";
+import { intercept } from "../../state/intercept-state";
 import { NoTabNote } from "./NoTabNote";
 
 export function InterceptBar() {
@@ -14,15 +14,6 @@ export function InterceptBar() {
         <ResponseModeRadios />
         {(state.requests || state.responses) && detached && <NoTabNote />}
       </div>
-      <button
-        class="secondary"
-        type="button"
-        data-testid="shortcuts-button"
-        aria-expanded={sheetOpen.value}
-        onClick={() => (sheetOpen.value = !sheetOpen.value)}
-      >
-        Shortcuts (?)
-      </button>
     </div>
   );
 }

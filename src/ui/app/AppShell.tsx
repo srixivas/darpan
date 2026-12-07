@@ -3,10 +3,13 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { parseDashboardHash } from "../../shared/dashboard-route";
 import type { Surface } from "../../shared/dto";
+import { isOverlayBlocked, mac } from "../actions";
 import { AttachBar } from "../components/AttachBar";
+import { CommandPalette } from "../components/CommandPalette";
 import { CurrentTab } from "../components/CurrentTab";
 import { HeaderActions } from "../components/HeaderActions";
 import { ResumeInterceptBanner } from "../components/ResumeInterceptBanner";
+import { ShortcutSheet } from "../components/ShortcutSheet";
 import {
   connection,
   fetchEntry,
@@ -34,6 +37,14 @@ import {
   section,
   type Section,
 } from "../state/nav";
+import {
+  decideGlobalOverlayKey,
+  isEditableTarget,
+  paletteOpen,
+  sheetOpen,
+  toggleCommandPalette,
+  toggleShortcutSheet,
+} from "../state/overlay-state";
 import { sendEntryToRepeater } from "../state/send-entry";
 import { DashboardTab } from "../tabs/dashboard/DashboardTab";
 import { HistoryTab } from "../tabs/history/HistoryTab";
@@ -160,6 +171,31 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
     pendingRepeaterHandoff.value = null;
     if (loaded.entry) sendEntryToRepeater(loaded.entry, handoff.nonce);
   }, [handoff, loaded]);
+  // Global Command Palette (Mod+K) and Keyboard Shortcuts (?) across every tab.
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent): void => {
+      const action = decideGlobalOverlayKey(
+        e,
+        {
+          inEditable: isEditableTarget(e.target),
+          blocked: isOverlayBlocked(document),
+          sheetOpen: sheetOpen.value,
+          paletteOpen: paletteOpen.value,
+        },
+        mac,
+      );
+      if (action === "palette") {
+        e.preventDefault();
+        toggleCommandPalette();
+      } else if (action === "help") {
+        e.preventDefault();
+        toggleShortcutSheet();
+      }
+    };
+    document.addEventListener("keydown", onGlobalKeyDown);
+    return () => document.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
+
   const tabs: readonly Tab[] = narrow ? NARROW_TABS : WIDE_TABS;
   const pluginTabs = UI_PLUGINS.flatMap((plugin) => plugin.tabs ?? []);
   const selectedPluginTab = pluginTabs.find((t) => t.id === activePluginTab.value) ?? null;
@@ -253,6 +289,8 @@ export function AppShell({ surface, layout }: { surface: Surface; layout: Layout
           )}
         </div>
       </main>
+      <ShortcutSheet activeSection={active} />
+      <CommandPalette activeSection={active} hostSurface={surface} />
     </>
   );
 }

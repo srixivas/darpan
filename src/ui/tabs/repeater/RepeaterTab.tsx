@@ -13,6 +13,7 @@ import type { HighlightSpan } from "../../components/highlight-span";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { online } from "../../state/bg-client";
 import { findCredentialInHistory } from "../../state/history-filter";
+import { pasteCurlTrigger } from "../../state/overlay-state";
 import {
   activeRepeaterTab,
   dismissTabWarning,
@@ -41,6 +42,11 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
     tabId: string;
     span: HighlightSpan;
   } | null>(null);
+
+  const pasteNonce = pasteCurlTrigger.value;
+  useEffect(() => {
+    if (pasteNonce > 0) setPasteOpen(true);
+  }, [pasteNonce]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
