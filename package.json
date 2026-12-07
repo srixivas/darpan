@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "node scripts/third-party-notices.mjs && vite build",
-    "typecheck": "tsc -p src/shared && tsc -p src/background && tsc -p src/ui && tsc -p . && tsc -p test/e2e && tsc -p test/demo",
+    "typecheck": "tsc -p src/shared && tsc -p src/background && tsc -p src/ui && tsc -p plugins/ai-assist && tsc -p . && tsc -p test/e2e && tsc -p test/demo",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
@@ -19,7 +19,7 @@
     "demo:record": "npm run build && DARPAN_RECORD_DEMO=1 playwright test -c playwright.demo.config.ts",
     "capture:readme": "npm run build && DARPAN_CAPTURE_README=1 playwright test test/e2e/readme-capture.spec.ts",
     "tokens": "UPDATE_TOKENS=1 vitest run test/theme",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "VITE_DARPAN_AI_TEST_HOOKS=1 npm run build && playwright test",
     "check": "node scripts/check-public-hygiene.mjs && npm run typecheck && npm run lint && npm run test && npm run build",
     "package": "npm run build && node scripts/zip-dist.mjs",
     "version": "node scripts/sync-version.mjs && git add public/manifest.json"

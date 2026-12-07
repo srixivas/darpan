@@ -1,0 +1,26 @@
+.ai-assist .ai-text {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ai-assist .ai-question {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ai-assist .ai-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-assist .ai-selection {
+  padding-left: 0;
+  list-style: none;
+  word-break: break-all;
+}

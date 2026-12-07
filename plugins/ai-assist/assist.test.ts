@@ -1,0 +1,226 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bytesToBase64, utf8Encode } from "../../src/shared/http/bytes";
+import type { LlmExchange } from "../../src/shared/llm";
+import { createAssist, type AssistDeps } from "./assist";
+import type { FetchLike } from "./send";
+import { SETTINGS_KEY, TOKEN_KEY, type StorageArea } from "./storage";
+
+function memArea(): StorageArea & { data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: async (k) => (data.has(k) ? { [k]: data.get(k) } : {}),
+    set: async (items) => {
+      for (const [k, v] of Object.entries(items)) data.set(k, v);
+    },
+    remove: async (k) => {
+      data.delete(k);
+    },
+  };
+}
+
+const ex: LlmExchange = {
+  request: {
+    method: "GET",
+    url: "https://example.com/api?token=abc123secret",
+    httpVersion: "HTTP/1.1",
+    headers: [{ name: "Authorization", value: "Bearer s3cr3t.value.here" }],
+    body: { base64: bytesToBase64(utf8Encode("")) },
+  },
+};
+
+function setup(over: Partial<AssistDeps> = {}) {
+  const session = memArea();
+  const local = memArea();
+  const permissions = {
+    request: vi.fn(async () => true),
+    remove: vi.fn(async () => true),
+    contains: vi.fn(async () => true),
+  };
+  const fetch = vi.fn<FetchLike>(async () => new Response("data: [DONE]\n\n", { status: 200 }));
+  const deps: AssistDeps = {
+    permissions,
+    stores: { session, local },
+    fetch,
+    timeoutMs: 1_000,
+    ...over,
+  };
+  return { assist: createAssist(deps), session, local, permissions, fetch };
+}
+
+describe("assist lifecycle", () => {
+  it("requests nothing and loads no token while disabled", async () => {
+    const s = setup();
+    s.session.data.set(TOKEN_KEY, "tok-1");
+    await s.assist.load();
+    expect(s.assist.settings.value.enabled).toBe(false);
+    expect(s.assist.token.value).toBe("");
+    expect(s.permissions.request).not.toHaveBeenCalled();
+    expect(s.fetch).not.toHaveBeenCalled();
+  });
+
+  it("enable requests only the chosen origin, then loads the token", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.setProvider("openrouter");
+    s.session.data.set(TOKEN_KEY, "tok-1");
+    expect(await s.assist.enable()).toBe(true);
+    expect(s.permissions.request).toHaveBeenCalledTimes(1);
+    expect(s.permissions.request).toHaveBeenCalledWith({ origins: ["https://openrouter.ai/*"] });
+    expect(s.assist.settings.value.enabled).toBe(true);
+    expect(s.assist.token.value).toBe("tok-1");
+  });
+
+  it("stays disabled when the prompt is declined", async () => {
+    const s = setup();
+    s.permissions.request.mockResolvedValueOnce(false);
+    await s.assist.load();
+    expect(await s.assist.enable()).toBe(false);
+    expect(s.assist.settings.value.enabled).toBe(false);
+    expect(s.assist.settingsError.value).toMatch(/not granted/);
+  });
+
+  it("disable removes the origin and clears the token everywhere", async () => {
+    const s = setup();
+    await s.assist.load();
+    await s.assist.enable();
+    await s.assist.setToken("tok-2");
+    await s.assist.disable();
+    expect(s.permissions.remove).toHaveBeenCalledWith({ origins: ["https://api.anthropic.com/*"] });
+    expect(s.assist.token.value).toBe("");
+    expect(s.session.data.has(TOKEN_KEY)).toBe(false);
+    expect(s.local.data.has(TOKEN_KEY)).toBe(false);
+    expect((s.local.data.get(SETTINGS_KEY) as { enabled: boolean }).enabled).toBe(false);
+  });
+
+  it("treats a revoked permission as disabled on load", async () => {
+    const s = setup();
+    s.local.data.set(SETTINGS_KEY, {
+      enabled: true,
+      provider: "openai",
+      model: "m",
+      persistToken: false,
+    });
+    s.permissions.contains.mockResolvedValueOnce(false);
+    await s.assist.load();
+    expect(s.assist.settings.value.enabled).toBe(false);
+  });
+
+  it("keeps the token in session storage unless the disk warning is accepted", async () => {
+    const s = setup();
+    await s.assist.load();
+    await s.assist.enable();
+    await s.assist.setToken("tok-3");
+    expect(s.session.data.get(TOKEN_KEY)).toBe("tok-3");
+    expect(await s.assist.setPersist(true, false)).toBe(false);
+    expect(s.local.data.has(TOKEN_KEY)).toBe(false);
+    expect(await s.assist.setPersist(true, true)).toBe(true);
+    expect(s.local.data.get(TOKEN_KEY)).toBe("tok-3");
+    expect(s.session.data.has(TOKEN_KEY)).toBe(false);
+  });
+
+  it("does not change provider while enabled", async () => {
+    const s = setup();
+    await s.assist.load();
+    await s.assist.enable();
+    s.assist.setProvider("gemini");
+    expect(s.assist.settings.value.provider).toBe("anthropic");
+  });
+});
+
+describe("assist send", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function ready(s: ReturnType<typeof setup>) {
+    await s.assist.load();
+    await s.assist.enable();
+    await s.assist.setToken("tok-4");
+    s.assist.question.value = "Explain";
+    s.assist.buildPreview([ex]);
+  }
+
+  it("previews redacted text and sends nothing until Send", async () => {
+    const s = setup();
+    await ready(s);
+    const preview = s.assist.preview.value;
+    expect(preview?.ok).toBe(true);
+    if (!preview?.ok) return;
+    expect(preview.text).not.toContain("abc123secret");
+    expect(preview.text).not.toContain("s3cr3t.value.here");
+    expect(s.fetch).not.toHaveBeenCalled();
+    await s.assist.send();
+    expect(s.fetch).toHaveBeenCalledTimes(1);
+    const body = String(s.fetch.mock.calls[0]?.[1].body);
+    expect(JSON.parse(body).messages[0].content).toBe(preview.text);
+    expect(s.assist.run.value.status).toBe("done");
+  });
+
+  it("refuses to send while disabled or without a preview", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.question.value = "q";
+    s.assist.buildPreview([ex]);
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+    expect(s.assist.run.value.status).toBe("error");
+  });
+
+  it("invalidates the preview when the question changes", async () => {
+    const s = setup();
+    await ready(s);
+    s.assist.setQuestion("Something else");
+    expect(s.assist.preview.value).toBeNull();
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows an error state when the provider never responds", async () => {
+    const hanging: FetchLike = (_u, init) =>
+      new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () => reject(init.signal.reason)),
+      );
+    const s = setup({ fetch: vi.fn(hanging) });
+    await ready(s);
+    const p = s.assist.send();
+    expect(s.assist.run.value.status).toBe("sending");
+    await vi.advanceTimersByTimeAsync(1_001);
+    await p;
+    expect(s.assist.run.value).toMatchObject({
+      status: "error",
+      error: "The provider did not respond within 1 s",
+    });
+  });
+
+  it("abort stops an in-flight send", async () => {
+    const hanging: FetchLike = (_u, init) =>
+      new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () => reject(init.signal.reason)),
+      );
+    const s = setup({ fetch: vi.fn(hanging) });
+    await ready(s);
+    const p = s.assist.send();
+    s.assist.abort();
+    await p;
+    expect(s.assist.run.value.status).toBe("aborted");
+  });
+
+  it("uses the override base when given", async () => {
+    const s = setup({ baseOverride: "http://127.0.0.1:1" });
+    await ready(s);
+    await s.assist.send();
+    expect(s.fetch.mock.calls[0]?.[0]).toBe("http://127.0.0.1:1/v1/messages");
+  });
+});
+
+describe("selection", () => {
+  it("adds unique ids up to the cap and removes them", () => {
+    const s = setup();
+    s.assist.addToSelection(1);
+    s.assist.addToSelection(1);
+    s.assist.addToSelection(2);
+    expect(s.assist.selection.value).toEqual([1, 2]);
+    s.assist.removeFromSelection(1);
+    expect(s.assist.selection.value).toEqual([2]);
+  });
+});

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  AI_PROVIDER_ORIGINS,
   PERMISSIONS,
   checkLockfile,
   checkManifest,
@@ -34,6 +35,9 @@ describe("checkText", () => {
     expect(checkText("public/x.js", "steal()")).toHaveLength(1);
     expect(checkText("BACKLOG.md", "payload list")).toEqual([]);
   });
+  it("flags offensive vocabulary in the public plugin too", () => {
+    expect(checkText("plugins/ai-assist/presets.ts", "fuzz this")).toHaveLength(1);
+  });
   it("skips the checker itself", () => {
     expect(checkText("scripts/check-public-hygiene.mjs", "/Users/x")).toEqual([]);
   });
@@ -51,6 +55,17 @@ describe("checkPaths", () => {
     expect(checkPaths(bad)).toHaveLength(bad.length);
     expect(checkPaths(["src/background/index.ts", "src/ui/private-note.ts"])).toEqual([]);
   });
+  it("allows exactly plugins/ai-assist/ and no other plugin directory", () => {
+    expect(checkPaths(["plugins/ai-assist/index.tsx", "plugins/ai-assist/a/b.ts"])).toEqual([]);
+    expect(
+      checkPaths([
+        "plugins/other/index.ts",
+        "plugins/ai-assist-extra/x.ts",
+        "plugins/ai-assist",
+        "plugins/x.ts",
+      ]),
+    ).toHaveLength(4);
+  });
 });
 
 describe("checkManifest", () => {
@@ -63,6 +78,21 @@ describe("checkManifest", () => {
   it("rejects key and host permissions", () => {
     expect(checkManifest({ ...ok, key: "abc" })).toHaveLength(1);
     expect(checkManifest({ ...ok, host_permissions: ["<all_urls>"] })).toHaveLength(1);
+    expect(checkManifest({ ...ok, optional_permissions: ["cookies"] })).toHaveLength(1);
+  });
+  it("accepts optional hosts only when they equal the AI provider allowlist", () => {
+    const hosts = [...AI_PROVIDER_ORIGINS].reverse();
+    expect(checkManifest({ ...ok, optional_host_permissions: hosts })).toEqual([]);
+    const bad = [
+      [...AI_PROVIDER_ORIGINS, "https://example.com/*"],
+      AI_PROVIDER_ORIGINS.slice(1),
+      ["<all_urls>"],
+      [],
+      "https://api.openai.com/*",
+    ];
+    for (const h of bad) {
+      expect(checkManifest({ ...ok, optional_host_permissions: h })).toHaveLength(1);
+    }
   });
 });
 
@@ -106,13 +136,22 @@ describe("registry invariant", () => {
     expect(checkRegistry("export const PLUGINS: readonly DarpanPlugin[] = [a];")).toHaveLength(1);
     expect(checkRegistry("// export const PLUGINS: readonly DarpanPlugin[] = [];")).toHaveLength(1);
   });
-  it("flags a non-empty UI registry and a commented-out empty one", () => {
-    expect(checkUiRegistry("export const UI_PLUGINS: readonly DarpanUiPlugin[] = [];")).toEqual([]);
+  it("accepts a UI registry with exactly the AI assist plugin", () => {
+    const imp = 'import { aiAssistPlugin } from "../../plugins/ai-assist";';
+    const reg = "export const UI_PLUGINS: readonly DarpanUiPlugin[] = [aiAssistPlugin];";
+    expect(checkUiRegistry(`${imp}\n/** doc */\n${reg}\n`)).toEqual([]);
+    expect(checkUiRegistry(reg)).toHaveLength(1);
+    expect(checkUiRegistry(`${imp}\n// ${reg}`)).toHaveLength(1);
     expect(
-      checkUiRegistry("export const UI_PLUGINS: readonly DarpanUiPlugin[] = [a];"),
+      checkUiRegistry(
+        `${imp}\nimport { b } from "../../plugins/other";\n${reg.replace("aiAssistPlugin]", "aiAssistPlugin, b]")}`,
+      ),
     ).toHaveLength(1);
     expect(
-      checkUiRegistry("// export const UI_PLUGINS: readonly DarpanUiPlugin[] = [];"),
+      checkUiRegistry(`${imp}\nimport { b } from "../../plugins/other";\n${reg}`),
+    ).toHaveLength(1);
+    expect(
+      checkUiRegistry(`${imp}\nexport const UI_PLUGINS: readonly DarpanUiPlugin[] = [];`),
     ).toHaveLength(1);
   });
   it("flags extra files under src/extensions but not index.ts or ui.ts", () => {
