@@ -1,22 +1,14 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { UiPluginTabContext } from "../../src/extensions/ui";
-import type { HistoryEntryDto } from "../../src/shared/dto";
-import type { LlmExchange } from "../../src/shared/llm";
 import { credentialRules } from "../../src/ui/state/credential-rules";
+import { visibleIds } from "../../src/ui/state/history-filter";
 import type { Assist } from "./assist";
 import { PRESETS } from "./presets";
+import { MAX_EXCHANGES } from "./prompt";
+import { loadScope } from "./scope";
 import { PROVIDER_GROUPS, PROVIDERS, isProviderId, providersInGroup } from "./src/gateway/registry";
 import { assistState, ensureAssist, guard } from "./runtime";
 import "./ai-assist.css";
-
-function toExchange(entry: HistoryEntryDto): LlmExchange {
-  return {
-    request: entry.request,
-    ...(entry.response ? { response: entry.response } : {}),
-    ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
-    ...(entry.error === undefined ? {} : { error: entry.error }),
-  };
-}
 
 function Settings({ assist }: { assist: Assist }) {
   const s = assist.settings.value;
@@ -176,31 +168,64 @@ function Settings({ assist }: { assist: Assist }) {
   );
 }
 
-function Selection({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
+function Scope({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
   const ids = assist.selection.value;
+  const filtered = visibleIds.value.length;
+  const scope = assist.scope.value;
   return (
     <section>
       <h2>Requests</h2>
-      {ids.length === 0 ? (
-        <p>Use “Ask AI” on a History entry to add it here.</p>
-      ) : (
-        <ul class="ai-selection" data-testid="ai-selection">
-          {ids.map((id) => {
-            const e = ctx.entries.find((x) => x.id === id);
-            return (
-              <li key={id}>
-                <button
-                  type="button"
-                  aria-label="Remove from AI selection"
-                  onClick={() => assist.removeFromSelection(id)}
-                >
-                  ×
-                </button>{" "}
-                <span>{e ? `${e.method} ${e.url}` : `#${id} (no longer in history)`}</span>
-              </li>
-            );
-          })}
-        </ul>
+      <fieldset class="radio-group" data-testid="ai-scope">
+        <legend>Ask about</legend>
+        <label>
+          <input
+            type="radio"
+            name="ai-scope"
+            data-testid="ai-scope-selected"
+            checked={scope === "selected"}
+            onChange={() => assist.setScope("selected")}
+          />{" "}
+          Selected requests ({ids.length})
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="ai-scope"
+            data-testid="ai-scope-filter"
+            checked={scope === "filter"}
+            disabled={filtered === 0}
+            onChange={() => assist.setScope("filter")}
+          />{" "}
+          Filtered results ({filtered}, at most {MAX_EXCHANGES})
+        </label>
+      </fieldset>
+      {scope === "selected" &&
+        (ids.length === 0 ? (
+          <p>Use “Ask AI” on a History entry to add it here.</p>
+        ) : (
+          <ul class="ai-selection" data-testid="ai-selection">
+            {ids.map((id) => {
+              const e = ctx.entries.find((x) => x.id === id);
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    aria-label="Remove from AI selection"
+                    onClick={() => assist.removeFromSelection(id)}
+                  >
+                    ×
+                  </button>{" "}
+                  <span>{e ? `${e.method} ${e.url}` : `#${id} (no longer in history)`}</span>
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+      {scope === "filter" && (
+        <p>
+          Everything the History filter shows, oldest first, up to {MAX_EXCHANGES} requests.
+          Requests from incognito tabs, or tabs whose state is unknown, are left out.
+        </p>
       )}
     </section>
   );
@@ -208,6 +233,7 @@ function Selection({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext })
 
 function Preview({ assist }: { assist: Assist }) {
   const p = assist.preview.value;
+  const sc = assist.previewScope.value;
   if (!p) return null;
   if (!p.ok) {
     return (
@@ -223,6 +249,15 @@ function Preview({ assist }: { assist: Assist }) {
         {p.bytes} of {p.byteCap} bytes · output capped at {p.maxOutputTokens} tokens ·{" "}
         {p.secretCount} secret value(s) redacted
       </p>
+      {sc && (
+        <p data-testid="ai-preview-scope">
+          {sc.total - sc.cutBy - sc.missing - sc.excluded} of {sc.total} request(s), cap{" "}
+          {MAX_EXCHANGES}
+          {sc.cutBy > 0 && ` · ${sc.cutBy} newer left out by the cap`}
+          {sc.excluded > 0 && ` · ${sc.excluded} left out (incognito or unknown tab)`}
+          {sc.missing > 0 && ` · ${sc.missing} no longer in History`}
+        </p>
+      )}
       {p.truncated.map((t) => (
         <p key={t} class="note">
           {t}
@@ -260,18 +295,41 @@ function Output({ assist }: { assist: Assist }) {
 function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
   const s = assist.settings.value;
   const sending = assist.run.value.status === "sending";
-  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const loader = useRef<AbortController | null>(null);
+  useEffect(() => () => loader.current?.abort(), []);
   const preview = async () => {
-    setLoading(true);
-    const ids = assist.selection.value;
-    const entries = await Promise.all(ids.map((id) => ctx.fetchEntry(id))).finally(() =>
-      setLoading(false),
-    );
-    // The selection or question may have changed while entries loaded.
-    if (assist.selection.value !== ids) return;
-    const found = entries.filter((e): e is HistoryEntryDto => e !== null);
-    assist.buildPreview(found.map(toExchange), credentialRules.value);
+    loader.current?.abort();
+    const ctl = new AbortController();
+    loader.current = ctl;
+    const scope = assist.scope.value;
+    const selection = assist.selection.value;
+    setProgress("Loading…");
+    try {
+      const result = await loadScope({
+        scope,
+        selection,
+        visible: visibleIds.peek(),
+        fetchEntry: ctx.fetchEntry,
+        signal: ctl.signal,
+        onProgress: (done, total) => setProgress(`Loading ${done}/${total}…`),
+      });
+      // Cancelled, or the scope or selection changed while entries loaded.
+      if (result.aborted || assist.scope.value !== scope || assist.selection.value !== selection) {
+        return;
+      }
+      assist.previewScopeResult(result, credentialRules.value);
+    } finally {
+      if (loader.current === ctl) {
+        loader.current = null;
+        setProgress(null);
+      }
+    }
   };
+  const scopeEmpty =
+    assist.scope.value === "selected"
+      ? assist.selection.value.length === 0
+      : visibleIds.value.length === 0;
   const canSend =
     s.enabled &&
     (assist.token.value !== "" || PROVIDERS[s.provider].tokenOptional) &&
@@ -303,11 +361,19 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
         <button
           type="button"
           data-testid="ai-preview-button"
-          disabled={loading || assist.selection.value.length === 0}
+          disabled={progress !== null || scopeEmpty}
           onClick={() => guard(preview())}
         >
           Preview prompt
         </button>{" "}
+        {progress !== null && (
+          <>
+            <span data-testid="ai-loading">{progress}</span>{" "}
+            <button type="button" onClick={() => loader.current?.abort()}>
+              Cancel
+            </button>{" "}
+          </>
+        )}
         <button
           type="button"
           class="primary"
@@ -337,7 +403,7 @@ export function AiAssistPanel({ ctx }: { ctx: UiPluginTabContext }) {
   return (
     <div class="settings ai-assist" data-testid="ai-assist">
       <Settings assist={assist} />
-      <Selection assist={assist} ctx={ctx} />
+      <Scope assist={assist} ctx={ctx} />
       <Ask assist={assist} ctx={ctx} />
       <Preview assist={assist} />
       <Output assist={assist} />

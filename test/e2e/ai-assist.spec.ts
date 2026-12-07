@@ -283,3 +283,46 @@ test("Local provider sends the redacted prompt only to the configured localhost 
     await stub.close();
   }
 });
+
+test("Filtered results scope sends what the History filter shows, capped and redacted", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const stub = await startStub("stream");
+  try {
+    await setHooks(context, stub.baseUrl);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    await attachTo(ui, target);
+    await sendSecretRequest(target);
+    await target.evaluate(() => fetch("/json?unfiltered=1").then((r) => r.text()));
+    await expect(historyRow(ui, "/json?unfiltered=1")).toHaveCount(1);
+    await ui.getByTestId("filter-input").fill("/echo");
+    await expect(historyRow(ui, "/json?unfiltered=1")).toHaveCount(0);
+
+    await historyRow(ui, ROW).click();
+    await ui.getByTestId("ai-ask-button").first().click();
+    await expect(ui.getByTestId("ai-scope-filter")).toBeEnabled();
+    await expect(ui.getByTestId("ai-scope")).toContainText("Filtered results (1, at most 20)");
+    await ui.getByTestId("ai-scope-filter").check();
+    await ui.getByTestId("ai-enable").click();
+    await ui.getByTestId("ai-token").fill(TOKEN);
+    await ui.getByTestId("ai-token").blur();
+    await ui.getByTestId("ai-preset-auth-summary").click();
+    await ui.getByTestId("ai-preview-button").click();
+    await expect(ui.getByTestId("ai-preview-scope")).toContainText("1 of 1 request(s), cap 20");
+    const preview = (await ui.getByTestId("ai-preview").textContent()) ?? "";
+    expect(preview).toContain("/echo?access_token=");
+    expect(preview).not.toContain("unfiltered");
+    for (const raw of SECRETS) expect(preview).not.toContain(raw);
+    expect(stub.received).toEqual([]);
+
+    await ui.getByTestId("ai-send").click();
+    await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
+    const sent = JSON.parse(stub.received[0]?.body ?? "{}") as { messages: { content: string }[] };
+    expect(sent.messages[0]?.content).toBe(preview);
+  } finally {
+    await stub.close();
+  }
+});

@@ -273,6 +273,26 @@ describe("assist send", () => {
   });
 });
 
+describe("scope", () => {
+  it("changing scope clears the preview, and the preview keeps the scope summary", () => {
+    const s = setup();
+    s.assist.setQuestion("q");
+    s.assist.previewScopeResult({
+      exchanges: [ex],
+      total: 30,
+      cutBy: 10,
+      missing: 0,
+      excluded: 1,
+      aborted: false,
+    });
+    expect(s.assist.preview.value?.ok).toBe(true);
+    expect(s.assist.previewScope.value).toMatchObject({ total: 30, cutBy: 10, excluded: 1 });
+    s.assist.setScope("filter");
+    expect(s.assist.preview.value).toBeNull();
+    expect(s.assist.scope.value).toBe("filter");
+  });
+});
+
 describe("selection", () => {
   it("adds unique ids up to the cap and removes them", () => {
     const s = setup();

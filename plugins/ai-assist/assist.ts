@@ -3,6 +3,7 @@ import type { CredentialRules } from "../../src/shared/credentials";
 import type { LlmExchange } from "../../src/shared/llm";
 import { hasAccess, requestAccess, revokeAccess, type PermissionsApi } from "./permissions";
 import { buildAiPrompt, MAX_EXCHANGES, type AiPrompt } from "./prompt";
+import type { AiScope, ScopeResult } from "./scope";
 import { GatewayError, type Gateway } from "./src/gateway/gateway";
 import { isValidLocalBaseUrl, normalizeLocalBaseUrl } from "./src/gateway/local";
 import { PROVIDERS, isValidModel, type ProviderId } from "./src/gateway/registry";
@@ -45,7 +46,10 @@ export function createAssist(deps: AssistDeps) {
   const settingsError = signal<string | null>(null);
   const selection = signal<readonly number[]>([]);
   const question = signal("");
+  const scope = signal<AiScope>("selected");
   const preview = signal<AiPrompt | null>(null);
+  /** How the previewed scope was loaded, for the preview to state; null without a preview. */
+  const previewScope = signal<Omit<ScopeResult, "exchanges"> | null>(null);
   const run = signal<RunState>(IDLE_RUN);
   const currentModel = computed(() => settings.value.models[settings.value.provider]);
   let inFlight: AbortController | null = null;
@@ -164,12 +168,24 @@ export function createAssist(deps: AssistDeps) {
     setSelection(selection.value.filter((x) => x !== id));
   }
 
+  function setScope(next: AiScope): void {
+    scope.value = next;
+    preview.value = null;
+  }
+
   function setQuestion(text: string): void {
     question.value = text;
     preview.value = null;
   }
 
+  function previewScopeResult(result: ScopeResult, rules?: CredentialRules): void {
+    const { exchanges, ...summary } = result;
+    buildPreview(exchanges, rules);
+    previewScope.value = summary;
+  }
+
   function buildPreview(exchanges: readonly LlmExchange[], rules?: CredentialRules): void {
+    previewScope.value = null;
     preview.value = buildAiPrompt({
       exchanges,
       question: question.value,
@@ -237,7 +253,9 @@ export function createAssist(deps: AssistDeps) {
     settingsError,
     selection,
     question,
+    scope,
     preview,
+    previewScope,
     run,
     currentModel,
     load,
@@ -252,7 +270,9 @@ export function createAssist(deps: AssistDeps) {
     addToSelection,
     removeFromSelection,
     setQuestion,
+    setScope,
     buildPreview,
+    previewScopeResult,
     send,
     abort,
   };
