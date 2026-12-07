@@ -18,6 +18,12 @@ describe("checkText", () => {
     expect(checkText("a.ts", "p = '/home/someone/code/'")).toHaveLength(1);
     expect(checkText("a.md", "see darpan-private")).toHaveLength(1);
     expect(checkText("a.md", "Darpan-Pro build")).toHaveLength(1);
+    expect(checkText("a.md", "darpan-pro")).toHaveLength(1);
+  });
+  it("allows file-format names that merely start with a marker word", () => {
+    expect(checkText("a.md", "format darpan-project")).toEqual([]);
+    expect(checkText("a.md", "format darpan-projects")).toEqual([]);
+    expect(checkText("a.md", "Darpan-Projection")).toEqual([]);
   });
   it("does not flag url paths such as /v1/users/", () => {
     expect(checkText("a.ts", "/v[0-9]+/users/\\d+")).toEqual([]);

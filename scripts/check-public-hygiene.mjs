@@ -12,7 +12,7 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 const TEXT_RULES = [
   { re: /\/Users\/[A-Za-z0-9._-]+/, why: "absolute macOS home path" },
   { re: /\/home\/[a-z_][a-z0-9_-]*\//, why: "absolute Linux home path" },
-  { re: /darpan-(private|pro)/i, why: "private edition marker" },
+  { re: /darpan-(private|pro)(?![a-z])/i, why: "private edition marker" },
 ];
 const VOCAB = /payload[ -]?list|wordlist|fuzz|intruder|brute-?force|exploit|steal/i;
 const VOCAB_SCOPE = /^(src|public)\//;
