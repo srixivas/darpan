@@ -6,11 +6,27 @@
 
 <p align="center"><em>A mirror for browser traffic.</em></p>
 
-<p align="center"><strong>Inspect, intercept and edit HTTP traffic directly in Chrome.</strong></p>
+<p align="center"><strong>Intercept, edit and replay HTTP inside Chrome — no proxy, no CA certificate.</strong></p>
 
 <p align="center">
   <a href="https://github.com/srixivas/darpan/actions/workflows/ci.yml"><img src="https://github.com/srixivas/darpan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://chromewebstore.google.com/detail/darpan/bfookpiefgpoonbbpaebaegobnjieakb"><img src="https://img.shields.io/badge/Chrome%20Web%20Store-install-4285F4?logo=googlechrome&logoColor=white" alt="Get Darpan on the Chrome Web Store"></a>
 </p>
+
+- **No proxy, no certificate.** Chrome sends every request itself, so its TLS fingerprint, cookies and connections are untouched.
+- **Pause, edit, forward.** Hold requests and responses, rewrite the raw message, then forward or drop.
+- **Repeater and copy as curl.** Resend edited requests; credentials are redacted by default.
+- **Private by design.** No telemetry and no network calls of its own; traffic stays in your browser. See [Privacy](#privacy).
+
+![Darpan demo](.github/assets/demo.gif)
+
+## Install
+
+1. **Chrome Web Store (recommended):** [add Darpan to Chrome](https://chromewebstore.google.com/detail/darpan/bfookpiefgpoonbbpaebaegobnjieakb).
+2. **GitHub release zip:** download the latest `darpan-vX.Y.Z.zip` from [Releases](https://github.com/srixivas/darpan/releases) and follow [the steps below](#-releases).
+3. **Build from source:** `npm ci && npm run build`, then load `dist/` unpacked. See [Install, from source](#-install-from-source).
+
+Darpan is for authorized testing only; read Responsible use below.
 
 ## ✨ What it does
 
@@ -266,7 +282,7 @@ Darpan is for authorized security testing and debugging only.
 
 - Use it only on systems you own, or where you have written permission and an agreed scope. You are responsible for following the law and the rules of any engagement.
 - Captured traffic can contain credentials and personal data. Treat it as sensitive: the Credentials panel masks values by default, and you should redact secrets before sharing anything you copy or export.
-- Darpan makes no network calls of its own and has no telemetry. History lives in memory in your browser.
+- Darpan makes no network calls of its own and has no telemetry. Captured history stays in your browser.
 - Do not use Darpan to target systems you are not authorized to test. Issues and pull requests that ask for help doing so will be closed.
 
 Report vulnerabilities in Darpan itself through the process in [SECURITY.md](SECURITY.md).
@@ -277,6 +293,7 @@ Darpan does not collect, sell, or transmit user data.
 
 - **Local-only storage**: Captured HTTP history, intercept rules, repeater tabs, and settings are stored locally in your browser (`IndexedDB` and `chrome.storage`).
 - **No external network calls**: Darpan makes no network requests of its own and includes no analytics, tracking, or telemetry. All inspected or replayed requests run strictly through Chrome's own network stack on tabs you explicitly attach.
+- **Redaction on copy and export**: Credentials (Authorization, cookies, token headers and query params) are redacted by default when you copy as curl or export; you must opt in to include secrets.
 - **No remote code**: All extension scripts and assets are bundled locally in the extension package.
 - **User control**: You can clear stored history and extension data at any time from the UI or Chrome's extension storage settings.
 
