@@ -82,7 +82,9 @@ const BUTTON_TEXT_PAIRS: [TokenName, TokenName][] = [
   ]),
   ["btn-disabled-fg", "btn-disabled-bg"],
   ["btn-secondary-fg", "panel"],
+  ["btn-secondary-fg", "selected"],
   ["btn-danger-fg", "panel"],
+  ["btn-danger-fg", "selected"],
 ];
 
 const BUTTON_BORDER_PAIRS: [TokenName, TokenName][] = [
@@ -90,8 +92,10 @@ const BUTTON_BORDER_PAIRS: [TokenName, TokenName][] = [
     [`btn-${v}-border`, "bg"],
     [`btn-${v}-border`, "panel"],
   ]),
+  ["btn-secondary-border", "input-bg"],
   ["btn-focus", "bg"],
   ["btn-focus", "panel"],
+  ["btn-focus", "btn-disabled-bg"],
 ];
 
 describe("profiles", () => {

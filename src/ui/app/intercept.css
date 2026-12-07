@@ -288,16 +288,6 @@ kbd {
   color: var(--muted);
 }
 
-.shortcut-sheet {
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.shortcut-sheet dl {
-  margin: 0 0 8px;
-}
-
 .shortcut-row {
   display: flex;
   gap: 12px;

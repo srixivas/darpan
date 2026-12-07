@@ -1,6 +1,7 @@
 import { signal } from "@preact/signals";
 import { recordUiPluginError } from "../plugins";
 import type { ActionCtx, ActionCtxBySurface } from "./context";
+import { validatePluginShortcut } from "./shortcuts";
 import {
   GROUP_ORDER,
   disabledBecause,
@@ -149,10 +150,21 @@ export function createActionRegistry(options: ActionRegistryOptions = {}): Actio
       if (entries.has(def.id)) {
         throw new Error(`Action "${def.id}" is already registered`);
       }
+      let effectiveDef = def;
+      if (meta?.pluginId !== undefined && def.shortcut !== undefined) {
+        const existing = Array.from(entries.values(), (entry) => entry.action);
+        const check = validatePluginShortcut(def, existing);
+        if (!check.ok) {
+          onPluginError(meta.pluginId, new Error(check.reason));
+          const { shortcut: _dropped, ...withoutShortcut } = def;
+          void _dropped;
+          effectiveDef = withoutShortcut;
+        }
+      }
       const action: RegisteredAction =
         meta?.pluginId !== undefined
-          ? wrapPluginAction(def, meta.pluginId, onPluginError)
-          : { ...def, core: Boolean(meta?.core) };
+          ? wrapPluginAction(effectiveDef, meta.pluginId, onPluginError)
+          : { ...effectiveDef, core: Boolean(meta?.core) };
       const stored: StoredEntry = { action, order: nextOrder++ };
       entries.set(def.id, stored);
       rev.value += 1;
