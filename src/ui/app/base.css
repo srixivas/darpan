@@ -37,8 +37,9 @@ body {
   gap: 4px;
 }
 
-/* Below this width the tabs take their own row so the identity, actions and status keep one line. */
-@container app (max-width: 960px) {
+/* Below this width the tabs take their own row so the identity, actions and status keep one line
+   (a tab badge or wider fonts would otherwise wrap the status and shift the page by a line). */
+@container app (max-width: 1200px) {
   .app-header .tabs {
     order: 3;
     flex-basis: 100%;

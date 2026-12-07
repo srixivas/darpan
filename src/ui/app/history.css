@@ -1,7 +1,7 @@
 .history {
   container-type: inline-size;
   display: grid;
-  grid-template-rows: minmax(120px, 40%) 1fr;
+  grid-template-rows: minmax(120px, 30%) 1fr;
   flex: 1;
   min-height: 0;
 }

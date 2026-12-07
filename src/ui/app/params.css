@@ -92,6 +92,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Keeps a row scrolled into view (focus, click) from landing under the sticky header. */
+  scroll-padding-top: 32px;
 }
 
 .params-empty {
