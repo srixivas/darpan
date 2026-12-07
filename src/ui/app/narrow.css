@@ -68,9 +68,20 @@
   flex-basis: 56px;
 }
 
+/* The controls above the queue can use most of a short panel. Rather than squeezing the queue
+   and detail header into what is left, the tab scrolls and the body keeps a floor of its own. */
+.layout-narrow .intercept {
+  overflow-y: auto;
+}
+
+.layout-narrow .intercept > * {
+  flex-shrink: 0;
+}
+
 .layout-narrow .intercept-body {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(96px, 35%) minmax(0, 1fr);
+  flex: 1 0 360px;
 }
 
 .layout-narrow .queue {

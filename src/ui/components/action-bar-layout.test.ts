@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ENABLED, type ActionGroup, type EvaluatedAction } from "../actions";
 import {
+  canDemote,
+  demoteInline,
   groupActions,
   partitionNarrowActions,
   pickActionBarMode,
@@ -137,5 +139,31 @@ describe("rovingNextIndex", () => {
     expect(rovingNextIndex(0, 4, "Enter")).toBeNull();
     expect(rovingNextIndex(0, 4, "Escape")).toBeNull();
     expect(rovingNextIndex(0, 0, "ArrowRight")).toBeNull();
+  });
+});
+
+describe("demoteInline", () => {
+  const forward = fakeAction("forward", "Send", { primary: true });
+  const send = fakeAction("send", "Send");
+  const copy = fakeAction("copy", "Copy");
+  const drop = fakeAction("drop", "Danger", { danger: true });
+  const partition = { inline: [forward, send, copy, drop], overflow: [] };
+
+  it("returns the partition unchanged for zero", () => {
+    expect(demoteInline(partition, 0)).toBe(partition);
+  });
+
+  it("moves the last secondary inline actions to overflow and keeps primary and danger", () => {
+    const one = demoteInline(partition, 1);
+    expect(one.inline.map((a) => a.id)).toEqual(["forward", "send", "drop"]);
+    expect(one.overflow.map((a) => a.id)).toEqual(["copy"]);
+    const two = demoteInline(partition, 2);
+    expect(two.inline.map((a) => a.id)).toEqual(["forward", "drop"]);
+    expect(two.overflow.map((a) => a.id)).toEqual(["send", "copy"]);
+  });
+
+  it("reports whether anything is left to demote", () => {
+    expect(canDemote(partition, 1)).toBe(true);
+    expect(canDemote(partition, 2)).toBe(false);
   });
 });

@@ -11,6 +11,8 @@ import {
 import { useWidth } from "../state/use-width";
 import { ActionButton } from "./ActionButton";
 import {
+  canDemote,
+  demoteInline,
   groupActions,
   partitionNarrowActions,
   pickActionBarMode,
@@ -46,6 +48,17 @@ export type ActionBarProps<S extends ActionSurface> = {
     props: ActionBarItemProps,
   ) => ComponentChildren | undefined;
 };
+
+/**
+ * Width the inline buttons need side by side. Shrinkable groups hide their overflow from
+ * `scrollWidth`, so the buttons are summed instead (the 8px stands in for the flex gaps).
+ */
+function naturalWidth(main: HTMLElement, menu: HTMLElement | null): number {
+  const buttons = [...main.querySelectorAll<HTMLElement>("button")].filter(
+    (b) => !menu?.contains(b),
+  );
+  return buttons.reduce((sum, b) => sum + b.offsetWidth + 8, -8);
+}
 
 /**
  * Grouped, responsive toolbar backed by `listActions(surface, ctx)`.
@@ -89,12 +102,19 @@ export function ActionBar<S extends ActionSurface>({
     return true;
   });
 
-  const { inline, overflow } = useMemo(
+  const basePartition = useMemo(
     () =>
       isNarrow
         ? partitionNarrowActions(allActions, pinnedSet, keepDangerInline)
         : { inline: allActions, overflow: [] as readonly EvaluatedAction[] },
     [isNarrow, allActions, pinnedSet, keepDangerInline],
+  );
+  // Wider fonts can make the pinned buttons exceed the bar. Rather than wrap or overlap, the
+  // last secondary inline actions move into More, one at a time, until the row fits.
+  const [demoted, setDemoted] = useState(0);
+  const { inline, overflow } = useMemo(
+    () => demoteInline(basePartition, demoted),
+    [basePartition, demoted],
   );
 
   const inlineBuckets = useMemo(() => groupActions(inline), [inline]);
@@ -114,6 +134,30 @@ export function ActionBar<S extends ActionSurface>({
     }
     return set;
   }, [isNarrow, groupExtras, inlineBuckets, overflowBuckets]);
+
+  const mainRef = useRef<HTMLDivElement>(null);
+  const fitKey = `${width}|${basePartition.inline.map((a) => a.id).join(",")}`;
+  const lastFitKey = useRef(fitKey);
+  useLayoutEffect(() => {
+    if (!isNarrow) return;
+    if (lastFitKey.current !== fitKey) {
+      lastFitKey.current = fitKey;
+      if (demoted !== 0) {
+        setDemoted(0);
+        return;
+      }
+    }
+    const main = mainRef.current;
+    if (
+      main &&
+      naturalWidth(main, menuRef.current) > main.clientWidth + 1 &&
+      canDemote(basePartition, demoted)
+    ) {
+      setDemoted(demoted + 1);
+    }
+    // Measured only when the width or inline set changes: forcing layout on every render of a
+    // busy queue is costly.
+  }, [isNarrow, fitKey, demoted]);
 
   const hasOverflow = overflow.length > 0 || overflowGroupsWithExtras.size > 0;
 
@@ -270,7 +314,7 @@ export function ActionBar<S extends ActionSurface>({
       data-mode={mode}
       onKeyDown={onToolbarKeyDown}
     >
-      <div class="action-bar-main">
+      <div class="action-bar-main" ref={mainRef}>
         {nonDangerInline.map((bucket) => (
           <div
             key={bucket.group}

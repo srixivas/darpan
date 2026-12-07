@@ -72,6 +72,25 @@ export function partitionNarrowActions(
   return { inline, overflow };
 }
 
+function isDemotable(action: EvaluatedAction): boolean {
+  return !action.primary && !action.danger && action.group !== "Danger";
+}
+
+/** True while another secondary inline action can still move into More. */
+export function canDemote(partition: NarrowPartition, count: number): boolean {
+  return partition.inline.filter(isDemotable).length > count;
+}
+
+/** Moves the last `count` secondary inline actions into the overflow list; primary and danger stay. */
+export function demoteInline(partition: NarrowPartition, count: number): NarrowPartition {
+  if (count <= 0) return partition;
+  const moved = new Set(partition.inline.filter(isDemotable).slice(-count));
+  return {
+    inline: partition.inline.filter((a) => !moved.has(a)),
+    overflow: [...partition.inline.filter((a) => moved.has(a)), ...partition.overflow],
+  };
+}
+
 /** Computes next roving-tabindex focus target for toolbar arrow/Home/End navigation. */
 export function rovingNextIndex(current: number, count: number, key: string): number | null {
   if (count <= 0) return null;
