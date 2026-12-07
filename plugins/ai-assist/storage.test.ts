@@ -3,7 +3,8 @@ import { PROVIDERS } from "./src/gateway/registry";
 import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
-  TOKEN_KEY,
+  tokenKey,
+  tokenSlot,
   clearToken,
   loadSettings,
   loadToken,
@@ -21,6 +22,9 @@ function memArea(): StorageArea & { data: Map<string, unknown> } {
     },
     async set(items) {
       for (const [k, v] of Object.entries(items)) data.set(k, v);
+    },
+    async getAll() {
+      return Object.fromEntries(data);
     },
     async remove(key) {
       data.delete(key);
@@ -75,41 +79,56 @@ describe("settings", () => {
   });
 });
 
+const K = tokenKey("openai");
+
 describe("token", () => {
-  it("defaults to session storage", async () => {
+  it("keys tokens per provider and per local host", () => {
+    const base = { localBaseUrl: "http://localhost:11434/v1" };
+    expect(tokenSlot({ ...base, provider: "openai" })).toBe("openai");
+    expect(tokenSlot({ ...base, provider: "local" })).toBe("local:localhost:11434");
+    expect(tokenSlot({ provider: "local", localBaseUrl: "http://127.0.0.1:1234/v1" })).toBe(
+      "local:127.0.0.1:1234",
+    );
+    expect(tokenKey("openai")).toBe("aiAssist.token.openai");
+  });
+
+  it("defaults to session storage and never reads another provider's token", async () => {
     const s = stores();
-    await saveToken(s, "tok-1", { persist: false });
-    expect(s.session.data.get(TOKEN_KEY)).toBe("tok-1");
-    expect(s.local.data.has(TOKEN_KEY)).toBe(false);
-    expect(await loadToken(s, false)).toBe("tok-1");
+    await saveToken(s, "openai", "tok-1", { persist: false });
+    expect(s.session.data.get(K)).toBe("tok-1");
+    expect(s.local.data.has(K)).toBe(false);
+    expect(await loadToken(s, "openai", false)).toBe("tok-1");
+    expect(await loadToken(s, "openrouter", false)).toBe("");
   });
 
   it("refuses local persistence without the explicit opt-in", async () => {
     const s = stores();
-    await expect(saveToken(s, "tok-1", { persist: true })).rejects.toThrow(/opt-in/);
-    expect(s.local.data.has(TOKEN_KEY)).toBe(false);
+    await expect(saveToken(s, "openai", "tok-1", { persist: true })).rejects.toThrow(/opt-in/);
+    expect(s.local.data.has(K)).toBe(false);
   });
 
   it("persists locally only with the explicit opt-in, and moves out of session", async () => {
     const s = stores();
-    await saveToken(s, "tok-1", { persist: false });
-    await saveToken(s, "tok-1", { persist: true, acknowledgedDiskWarning: true });
-    expect(s.local.data.get(TOKEN_KEY)).toBe("tok-1");
-    expect(s.session.data.has(TOKEN_KEY)).toBe(false);
-    expect(await loadToken(s, true)).toBe("tok-1");
+    await saveToken(s, "openai", "tok-1", { persist: false });
+    await saveToken(s, "openai", "tok-1", { persist: true, acknowledgedDiskWarning: true });
+    expect(s.local.data.get(K)).toBe("tok-1");
+    expect(s.session.data.has(K)).toBe(false);
+    expect(await loadToken(s, "openai", true)).toBe("tok-1");
   });
 
-  it("clear removes the token from both areas", async () => {
+  it("clear removes every token, legacy key included, and nothing else", async () => {
     const s = stores();
-    s.session.data.set(TOKEN_KEY, "a");
-    s.local.data.set(TOKEN_KEY, "b");
+    s.session.data.set(K, "a");
+    s.session.data.set(tokenKey("local:localhost:1"), "c");
+    s.local.data.set("aiAssist.token", "b");
+    s.local.data.set(SETTINGS_KEY, { enabled: false });
     await clearToken(s);
-    expect(s.session.data.size + s.local.data.size).toBe(0);
+    expect([...s.session.data.keys(), ...s.local.data.keys()]).toEqual([SETTINGS_KEY]);
   });
 
   it("ignores non-string stored values", async () => {
     const s = stores();
-    s.session.data.set(TOKEN_KEY, 42);
-    expect(await loadToken(s, false)).toBe("");
+    s.session.data.set(K, 42);
+    expect(await loadToken(s, "openai", false)).toBe("");
   });
 });

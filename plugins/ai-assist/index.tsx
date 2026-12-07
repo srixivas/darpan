@@ -1,32 +1,29 @@
-import { computed, signal } from "@preact/signals";
+import { computed } from "@preact/signals";
 import type {
   ActionCtx,
   DarpanUiPlugin,
   PluginActionDef,
   UiPluginTab,
 } from "../../src/extensions/ui";
-import { AiAssistPanel } from "./AiAssistPanel";
-import { PLUGIN_ID, assistState, ensureAssist, guard } from "./runtime";
+import { LazyAiPanel } from "./LazyAiPanel";
+import { PLUGIN_ID, aiTabOpened, assistState, ensureAssist, guard } from "./runtime";
 
 export const AI_ASSIST_TAB_ID = PLUGIN_ID;
 
 const AI_TAB: UiPluginTab = {
   id: AI_ASSIST_TAB_ID,
   label: "AI",
-  render: (ctx) => <AiAssistPanel ctx={ctx} />,
+  render: (ctx) => <LazyAiPanel ctx={ctx} />,
 };
 
 let probed = false;
-
-/** Set once "Ask AI" opens the tab in this page. */
-const tabOpened = signal(false);
 
 /**
  * The AI tab only shows once the plugin is on or "Ask AI" opened it, so a user who never turns it
  * on sees no extra header tab. Read during render, so the header updates when either changes.
  */
 const visibleTabs = computed<readonly UiPluginTab[]>(() =>
-  tabOpened.value || assistState.value?.settings.value.enabled === true ? [AI_TAB] : [],
+  aiTabOpened.value || assistState.value?.settings.value.enabled === true ? [AI_TAB] : [],
 );
 
 /**
@@ -36,7 +33,7 @@ const visibleTabs = computed<readonly UiPluginTab[]>(() =>
 async function ask(ctx: ActionCtx): Promise<void> {
   if (ctx.surface !== "history-detail" && ctx.surface !== "history-row") return;
   const id = ctx.surface === "history-detail" ? ctx.entry.id : ctx.summary.id;
-  tabOpened.value = true;
+  aiTabOpened.value = true;
   ctx.openTab(AI_ASSIST_TAB_ID);
   const assist = await ensureAssist();
   assist.addToSelection(id);

@@ -80,7 +80,10 @@ async function setHooks(context: BrowserContext, baseUrl?: string): Promise<void
 }
 
 const sessionToken = (ui: Page) =>
-  ui.evaluate(async () => (await chrome.storage.session.get("aiAssist.token"))["aiAssist.token"]);
+  ui.evaluate(
+    async () =>
+      (await chrome.storage.session.get("aiAssist.token.anthropic"))["aiAssist.token.anthropic"],
+  );
 
 const permissionLog = (ui: Page) =>
   ui.evaluate(

@@ -8,6 +8,7 @@ import { MAX_EXCHANGES } from "./prompt";
 import { loadScope } from "./scope";
 import { PROVIDER_GROUPS, PROVIDERS, isProviderId, providersInGroup } from "./src/gateway/registry";
 import { assistState, ensureAssist, guard } from "./runtime";
+import { testPanelShouldThrow } from "./test-hooks";
 import "./ai-assist.css";
 
 function Settings({ assist }: { assist: Assist }) {
@@ -279,6 +280,7 @@ function Output({ assist }: { assist: Assist }) {
       <p data-testid="ai-status" data-status={r.status}>
         {r.status === "sending" ? "Receiving…" : r.status}
         {r.dropped > 0 && ` · ${r.dropped} malformed stream event(s) dropped`}
+        {r.capped && " · output capped: the rest of the answer was not read"}
       </p>
       {r.error && (
         <p class="note warn" role="alert" data-testid="ai-error">
@@ -400,6 +402,7 @@ export function AiAssistPanel({ ctx }: { ctx: UiPluginTabContext }) {
   }, []);
   const assist = assistState.value;
   if (!assist) return <p class="settings">Loading…</p>;
+  if (testPanelShouldThrow()) throw new Error("AI assist panel failed (test hook)");
   return (
     <div class="settings ai-assist" data-testid="ai-assist">
       <Settings assist={assist} />
