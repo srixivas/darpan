@@ -42,6 +42,7 @@ async function resolveCurlSource(ctx: ActionCtx): Promise<RequestCurlSource | nu
 export const copyCurlAction: ActionDef = {
   id: COPY_CURL_ACTION_ID,
   label: "Copy as curl",
+  icon: "⎘",
   group: "Copy",
   priority: 10,
   surfaces: ["history-detail", "intercept-item", "repeater"],

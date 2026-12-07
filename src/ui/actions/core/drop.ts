@@ -6,6 +6,7 @@ export const DROP_ACTION_ID = "intercept.drop";
 export const dropAction: ActionDef = {
   id: DROP_ACTION_ID,
   label: "Drop",
+  icon: "✕",
   group: "Danger",
   priority: 10,
   shortcut: {

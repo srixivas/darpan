@@ -6,6 +6,12 @@ import { DROP_ACTION_ID, dropAction } from "./drop";
 import { FORWARD_ACTION_ID, forwardAction } from "./forward";
 import { FORWARD_INTERCEPT_ACTION_ID, forwardInterceptAction } from "./forward-intercept";
 import {
+  OPEN_DASHBOARD_ACTION_ID,
+  OPEN_SIDEPANEL_ACTION_ID,
+  openDashboardAction,
+  openSidePanelAction,
+} from "./header";
+import {
   DROP_MATCHING_ACTION_ID,
   DROP_SELECTED_ACTION_ID,
   FORWARD_ALL_ACTION_ID,
@@ -40,6 +46,8 @@ export {
   FORWARD_MATCHING_ACTION_ID,
   FORWARD_SELECTED_ACTION_ID,
   LOAD_BODY_ACTION_ID,
+  OPEN_DASHBOARD_ACTION_ID,
+  OPEN_SIDEPANEL_ACTION_ID,
   PASTE_CURL_ACTION_ID,
   REPEATER_BACK_ACTION_ID,
   REPEATER_FORWARD_ACTION_ID,
@@ -57,6 +65,8 @@ export {
   forwardMatchingAction,
   forwardSelectedAction,
   loadBodyAction,
+  openDashboardAction,
+  openSidePanelAction,
   pasteCurlAction,
   repeaterBackAction,
   repeaterForwardAction,
@@ -81,6 +91,8 @@ export const CORE_ACTIONS: readonly ActionDef[] = [
   repeaterBackAction,
   repeaterForwardAction,
   pasteCurlAction,
+  openSidePanelAction,
+  openDashboardAction,
 ];
 
 export function registerCoreActions(registry: ActionRegistry): () => void {

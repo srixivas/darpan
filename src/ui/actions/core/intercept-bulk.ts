@@ -18,6 +18,7 @@ export const forwardAllAction: ActionDef = {
   label: (ctx) =>
     ctx.surface === "intercept-queue" ? `Forward all (${ctx.totalCount})` : "Forward all",
   description: "Forward everything paused; also turns request interception off",
+  icon: "⏩",
   group: "Send",
   priority: 10,
   surfaces: ["intercept-queue"],
@@ -40,6 +41,7 @@ export const forwardSelectedAction: ActionDef = {
     ctx.surface === "intercept-queue"
       ? `Forward selected (${ctx.selectedIds.length})`
       : "Forward selected",
+  icon: "☑",
   group: "Send",
   priority: 20,
   surfaces: ["intercept-queue"],
@@ -59,6 +61,7 @@ export const forwardSelectedAction: ActionDef = {
 export const dropSelectedAction: ActionDef = {
   id: DROP_SELECTED_ACTION_ID,
   label: "Drop selected",
+  icon: "✕",
   group: "Danger",
   priority: 10,
   surfaces: ["intercept-queue"],
@@ -81,6 +84,7 @@ export const forwardMatchingAction: ActionDef = {
     ctx.surface === "intercept-queue"
       ? `Forward matching (${ctx.matchingIds.length})`
       : "Forward matching",
+  icon: "⧩",
   group: "Send",
   priority: 30,
   surfaces: ["intercept-queue"],
@@ -100,6 +104,7 @@ export const forwardMatchingAction: ActionDef = {
 export const dropMatchingAction: ActionDef = {
   id: DROP_MATCHING_ACTION_ID,
   label: "Drop matching",
+  icon: "✕",
   group: "Danger",
   priority: 20,
   surfaces: ["intercept-queue"],

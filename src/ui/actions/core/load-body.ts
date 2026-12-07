@@ -13,6 +13,7 @@ export const loadBodyAction: ActionDef = {
     }
     return "Load body";
   },
+  icon: "↓",
   group: "Inspect",
   priority: 10,
   surfaces: ["history-detail", "intercept-item"],

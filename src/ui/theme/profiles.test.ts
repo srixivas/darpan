@@ -8,6 +8,7 @@ const BODY: [TokenName, TokenName][] = [
   ["text", "panel"],
   ["text", "raised"],
   ["text", "selected"],
+  ["text", "selected-soft"],
   ["text", "warn-bg"],
   ["text", "chip-bg"],
   ["text", "input-bg"],
@@ -55,11 +56,40 @@ const LEGACY_STATUS_AND_CONTROL: [TokenName, TokenName][] = [
   ["dot-off", "bg"],
 ];
 const NON_TEXT_ROLES: [TokenName, TokenName][] = [
-  ...(["marker-intercepted", "marker-edited", "focus"] as const).flatMap((fg) =>
+  ...(["marker-intercepted", "marker-edited", "focus", "btn-focus"] as const).flatMap((fg) =>
     (["bg", "panel", "raised", "selected"] as const).map(
       (bg) => [fg, bg] as [TokenName, TokenName],
     ),
   ),
+];
+
+const INTERACTIVE_BTN_VARIANTS = [
+  "primary",
+  "secondary",
+  "ghost",
+  "inspect",
+  "ai",
+  "danger",
+] as const;
+
+const BORDERED_BTN_VARIANTS = ["primary", "secondary", "inspect", "ai", "danger"] as const;
+
+const BUTTON_TEXT_PAIRS: [TokenName, TokenName][] = [
+  ...INTERACTIVE_BTN_VARIANTS.flatMap((v): [TokenName, TokenName][] => [
+    [`btn-${v}-fg`, `btn-${v}-bg`],
+    [`btn-${v}-fg`, `btn-${v}-hover`],
+    [`btn-${v}-fg`, `btn-${v}-active`],
+  ]),
+  ["btn-disabled-fg", "btn-disabled-bg"],
+];
+
+const BUTTON_BORDER_PAIRS: [TokenName, TokenName][] = [
+  ...BORDERED_BTN_VARIANTS.flatMap((v): [TokenName, TokenName][] => [
+    [`btn-${v}-border`, "bg"],
+    [`btn-${v}-border`, "panel"],
+  ]),
+  ["btn-focus", "bg"],
+  ["btn-focus", "panel"],
 ];
 
 describe("profiles", () => {
@@ -73,10 +103,14 @@ describe("profiles", () => {
   it.each(PROFILES.map((p) => [p.id] as const))("%s meets WCAG AA on key pairs", (id) => {
     const t = getProfile(id).tokens;
     const failures = [
-      ...[...BODY, ...PILLS].filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
+      ...[...BODY, ...PILLS, ...BUTTON_TEXT_PAIRS].filter(
+        ([a, b]) => contrastRatio(t[a], t[b]) < 4.5,
+      ),
       ...SEMANTIC_TEXT.filter(([a, b]) => contrastRatio(t[a], t[b]) < 4.5),
       ...LEGACY_STATUS_AND_CONTROL.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
-      ...NON_TEXT_ROLES.filter(([a, b]) => contrastRatio(t[a], t[b]) < 3),
+      ...[...NON_TEXT_ROLES, ...BUTTON_BORDER_PAIRS].filter(
+        ([a, b]) => contrastRatio(t[a], t[b]) < 3,
+      ),
     ].map(([a, b]) => `${a}/${b} ${contrastRatio(t[a], t[b]).toFixed(2)}`);
     expect(failures).toEqual([]);
   });

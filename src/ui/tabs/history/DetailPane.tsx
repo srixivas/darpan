@@ -2,20 +2,20 @@ import { UI_PLUGINS } from "@darpan-extensions-ui";
 import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import {
+  COPY_CURL_ACTION_ID,
   LOAD_BODY_ACTION_ID,
   SEND_TO_REPEATER_ACTION_ID,
-  listActions,
   loadBodyAction,
   type HistoryDetailActionCtx,
 } from "../../actions";
+import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
 import { AuthLine } from "../../components/AuthLine";
-import { CopyCurlButton } from "../../components/CopyCurlButton";
-import { CopyForLlm } from "../../components/CopyForLlm";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
 import { LongUrl } from "../../components/LongUrl";
 import { MessagePane } from "../../components/MessagePane";
+import { useCopyActions } from "../../components/use-copy-actions";
 import { buildMessageView } from "../../format/message-view";
 import { fetchEntry, history as historyStore } from "../../state/bg-client";
 import {
@@ -47,6 +47,7 @@ export function DetailPane({
   /** The selected request exists but the History filter hides it. */
   hiddenByFilter?: boolean;
 }) {
+  const copy = useCopyActions(entry?.id ?? -1);
   const request = useMemo(
     () =>
       entry
@@ -90,27 +91,35 @@ export function DetailPane({
     fetchEntry,
     selectHistoryEntry: selectHistoryEntryFromAction,
     openTab: openPluginTab,
+    ...copy.callbacks,
   };
-  const pluginActions = listActions("history-detail").filter((a) => !a.core);
+  const legacyPluginActions = UI_PLUGINS.map((plugin) =>
+    plugin.renderHistoryDetailActions?.({
+      entry,
+      entries,
+      fetchEntry,
+      selectHistoryEntry: selectHistoryEntryFromAction,
+      openTab: openPluginTab,
+    }),
+  ).filter((node) => node !== undefined && node !== null && node !== false);
 
   return (
     <div class="detail">
       <div class="detail-bar">
         <LongUrl key={entry.id} url={entry.request.url} testId="detail-url" />
-        {UI_PLUGINS.map((plugin) =>
-          plugin.renderHistoryDetailActions?.({
-            entry,
-            entries,
-            fetchEntry,
-            selectHistoryEntry: selectHistoryEntryFromAction,
-            openTab: openPluginTab,
-          }),
-        )}
-        {pluginActions.map((a) => (
-          <ActionButton key={a.id} actionId={a.id} ctx={detailCtx} />
-        ))}
-        <CopyCurlButton key={entry.id} ctx={detailCtx} />
-        <CopyForLlm key={`llm-${entry.id}`} ctx={detailCtx} />
+        <ActionBar
+          surface="history-detail"
+          ctx={detailCtx}
+          ariaLabel="Request actions"
+          testId="history-detail-actions"
+          excludeIds={[LOAD_BODY_ACTION_ID]}
+          pinnedIds={[SEND_TO_REPEATER_ACTION_ID, COPY_CURL_ACTION_ID]}
+          groupExtras={{
+            Copy: copy.controls,
+            ...(legacyPluginActions.length > 0 ? { Inspect: legacyPluginActions } : {}),
+          }}
+        />
+        {copy.modals}
       </div>
       <AuthLine request={entry.request} />
       <KindLine request={entry.request} response={entry.response} />
@@ -123,7 +132,6 @@ export function DetailPane({
           testId="detail-request"
           view={request}
           onFindInHistory={findCredentialInHistory}
-          actions={<ActionButton actionId={SEND_TO_REPEATER_ACTION_ID} ctx={detailCtx} plain />}
         />
       )}
       {response ? (

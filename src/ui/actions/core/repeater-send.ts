@@ -7,6 +7,7 @@ export const repeaterSendAction: ActionDef = {
   id: REPEATER_SEND_ACTION_ID,
   label: (ctx) => (ctx.surface === "repeater" && ctx.sending ? "Sending…" : "Send"),
   description: "Send request",
+  icon: "▶",
   group: "Send",
   priority: 10,
   shortcut: "Mod+Enter",

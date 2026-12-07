@@ -46,6 +46,16 @@ export type ShortcutSpec =
       readonly listSheetText?: string;
     };
 
+export const ACTION_VARIANTS = [
+  "primary",
+  "secondary",
+  "ghost",
+  "inspect",
+  "ai",
+  "danger",
+] as const;
+export type ActionVariant = (typeof ACTION_VARIANTS)[number];
+
 export type ActionDef<TCtx = ActionCtx> = {
   readonly id: string;
   readonly label: string | ((ctx: TCtx) => string);
@@ -55,6 +65,7 @@ export type ActionDef<TCtx = ActionCtx> = {
   readonly priority?: number;
   readonly shortcut?: ShortcutSpec;
   readonly surfaces: readonly ActionSurface[];
+  readonly variant?: ActionVariant;
   readonly primary?: boolean;
   readonly danger?: boolean;
   readonly secondary?: boolean;
@@ -62,6 +73,18 @@ export type ActionDef<TCtx = ActionCtx> = {
   readonly enabled: (ctx: TCtx) => ActionEnabledResult;
   readonly run: (ctx: TCtx) => void | Promise<void>;
 };
+
+/** Resolves the visual button variant from explicit `variant`, legacy flags, or group default. */
+export function resolveActionVariant(
+  def: Pick<ActionDef, "variant" | "primary" | "danger" | "secondary" | "group">,
+): ActionVariant {
+  if (def.variant !== undefined) return def.variant;
+  if (def.primary) return "primary";
+  if (def.danger) return "danger";
+  if (def.group === "Inspect") return "inspect";
+  if (def.secondary) return "secondary";
+  return "secondary";
+}
 
 export const isMacPlatform = (platform: string): boolean => /mac|iphone|ipad|ipod/i.test(platform);
 
