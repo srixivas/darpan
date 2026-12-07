@@ -1,5 +1,5 @@
 import { getProvider, isValidModel } from "./registry";
-import { createSseParser } from "./sse";
+import { createSseParser, type SseEvent } from "./sse";
 import type { ProviderEvent } from "./types";
 
 type FetchInit = {
@@ -19,6 +19,8 @@ export type GatewayDeps = {
   fetch: FetchLike;
   /** Applies to the first response and to every gap between streamed chunks. */
   timeoutMs: number;
+  /** Ceiling on the whole answer, however steadily it streams. Defaults to 3 minutes. */
+  deadlineMs?: number;
   /** Test builds only: replaces every provider's base URL. */
   baseOverride?: string;
 };
@@ -55,7 +57,15 @@ const MAX_ERROR_CHARS = 300;
 const MAX_ERROR_BODY_CHARS = 4_096;
 
 class TimeoutSignal extends Error {}
+class DeadlineSignal extends Error {}
 
+const DEFAULT_DEADLINE_MS = 3 * 60_000;
+
+/**
+ * Removes the exact token from error text. Providers may echo a partial key (for example the
+ * first and last few characters); a fragment like that cannot be matched reliably, so error text
+ * is also kept short and shown only as plain text.
+ */
 function scrub(text: string, token: string): string {
   const clean = token === "" ? text : text.split(token).join("<token>");
   return clean.length > MAX_ERROR_CHARS ? `${clean.slice(0, MAX_ERROR_CHARS)}...` : clean;
@@ -116,12 +126,17 @@ export function createGateway(deps: GatewayDeps): Gateway {
       clearTimeout(timer);
       timer = setTimeout(() => ctl.abort(new TimeoutSignal()), deps.timeoutMs);
     };
+    const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
+    const deadline = setTimeout(() => ctl.abort(new DeadlineSignal()), deadlineMs);
     const onUserAbort = () => ctl.abort(new DOMException("Aborted", "AbortError"));
     input.signal?.addEventListener("abort", onUserAbort, { once: true });
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
     const translate = (err: unknown): GatewayError => {
       if (err instanceof GatewayError) return err;
+      if (ctl.signal.reason instanceof DeadlineSignal) {
+        return fail("timeout", `The answer took longer than ${Math.round(deadlineMs / 1000)} s`);
+      }
       if (ctl.signal.reason instanceof TimeoutSignal) {
         return fail(
           "timeout",
@@ -152,6 +167,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
         throw translate(err);
       }
       const sse = createSseParser();
+      // An event past the size cap is dropped and counted, never handed to the adapter.
+      const decodeEvent = (e: SseEvent): ProviderEvent[] =>
+        e.oversized ? [{ type: "dropped" }] : provider.parseEvent(e);
       const utf8 = new TextDecoder();
       reader = res.body.getReader();
       // Returns true once the provider says the answer is complete.
@@ -173,12 +191,13 @@ export function createGateway(deps: GatewayDeps): Gateway {
         }
         if (chunk.done) break;
         const events = sse.feed(utf8.decode(chunk.value, { stream: true }));
-        if (yield* handle(events.flatMap((e) => provider.parseEvent(e)))) return;
+        if (yield* handle(events.flatMap((e) => decodeEvent(e)))) return;
       }
       const rest = [...sse.feed(utf8.decode()), ...sse.end()];
-      yield* handle(rest.flatMap((e) => provider.parseEvent(e)));
+      yield* handle(rest.flatMap((e) => decodeEvent(e)));
     } finally {
       clearTimeout(timer);
+      clearTimeout(deadline);
       input.signal?.removeEventListener("abort", onUserAbort);
       void reader?.cancel().catch(() => undefined);
     }

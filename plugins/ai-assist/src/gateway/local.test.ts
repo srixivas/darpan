@@ -8,18 +8,21 @@ describe("isValidLocalBaseUrl", () => {
       "http://localhost:11434/v1",
       "http://127.0.0.1:1234/v1",
       "http://localhost:8080",
+      "http://localhost/v1",
+      "http://127.0.0.1:80/v1",
     ]) {
       expect(isValidLocalBaseUrl(url)).toBe(true);
     }
   });
-  it("rejects any other host, scheme, credentials, query or missing port", () => {
+  it("rejects any other host, scheme, credentials, query or port 0", () => {
     for (const url of [
       "http://example.com:11434/v1",
       "http://localhost.example.com:1234/v1",
       "http://127.0.0.2:1234/v1",
       "http://0.0.0.0:1234/v1",
       "http://[::1]:1234/v1",
-      "http://localhost/v1",
+      "http://localhost:0/v1",
+      "http://127.0.0.1:00/v1",
       "https://localhost:1234/v1",
       "ftp://localhost:21",
       "http://user:pw@localhost:1234/v1",

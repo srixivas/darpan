@@ -26,6 +26,36 @@ describe("createSseParser", () => {
   });
 });
 
+describe("size caps", () => {
+  it("drops an over-long line arriving in pieces and resumes at the next event", () => {
+    const p = createSseParser(10);
+    const out = [
+      ...p.feed("data: 0123"),
+      ...p.feed("456789abcdef"),
+      ...p.feed("ghij"),
+      ...p.feed("klm\n\ndata: ok\n\n"),
+    ];
+    expect(out).toEqual([
+      { event: "", data: "", oversized: true },
+      { event: "", data: "ok" },
+    ]);
+  });
+
+  it("drops an event whose data lines add up past the cap", () => {
+    const p = createSseParser(10);
+    expect(p.feed("data: 12345\ndata: 67890\ndata: x\n\ndata: y\n\n")).toEqual([
+      { event: "", data: "", oversized: true },
+      { event: "", data: "y" },
+    ]);
+  });
+
+  it("keeps memory bounded on a stream with no line breaks", () => {
+    const p = createSseParser(1_000);
+    for (let i = 0; i < 100; i++) expect(p.feed("x".repeat(500))).toEqual([]);
+    expect(p.end()).toEqual([{ event: "", data: "", oversized: true }]);
+  });
+});
+
 describe("json helpers", () => {
   it("parses only JSON objects", () => {
     expect(jsonData({ event: "", data: '{"a":1}' })).toEqual({ a: 1 });

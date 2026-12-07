@@ -3,8 +3,8 @@ import { openAiCompatibleProvider } from "./openai-compatible";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"] as const;
 
 /**
- * A local server may only be `http://localhost:<port>` or `http://127.0.0.1:<port>`, optionally
- * with a path such as `/v1`. Any other host, credentials, a query or a fragment is refused, so
+ * A local server may only be `http://localhost[:<port>]` or `http://127.0.0.1[:<port>]` (no port
+ * means 80; port 0 is refused), optionally with a path such as `/v1`. Any other host, credentials, a query or a fragment is refused, so
  * this setting can never send a prompt off the machine. Plain http only: those are the only local
  * host permissions the manifest declares.
  */
@@ -18,7 +18,7 @@ export function isValidLocalBaseUrl(raw: string): boolean {
   return (
     url.protocol === "http:" &&
     (LOCAL_HOSTS as readonly string[]).includes(url.hostname) &&
-    url.port !== "" &&
+    url.port !== "0" &&
     url.username === "" &&
     url.password === "" &&
     url.search === "" &&

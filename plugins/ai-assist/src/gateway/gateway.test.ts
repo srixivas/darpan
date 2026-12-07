@@ -142,6 +142,46 @@ describe("gateway", () => {
     expect(res.error?.kind).toBe("timeout");
   });
 
+  it("ends an answer that streams past the overall deadline", async () => {
+    const fetch: FetchLike = async (_u, init) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            const enc = new TextEncoder();
+            // A chunk every 500 ms keeps the idle timer happy but never finishes.
+            const tick = setInterval(
+              () => c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"."}}]}\n\n')),
+              500,
+            );
+            init.signal.addEventListener("abort", () => {
+              clearInterval(tick);
+              c.error(init.signal.reason);
+            });
+          },
+        }),
+        { status: 200 },
+      );
+    const gw = createGateway({ fetch, timeoutMs: 1_000, deadlineMs: 5_000 });
+    const p = (async () => {
+      try {
+        for await (const _ of gw.send(INPUT)) void _;
+        return null;
+      } catch (err) {
+        return err as GatewayError;
+      }
+    })();
+    await vi.advanceTimersByTimeAsync(5_001);
+    const err = await p;
+    expect(err?.kind).toBe("timeout");
+    expect(err?.message).toBe("The answer took longer than 5 s");
+  });
+
+  it("drops an oversized event and keeps streaming", async () => {
+    const huge = `data: ${"x".repeat(1_100_000)}\n\n`;
+    const res = await collect(ok([huge, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n']));
+    expect(res.chunks).toEqual([{ type: "dropped" }, { type: "text", text: "ok" }]);
+  });
+
   it("reports a user abort", async () => {
     const ctl = new AbortController();
     const p = collect(hanging, { signal: ctl.signal });
