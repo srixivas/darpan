@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROVIDERS } from "./src/gateway/registry";
 import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
@@ -37,11 +38,39 @@ describe("settings", () => {
     expect(DEFAULT_SETTINGS.persistToken).toBe(false);
   });
 
+  it("keeps a model per provider with each provider's default", async () => {
+    const s = stores();
+    const loaded = await loadSettings(s.local);
+    expect(loaded.models.openai).toBe(PROVIDERS.openai.defaultModel);
+    expect(loaded.models.gemini).toBe(PROVIDERS.gemini.defaultModel);
+    await saveSettings(s.local, { ...loaded, models: { ...loaded.models, openai: "my-model" } });
+    const again = await loadSettings(s.local);
+    expect(again.models.openai).toBe("my-model");
+    expect(again.models.anthropic).toBe(PROVIDERS.anthropic.defaultModel);
+    expect(JSON.stringify(s.local.data.get(SETTINGS_KEY))).not.toContain("token");
+  });
+
+  it("falls back to the default for an invalid stored model", async () => {
+    const s = stores();
+    s.local.data.set(SETTINGS_KEY, { models: { openai: "../bad", gemini: 7, other: "x" } });
+    const loaded = await loadSettings(s.local);
+    expect(loaded.models).toEqual(DEFAULT_SETTINGS.models);
+  });
+
+  it("keeps only a valid local base URL", async () => {
+    const s = stores();
+    expect((await loadSettings(s.local)).localBaseUrl).toBe("http://localhost:11434/v1");
+    s.local.data.set(SETTINGS_KEY, { localBaseUrl: "http://127.0.0.1:1234/v1/" });
+    expect((await loadSettings(s.local)).localBaseUrl).toBe("http://127.0.0.1:1234/v1");
+    s.local.data.set(SETTINGS_KEY, { localBaseUrl: "http://example.com:1234/v1" });
+    expect((await loadSettings(s.local)).localBaseUrl).toBe("http://localhost:11434/v1");
+  });
+
   it("round-trips and normalises malformed values", async () => {
     const s = stores();
     await saveSettings(s.local, { ...DEFAULT_SETTINGS, enabled: true, provider: "gemini" });
     expect((await loadSettings(s.local)).provider).toBe("gemini");
-    s.local.data.set(SETTINGS_KEY, { enabled: "yes", provider: "nope", model: 5 });
+    s.local.data.set(SETTINGS_KEY, { enabled: "yes", provider: "nope", models: 5 });
     expect(await loadSettings(s.local)).toEqual(DEFAULT_SETTINGS);
   });
 });

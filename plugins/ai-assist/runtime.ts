@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import { createAssist, type Assist } from "./assist";
+import { createGateway } from "./src/gateway/gateway";
 import type { StorageArea } from "./storage";
 import { recordUiPluginError } from "../../src/ui/plugins";
 import { loadTestHooks } from "./test-hooks";
@@ -43,9 +44,11 @@ async function start(): Promise<Assist> {
   const assist = createAssist({
     permissions: hooks?.permissions ?? chrome.permissions,
     stores: { session: area(chrome.storage.session), local: area(chrome.storage.local) },
-    fetch: (url, init) => fetch(url, init),
-    timeoutMs: REQUEST_TIMEOUT_MS,
-    ...(hooks ? { baseOverride: hooks.baseUrl } : {}),
+    gateway: createGateway({
+      fetch: (url, init) => fetch(url, init),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      ...(hooks?.baseUrl !== undefined ? { baseOverride: hooks.baseUrl } : {}),
+    }),
   });
   await assist.load();
   assistState.value = assist;

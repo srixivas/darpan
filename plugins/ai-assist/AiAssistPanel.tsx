@@ -5,7 +5,7 @@ import type { LlmExchange } from "../../src/shared/llm";
 import { credentialRules } from "../../src/ui/state/credential-rules";
 import type { Assist } from "./assist";
 import { PRESETS } from "./presets";
-import { PROVIDER_IDS, PROVIDERS, isProviderId } from "./providers";
+import { PROVIDER_GROUPS, PROVIDERS, isProviderId, providersInGroup } from "./src/gateway/registry";
 import { assistState, ensureAssist, guard } from "./runtime";
 import "./ai-assist.css";
 
@@ -40,22 +40,59 @@ function Settings({ assist }: { assist: Assist }) {
             if (isProviderId(v)) assist.setProvider(v);
           }}
         >
-          {PROVIDER_IDS.map((id) => (
-            <option key={id} value={id}>
-              {PROVIDERS[id].label}
-            </option>
-          ))}
+          {PROVIDER_GROUPS.map((g) => {
+            const ids = providersInGroup(g.id);
+            return ids.length === 0 ? null : (
+              <optgroup key={g.id} label={g.label}>
+                {ids.map((id) => (
+                  <option key={id} value={id}>
+                    {PROVIDERS[id].label}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
         </select>
       </label>{" "}
       <label>
         Model{" "}
         <input
           data-testid="ai-model"
-          value={s.model}
+          value={assist.currentModel.value}
+          placeholder={info.defaultModel}
           spellcheck={false}
           onChange={(e) => assist.setModel(e.currentTarget.value.trim())}
         />
       </label>
+      {info.userBase && (
+        <p>
+          <label>
+            Server URL{" "}
+            <input
+              data-testid="ai-base-url"
+              value={s.localBaseUrl}
+              placeholder={info.base}
+              spellcheck={false}
+              disabled={s.enabled}
+              list="ai-base-url-presets"
+              onChange={(e) => assist.setLocalBaseUrl(e.currentTarget.value)}
+            />
+          </label>
+          <datalist id="ai-base-url-presets">
+            {info.userBase.presets.map((p) => (
+              <option key={p.url} value={p.url}>
+                {p.label}
+              </option>
+            ))}
+          </datalist>
+        </p>
+      )}
+      {info.group === "local" && (
+        <p class="note" data-testid="ai-local-note">
+          Local: requests stay on this machine. Redaction, preview and Send work the same as for any
+          other provider.
+        </p>
+      )}
       {info.thirdParty && (
         <p class="note warn" data-testid="ai-third-party">
           {info.label} is a third party: it forwards your prompt to the model provider it selects.
@@ -82,7 +119,7 @@ function Settings({ assist }: { assist: Assist }) {
       {s.enabled && (
         <>
           <label>
-            API token{" "}
+            {info.tokenOptional ? "API key (optional)" : "API token"}{" "}
             <input
               type="password"
               autocomplete="off"
@@ -236,7 +273,10 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
     assist.buildPreview(found.map(toExchange), credentialRules.value);
   };
   const canSend =
-    s.enabled && assist.token.value !== "" && assist.preview.value?.ok === true && !sending;
+    s.enabled &&
+    (assist.token.value !== "" || PROVIDERS[s.provider].tokenOptional) &&
+    assist.preview.value?.ok === true &&
+    !sending;
   return (
     <section>
       <h2>Question</h2>

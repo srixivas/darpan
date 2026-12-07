@@ -81,10 +81,15 @@ describe("checkManifest", () => {
     expect(checkManifest({ ...ok, optional_permissions: ["cookies"] })).toHaveLength(1);
   });
   it("accepts optional hosts only when they equal the AI provider allowlist", () => {
+    expect(AI_PROVIDER_ORIGINS).toHaveLength(6);
+    expect(AI_PROVIDER_ORIGINS).toContain("http://localhost/*");
+    expect(AI_PROVIDER_ORIGINS).toContain("http://127.0.0.1/*");
     const hosts = [...AI_PROVIDER_ORIGINS].reverse();
     expect(checkManifest({ ...ok, optional_host_permissions: hosts })).toEqual([]);
     const bad = [
       [...AI_PROVIDER_ORIGINS, "https://example.com/*"],
+      [...AI_PROVIDER_ORIGINS.filter((o) => !o.includes("localhost")), "http://*/*"],
+      [...AI_PROVIDER_ORIGINS, "https://localhost/*"],
       AI_PROVIDER_ORIGINS.slice(1),
       ["<all_urls>"],
       [],

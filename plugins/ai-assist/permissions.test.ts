@@ -1,60 +1,45 @@
 import { describe, expect, it, vi } from "vitest";
-import { hasProviderAccess, requestProviderAccess, revokeProviderAccess } from "./permissions";
-import type { PermissionsApi } from "./permissions";
+import { hasAccess, requestAccess, revokeAccess, type PermissionsApi } from "./permissions";
 
-function fakeApi(grant = true): PermissionsApi & {
-  request: ReturnType<typeof vi.fn>;
-  remove: ReturnType<typeof vi.fn>;
-  contains: ReturnType<typeof vi.fn>;
-} {
+function fakeApi(grant = true) {
   return {
-    request: vi.fn(async () => grant),
-    remove: vi.fn(async () => true),
-    contains: vi.fn(async () => grant),
+    request: vi.fn<PermissionsApi["request"]>(async () => grant),
+    remove: vi.fn<PermissionsApi["remove"]>(async () => true),
+    contains: vi.fn<PermissionsApi["contains"]>(async () => grant),
   };
 }
 
-describe("provider permissions", () => {
-  it("requests only the chosen provider origin", async () => {
+describe("permissions", () => {
+  it("requests exactly the given origins", async () => {
     const api = fakeApi();
-    expect(await requestProviderAccess(api, "gemini")).toEqual({ ok: true });
-    expect(api.request).toHaveBeenCalledTimes(1);
-    expect(api.request).toHaveBeenCalledWith({
-      origins: ["https://generativelanguage.googleapis.com/*"],
-    });
+    expect(await requestAccess(api, ["https://api.openai.com/*"])).toEqual({ ok: true });
+    expect(api.request).toHaveBeenCalledWith({ origins: ["https://api.openai.com/*"] });
   });
 
-  it("reports a declined prompt as not granted", async () => {
-    const api = fakeApi(false);
-    const res = await requestProviderAccess(api, "openai");
-    expect(res.ok).toBe(false);
+  it("requests nothing for an empty list", async () => {
+    const api = fakeApi();
+    expect((await requestAccess(api, [])).ok).toBe(false);
+    expect(api.request).not.toHaveBeenCalled();
+    expect(await hasAccess(api, [])).toBe(false);
   });
 
-  it("turns a rejected request into an error result", async () => {
+  it("reports a declined prompt and a rejected request", async () => {
+    expect((await requestAccess(fakeApi(false), ["https://openrouter.ai/*"])).ok).toBe(false);
     const api = fakeApi();
     api.request.mockRejectedValueOnce(
       new Error("This function must be called during a user gesture"),
     );
-    const res = await requestProviderAccess(api, "openai");
-    expect(res).toEqual({ ok: false, error: "This function must be called during a user gesture" });
+    expect(await requestAccess(api, ["https://openrouter.ai/*"])).toEqual({
+      ok: false,
+      error: "This function must be called during a user gesture",
+    });
   });
 
-  it("disable removes the provider origin", async () => {
+  it("revoke removes the origins and never throws", async () => {
     const api = fakeApi();
-    await revokeProviderAccess(api, "anthropic");
-    expect(api.remove).toHaveBeenCalledWith({ origins: ["https://api.anthropic.com/*"] });
-    expect(api.request).not.toHaveBeenCalled();
-  });
-
-  it("disable never throws", async () => {
-    const api = fakeApi();
+    await revokeAccess(api, ["http://localhost/*"]);
+    expect(api.remove).toHaveBeenCalledWith({ origins: ["http://localhost/*"] });
     api.remove.mockRejectedValueOnce(new Error("boom"));
-    await expect(revokeProviderAccess(api, "openrouter")).resolves.toBeUndefined();
-  });
-
-  it("checks access for one origin", async () => {
-    const api = fakeApi();
-    expect(await hasProviderAccess(api, "openrouter")).toBe(true);
-    expect(api.contains).toHaveBeenCalledWith({ origins: ["https://openrouter.ai/*"] });
+    await expect(revokeAccess(api, ["http://localhost/*"])).resolves.toBeUndefined();
   });
 });

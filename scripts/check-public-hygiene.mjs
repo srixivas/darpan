@@ -7,12 +7,15 @@ import { fileURLToPath } from "node:url";
 
 export const PERMISSIONS = ["debugger", "storage", "tabs", "unlimitedStorage", "sidePanel"];
 export const MAX_FILE_BYTES = 1024 * 1024;
-// The only optional hosts: the AI assist plugin's providers, each requested on its own when enabled.
+// The only optional hosts: the AI assist plugin's providers, each requested on its own when
+// enabled. The last two are for a local model server and never reach off the machine.
 export const AI_PROVIDER_ORIGINS = [
   "https://api.anthropic.com/*",
   "https://api.openai.com/*",
   "https://generativelanguage.googleapis.com/*",
   "https://openrouter.ai/*",
+  "http://localhost/*",
+  "http://127.0.0.1/*",
 ];
 
 // Case-sensitive: home-directory style absolute paths and private edition markers.

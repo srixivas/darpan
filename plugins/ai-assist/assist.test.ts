@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../src/shared/http/bytes";
 import type { LlmExchange } from "../../src/shared/llm";
-import { createAssist, type AssistDeps } from "./assist";
-import type { FetchLike } from "./send";
+import { createAssist } from "./assist";
+import { createGateway, type FetchLike } from "./src/gateway/gateway";
 import { SETTINGS_KEY, TOKEN_KEY, type StorageArea } from "./storage";
 
 function memArea(): StorageArea & { data: Map<string, unknown> } {
@@ -29,7 +29,7 @@ const ex: LlmExchange = {
   },
 };
 
-function setup(over: Partial<AssistDeps> = {}) {
+function setup(over: { fetch?: FetchLike; baseOverride?: string } = {}) {
   const session = memArea();
   const local = memArea();
   const permissions = {
@@ -37,15 +37,16 @@ function setup(over: Partial<AssistDeps> = {}) {
     remove: vi.fn(async () => true),
     contains: vi.fn(async () => true),
   };
-  const fetch = vi.fn<FetchLike>(async () => new Response("data: [DONE]\n\n", { status: 200 }));
-  const deps: AssistDeps = {
-    permissions,
-    stores: { session, local },
+  const fetch = vi.fn<FetchLike>(
+    over.fetch ?? (async () => new Response("data: [DONE]\n\n", { status: 200 })),
+  );
+  const gateway = createGateway({
     fetch,
     timeoutMs: 1_000,
-    ...over,
-  };
-  return { assist: createAssist(deps), session, local, permissions, fetch };
+    ...(over.baseOverride !== undefined ? { baseOverride: over.baseOverride } : {}),
+  });
+  const assist = createAssist({ permissions, stores: { session, local }, gateway });
+  return { assist, session, local, permissions, fetch };
 }
 
 describe("assist lifecycle", () => {
@@ -98,7 +99,7 @@ describe("assist lifecycle", () => {
     s.local.data.set(SETTINGS_KEY, {
       enabled: true,
       provider: "openai",
-      model: "m",
+      models: {},
       persistToken: false,
     });
     s.permissions.contains.mockResolvedValueOnce(false);
@@ -119,12 +120,62 @@ describe("assist lifecycle", () => {
     expect(s.session.data.has(TOKEN_KEY)).toBe(false);
   });
 
+  it("remembers each provider's model across provider switches", async () => {
+    const s = setup();
+    await s.assist.load();
+    expect(s.assist.setModel("custom-1")).toBe(true);
+    s.assist.setProvider("openai");
+    expect(s.assist.currentModel.value).toBe("gpt-4.1-mini");
+    s.assist.setModel("custom-2");
+    s.assist.setProvider("anthropic");
+    expect(s.assist.currentModel.value).toBe("custom-1");
+    expect(s.assist.setModel("bad model")).toBe(false);
+    expect(s.assist.currentModel.value).toBe("custom-1");
+  });
+
   it("does not change provider while enabled", async () => {
     const s = setup();
     await s.assist.load();
     await s.assist.enable();
     s.assist.setProvider("gemini");
     expect(s.assist.settings.value.provider).toBe("anthropic");
+  });
+});
+
+describe("local provider", () => {
+  it("requests only the host of the configured base URL", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.setProvider("local");
+    expect(s.assist.setLocalBaseUrl("http://127.0.0.1:1234/v1")).toBe(true);
+    await s.assist.enable();
+    expect(s.permissions.request).toHaveBeenCalledWith({ origins: ["http://127.0.0.1/*"] });
+    await s.assist.disable();
+    expect(s.permissions.remove).toHaveBeenCalledWith({ origins: ["http://127.0.0.1/*"] });
+  });
+
+  it("refuses a non-local base URL and base changes while on", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.setProvider("local");
+    expect(s.assist.setLocalBaseUrl("http://example.com:11434/v1")).toBe(false);
+    expect(s.assist.settings.value.localBaseUrl).toBe("http://localhost:11434/v1");
+    await s.assist.enable();
+    expect(s.assist.setLocalBaseUrl("http://localhost:1234/v1")).toBe(false);
+  });
+
+  it("sends without a token to the configured server", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.setProvider("local");
+    s.assist.setLocalBaseUrl("http://localhost:1234/v1");
+    await s.assist.enable();
+    s.assist.setQuestion("Explain");
+    s.assist.buildPreview([ex]);
+    await s.assist.send();
+    expect(s.fetch.mock.calls[0]?.[0]).toBe("http://localhost:1234/v1/chat/completions");
+    expect(s.fetch.mock.calls[0]?.[1].headers).not.toHaveProperty("authorization");
+    expect(s.assist.run.value.status).toBe("done");
   });
 });
 
@@ -180,7 +231,7 @@ describe("assist send", () => {
       new Promise((_, reject) =>
         init.signal.addEventListener("abort", () => reject(init.signal.reason)),
       );
-    const s = setup({ fetch: vi.fn(hanging) });
+    const s = setup({ fetch: hanging });
     await ready(s);
     const p = s.assist.send();
     expect(s.assist.run.value.status).toBe("sending");
@@ -197,12 +248,21 @@ describe("assist send", () => {
       new Promise((_, reject) =>
         init.signal.addEventListener("abort", () => reject(init.signal.reason)),
       );
-    const s = setup({ fetch: vi.fn(hanging) });
+    const s = setup({ fetch: hanging });
     await ready(s);
     const p = s.assist.send();
     s.assist.abort();
     await p;
     expect(s.assist.run.value.status).toBe("aborted");
+  });
+
+  it("sends the chosen provider's model", async () => {
+    const s = setup();
+    await s.assist.load();
+    s.assist.setModel("claude-custom");
+    await ready(s);
+    await s.assist.send();
+    expect(JSON.parse(String(s.fetch.mock.calls[0]?.[1].body)).model).toBe("claude-custom");
   });
 
   it("uses the override base when given", async () => {

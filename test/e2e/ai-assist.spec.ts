@@ -48,6 +48,11 @@ async function startStub(mode: "stream" | "hang") {
         return;
       }
       res.writeHead(200, { ...cors, "content-type": "text/event-stream" });
+      if (req.url?.endsWith("/chat/completions")) {
+        const chunk = { choices: [{ delta: { content: ANSWER } }] };
+        res.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+        return;
+      }
       const delta = { type: "content_block_delta", delta: { type: "text_delta", text: ANSWER } };
       res.write(`event: content_block_delta\ndata: ${JSON.stringify(delta)}\n\n`);
       res.write("data: {malformed\n\n");
@@ -67,12 +72,11 @@ async function startStub(mode: "stream" | "hang") {
   };
 }
 
-async function setHooks(context: BrowserContext, baseUrl: string): Promise<void> {
+/** Test builds only: point cloud providers at the stub, or (with no URL) only fake the prompt. */
+async function setHooks(context: BrowserContext, baseUrl?: string): Promise<void> {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
-  await sw.evaluate(
-    (url) => chrome.storage.local.set({ aiAssistTestHooks: { baseUrl: url } }),
-    baseUrl,
-  );
+  const hooks = baseUrl === undefined ? { fakePermissions: true } : { baseUrl };
+  await sw.evaluate((h) => chrome.storage.local.set({ aiAssistTestHooks: h }), hooks);
 }
 
 const sessionToken = (ui: Page) =>
@@ -101,8 +105,11 @@ async function sendSecretRequest(target: Page): Promise<void> {
   });
 }
 
-/** Captures the secret request, adds it via "Ask AI", turns the plugin on and previews. */
-async function prepare(ui: Page, target: Page): Promise<string> {
+/**
+ * Captures the secret request, adds it via "Ask AI", turns the plugin on and previews. `local`
+ * picks the Local provider pointed at `local` instead of the default cloud provider.
+ */
+async function prepare(ui: Page, target: Page, local?: string): Promise<string> {
   await attachTo(ui, target);
   await sendSecretRequest(target);
   await expect(historyRow(ui, ROW)).toHaveCount(1);
@@ -110,10 +117,18 @@ async function prepare(ui: Page, target: Page): Promise<string> {
   await ui.getByTestId("ai-ask-button").first().click();
   await expect(ui.getByTestId("ai-assist")).toBeVisible();
   await expect(ui.getByTestId("ai-selection")).toContainText("/echo?access_token=");
+  if (local !== undefined) {
+    await ui.getByTestId("ai-provider").selectOption("local");
+    await expect(ui.getByTestId("ai-local-note")).toContainText("stay on this machine");
+    await ui.getByTestId("ai-base-url").fill(local);
+    await ui.getByTestId("ai-base-url").blur();
+  }
   await ui.getByTestId("ai-enable").click();
   await expect(ui.getByTestId("ai-disable")).toBeVisible();
-  await ui.getByTestId("ai-token").fill(TOKEN);
-  await ui.getByTestId("ai-token").blur();
+  if (local === undefined) {
+    await ui.getByTestId("ai-token").fill(TOKEN);
+    await ui.getByTestId("ai-token").blur();
+  }
   await ui.getByTestId("ai-preset-explain").click();
   await ui.getByTestId("ai-preview-button").click();
   const preview = (await ui.getByTestId("ai-preview").textContent()) ?? "";
@@ -234,6 +249,36 @@ test("a paused request is released when the UI closes while an AI send is in fli
     const seen = await pageResult(target, "a");
     expect(seen.ok).toBe(true);
     expect(server.received.some((r) => r.path === "/echo?ai=inflight")).toBe(true);
+  } finally {
+    await stub.close();
+  }
+});
+
+test("Local provider sends the redacted prompt only to the configured localhost server", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const stub = await startStub("stream");
+  try {
+    // No base override: the stub is reached through the Local provider's own base URL setting.
+    await setHooks(context);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    const preview = await prepare(ui, target, `${stub.baseUrl}/v1`);
+
+    expect(await permissionLog(ui)).toEqual(["request http://127.0.0.1/*"]);
+    expect(stub.received).toEqual([]);
+    await ui.getByTestId("ai-send").click();
+    await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
+    expect(stub.received).toHaveLength(1);
+    const hit = stub.received[0];
+    expect(hit?.path).toBe("/v1/chat/completions");
+    expect(hit?.headers["authorization"]).toBeUndefined();
+    const sent = JSON.parse(hit?.body ?? "{}") as { messages: { content: string }[] };
+    expect(sent.messages[0]?.content).toBe(preview);
+    for (const raw of SECRETS) expect(hit?.body).not.toContain(raw);
+    await expect(ui.getByTestId("ai-output")).toHaveText(ANSWER);
   } finally {
     await stub.close();
   }

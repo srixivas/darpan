@@ -1,4 +1,11 @@
-import { PROVIDERS, isProviderId, isValidModel, type ProviderId } from "./providers";
+import { isValidLocalBaseUrl, normalizeLocalBaseUrl } from "./src/gateway/local";
+import {
+  PROVIDER_IDS,
+  PROVIDERS,
+  isProviderId,
+  isValidModel,
+  type ProviderId,
+} from "./src/gateway/registry";
 
 /** The subset of a `chrome.storage` area the plugin uses, injectable for tests. */
 export type StorageArea = {
@@ -12,7 +19,10 @@ export type TokenStores = { session: StorageArea; local: StorageArea };
 export type AiSettings = {
   enabled: boolean;
   provider: ProviderId;
-  model: string;
+  /** Model per provider, so switching provider keeps each one's choice. Never holds the token. */
+  models: Record<ProviderId, string>;
+  /** Base URL of the local OpenAI-compatible server; only localhost or 127.0.0.1. */
+  localBaseUrl: string;
   /** The token sits in local storage (on disk) instead of session storage (memory). */
   persistToken: boolean;
 };
@@ -23,9 +33,27 @@ export const TOKEN_KEY = "aiAssist.token";
 export const DEFAULT_SETTINGS: Readonly<AiSettings> = {
   enabled: false,
   provider: "anthropic",
-  model: PROVIDERS.anthropic.defaultModel,
+  models: defaultModels(),
+  localBaseUrl: PROVIDERS.local.base,
   persistToken: false,
 };
+
+function defaultModels(): Record<ProviderId, string> {
+  return Object.fromEntries(PROVIDER_IDS.map((id) => [id, PROVIDERS[id].defaultModel])) as Record<
+    ProviderId,
+    string
+  >;
+}
+
+function loadModels(raw: unknown): Record<ProviderId, string> {
+  const models = defaultModels();
+  if (!isRecord(raw)) return models;
+  for (const id of PROVIDER_IDS) {
+    const m = raw[id];
+    if (typeof m === "string" && isValidModel(m)) models[id] = m;
+  }
+  return models;
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -33,16 +61,16 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 export async function loadSettings(local: StorageArea): Promise<AiSettings> {
   const raw = (await local.get(SETTINGS_KEY))[SETTINGS_KEY];
-  if (!isRecord(raw)) return { ...DEFAULT_SETTINGS };
+  if (!isRecord(raw)) return { ...DEFAULT_SETTINGS, models: defaultModels() };
   const provider = isProviderId(raw["provider"]) ? raw["provider"] : DEFAULT_SETTINGS.provider;
-  const model =
-    typeof raw["model"] === "string" && isValidModel(raw["model"])
-      ? raw["model"]
-      : PROVIDERS[provider].defaultModel;
   return {
     enabled: raw["enabled"] === true,
     provider,
-    model,
+    models: loadModels(raw["models"]),
+    localBaseUrl:
+      typeof raw["localBaseUrl"] === "string" && isValidLocalBaseUrl(raw["localBaseUrl"])
+        ? normalizeLocalBaseUrl(raw["localBaseUrl"])
+        : PROVIDERS.local.base,
     persistToken: raw["persistToken"] === true,
   };
 }

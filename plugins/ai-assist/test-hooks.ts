@@ -7,7 +7,7 @@ import type { PermissionsApi } from "./permissions";
  */
 const TEST_HOOKS = import.meta.env.VITE_DARPAN_AI_TEST_HOOKS === "1";
 
-export type TestHooks = { baseUrl: string; permissions: PermissionsApi };
+export type TestHooks = { baseUrl?: string; permissions: PermissionsApi };
 
 const HOOKS_KEY = "aiAssistTestHooks";
 const LOG_KEY = "aiAssistTestPermissionLog";
@@ -20,13 +20,18 @@ async function log(entry: string): Promise<void> {
 
 export async function loadTestHooks(): Promise<TestHooks | null> {
   if (!TEST_HOOKS) return null;
-  const raw: unknown = (await chrome.storage.local.get(HOOKS_KEY))[HOOKS_KEY];
-  const baseUrl = (raw as { baseUrl?: unknown } | undefined)?.baseUrl;
-  if (typeof baseUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseUrl)) return null;
+  const raw = (await chrome.storage.local.get(HOOKS_KEY))[HOOKS_KEY] as
+    { baseUrl?: unknown; fakePermissions?: unknown } | undefined;
+  if (!raw) return null;
+  const baseUrl =
+    typeof raw.baseUrl === "string" && /^http:\/\/127\.0\.0\.1:\d+$/.test(raw.baseUrl)
+      ? raw.baseUrl
+      : undefined;
+  if (baseUrl === undefined && raw.fakePermissions !== true) return null;
   // Headless Chrome cannot answer the permission prompt, so record what would be asked instead.
   const granted = new Set<string>();
   return {
-    baseUrl,
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
     permissions: {
       request: async ({ origins }) => {
         await log(`request ${origins.join(",")}`);

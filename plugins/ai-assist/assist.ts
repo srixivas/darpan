@@ -1,15 +1,11 @@
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import type { CredentialRules } from "../../src/shared/credentials";
 import type { LlmExchange } from "../../src/shared/llm";
-import {
-  hasProviderAccess,
-  requestProviderAccess,
-  revokeProviderAccess,
-  type PermissionsApi,
-} from "./permissions";
+import { hasAccess, requestAccess, revokeAccess, type PermissionsApi } from "./permissions";
 import { buildAiPrompt, MAX_EXCHANGES, type AiPrompt } from "./prompt";
-import { PROVIDERS, buildProviderRequest, isValidModel, type ProviderId } from "./providers";
-import { sendToProvider, type FetchLike } from "./send";
+import { GatewayError, type Gateway } from "./src/gateway/gateway";
+import { isValidLocalBaseUrl, normalizeLocalBaseUrl } from "./src/gateway/local";
+import { PROVIDERS, isValidModel, type ProviderId } from "./src/gateway/registry";
 import {
   DEFAULT_SETTINGS,
   clearToken,
@@ -24,10 +20,7 @@ import {
 export type AssistDeps = {
   permissions: PermissionsApi;
   stores: TokenStores;
-  fetch: FetchLike;
-  timeoutMs: number;
-  /** Test builds only. */
-  baseOverride?: string;
+  gateway: Gateway;
 };
 
 export type RunState = {
@@ -54,7 +47,13 @@ export function createAssist(deps: AssistDeps) {
   const question = signal("");
   const preview = signal<AiPrompt | null>(null);
   const run = signal<RunState>(IDLE_RUN);
+  const currentModel = computed(() => settings.value.models[settings.value.provider]);
   let inFlight: AbortController | null = null;
+
+  const baseFor = (s: AiSettings): string | undefined =>
+    PROVIDERS[s.provider].userBase ? s.localBaseUrl : undefined;
+  const originsFor = (s: AiSettings): readonly string[] =>
+    PROVIDERS[s.provider].originsFor(baseFor(s) ?? PROVIDERS[s.provider].base);
 
   const update = async (patch: Partial<AiSettings>) => {
     settings.value = { ...settings.value, ...patch };
@@ -65,7 +64,7 @@ export function createAssist(deps: AssistDeps) {
     const s = await loadSettings(deps.stores.local);
     settings.value = s;
     // Access revoked from chrome://extensions means the plugin is off.
-    if (s.enabled && !(await hasProviderAccess(deps.permissions, s.provider))) {
+    if (s.enabled && !(await hasAccess(deps.permissions, originsFor(s)))) {
       await update({ enabled: false });
     }
     if (settings.value.enabled) token.value = await loadToken(deps.stores, s.persistToken);
@@ -76,7 +75,7 @@ export function createAssist(deps: AssistDeps) {
   async function enable(): Promise<boolean> {
     settingsError.value = null;
     pending.value = true;
-    const res = await requestProviderAccess(deps.permissions, settings.value.provider);
+    const res = await requestAccess(deps.permissions, originsFor(settings.value));
     pending.value = false;
     if (!res.ok) {
       settingsError.value = res.error;
@@ -93,13 +92,26 @@ export function createAssist(deps: AssistDeps) {
     preview.value = null;
     settingsError.value = null;
     await clearToken(deps.stores);
-    await revokeProviderAccess(deps.permissions, settings.value.provider);
+    await revokeAccess(deps.permissions, originsFor(settings.value));
     await update({ enabled: false, persistToken: false });
   }
 
   function setProvider(id: ProviderId): void {
     if (settings.value.enabled) return;
-    void update({ provider: id, model: PROVIDERS[id].defaultModel });
+    void update({ provider: id });
+  }
+
+  /** Only while off: the granted host must match the URL requests go to. */
+  function setLocalBaseUrl(raw: string): boolean {
+    if (settings.value.enabled) return false;
+    const url = normalizeLocalBaseUrl(raw);
+    if (!isValidLocalBaseUrl(url)) {
+      settingsError.value = "Use http://localhost:<port> or http://127.0.0.1:<port>";
+      return false;
+    }
+    settingsError.value = null;
+    void update({ localBaseUrl: url });
+    return true;
   }
 
   function setModel(model: string): boolean {
@@ -108,7 +120,7 @@ export function createAssist(deps: AssistDeps) {
       return false;
     }
     settingsError.value = null;
-    void update({ model });
+    void update({ models: { ...settings.value.models, [settings.value.provider]: model } });
     return true;
   }
 
@@ -178,40 +190,43 @@ export function createAssist(deps: AssistDeps) {
       run.value = { status: "error", output: "", dropped: 0, error };
     };
     if (!s.enabled) return fail("Turn on AI assist first");
-    if (token.value === "") return fail("Enter an API token first");
+    if (token.value === "" && !PROVIDERS[s.provider].tokenOptional) {
+      return fail("Enter an API token first");
+    }
     if (!p?.ok) return fail("Preview the prompt first");
     if (inFlight) return;
     const ctl = new AbortController();
     inFlight = ctl;
     run.value = { status: "sending", output: "", dropped: 0 };
-    const request = buildProviderRequest(s.provider, {
-      prompt: p.text,
-      model: s.model,
-      maxOutputTokens: p.maxOutputTokens,
-      token: token.value,
-      ...(deps.baseOverride !== undefined ? { baseOverride: deps.baseOverride } : {}),
-    });
-    const result = await sendToProvider({
-      fetch: deps.fetch,
-      provider: s.provider,
-      request,
-      token: token.value,
-      timeoutMs: deps.timeoutMs,
-      signal: ctl.signal,
-      onOutput: (out) => {
+    const base = baseFor(s);
+    let status: RunState["status"] = "done";
+    let error: string | undefined;
+    try {
+      const chunks = deps.gateway.send({
+        providerId: s.provider,
+        model: s.models[s.provider],
+        prompt: p.text,
+        maxOutputTokens: p.maxOutputTokens,
+        token: token.value,
+        ...(base !== undefined ? { base } : {}),
+        signal: ctl.signal,
+      });
+      for await (const chunk of chunks) {
         const cur = run.value;
-        if (out.type === "dropped") run.value = { ...cur, dropped: cur.dropped + 1 };
-        if (out.type === "text" && cur.output.length < MAX_OUTPUT_CHARS) {
-          run.value = { ...cur, output: (cur.output + out.text).slice(0, MAX_OUTPUT_CHARS) };
+        if (chunk.type === "dropped") run.value = { ...cur, dropped: cur.dropped + 1 };
+        else if (cur.output.length < MAX_OUTPUT_CHARS) {
+          run.value = { ...cur, output: (cur.output + chunk.text).slice(0, MAX_OUTPUT_CHARS) };
         }
-      },
-    });
+      }
+    } catch (err) {
+      if (err instanceof GatewayError && err.kind === "aborted") status = "aborted";
+      else {
+        status = "error";
+        error = err instanceof GatewayError ? err.message : "Unexpected error";
+      }
+    }
     if (inFlight === ctl) inFlight = null;
-    const cur = run.value;
-    run.value =
-      result.status === "error"
-        ? { ...cur, status: "error", error: result.message }
-        : { ...cur, status: result.status };
+    run.value = { ...run.value, status, ...(error !== undefined ? { error } : {}) };
   }
 
   return {
@@ -224,11 +239,13 @@ export function createAssist(deps: AssistDeps) {
     question,
     preview,
     run,
+    currentModel,
     load,
     enable,
     disable,
     setProvider,
     setModel,
+    setLocalBaseUrl,
     setToken,
     setPersist,
     setSelection,
