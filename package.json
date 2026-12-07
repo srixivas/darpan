@@ -1,6 +1,6 @@
 {
   "name": "darpan",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "description": "Chrome MV3 extension: HTTP history, intercept and repeater over CDP.",
