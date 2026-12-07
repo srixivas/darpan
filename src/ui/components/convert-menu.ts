@@ -1,4 +1,5 @@
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
+import { claimActiveMenu } from "./action-menu-state";
 import { copyText } from "./clipboard";
 import type { ConvertAction } from "./convert-actions";
 import { buildMenu, buildResult, clampToViewport } from "./convert-dom";
@@ -17,6 +18,7 @@ export const convertMenu = ViewPlugin.fromClass(
   class {
     private menu: HTMLDivElement | null = null;
     private resultPanel: HTMLDivElement | null = null;
+    private releaseActiveMenu: (() => void) | null = null;
     private listeningDocument = false;
     private readonly closeResultBound = () => this.closeResult();
 
@@ -111,6 +113,7 @@ export const convertMenu = ViewPlugin.fromClass(
 
     private open(x: number, y: number, captured: CapturedSelection) {
       this.close();
+      this.releaseActiveMenu = claimActiveMenu(() => this.close());
       const menu = buildMenu(x, y, {
         onKeyDown: this.onMenuKeyDown,
         onCopy: () => {
@@ -163,6 +166,8 @@ export const convertMenu = ViewPlugin.fromClass(
     }
 
     private close() {
+      this.releaseActiveMenu?.();
+      this.releaseActiveMenu = null;
       this.menu?.remove();
       this.menu = null;
       this.syncDocumentListeners();

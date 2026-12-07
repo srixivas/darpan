@@ -17,6 +17,7 @@ import {
   rovingNextIndex,
   type ActionBarMode,
 } from "./action-bar-layout";
+import { claimActiveMenu } from "./action-menu-state";
 
 export type ActionBarItemProps = {
   readonly compact: boolean;
@@ -120,6 +121,7 @@ export function ActionBar<S extends ActionSurface>({
 
   useEffect(() => {
     if (!menuOpen) return;
+    const releaseActive = claimActiveMenu(() => setMenuOpen(false));
     const onDocPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -136,6 +138,7 @@ export function ActionBar<S extends ActionSurface>({
     document.addEventListener("pointerdown", onDocPointerDown);
     document.addEventListener("keydown", onDocKeyDown);
     return () => {
+      releaseActive();
       document.removeEventListener("pointerdown", onDocPointerDown);
       document.removeEventListener("keydown", onDocKeyDown);
     };

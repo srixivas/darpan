@@ -1,15 +1,13 @@
-import { Pill } from "../components/Pill";
 import { computed } from "@preact/signals";
 import type { HistorySummaryDto } from "../../shared/dto";
+import { openRecentEntryInRepeater, type PopupRecentActionCtx } from "../actions";
+import { ActionMenu } from "../components/ActionMenu";
+import { Pill } from "../components/Pill";
+import { useContextMenu } from "../components/use-context-menu";
 import { history } from "../state/bg-client";
-import { stableArray } from "../state/stable-array";
 import { requestEntryFocus } from "../state/focus-entry";
-import {
-  cancelRepeaterFocus,
-  isIncognitoHandoffSource,
-  requestRepeaterFocus,
-} from "../state/focus-repeater";
-import { openDashboard, openSurface, sidePanelSupported } from "../state/open-surface";
+import { openSurface } from "../state/open-surface";
+import { stableArray } from "../state/stable-array";
 import { splitUrl } from "../tabs/history/columns";
 import { lastEntries } from "./recent";
 
@@ -22,12 +20,29 @@ const recentRows = computed(() => {
 
 export function PopupRecent() {
   const recent = recentRows.value;
+  const recentMenu = useContextMenu<number>();
+  const menuSummary =
+    recentMenu.menu !== null ? history.value.byId.get(recentMenu.menu.data) : undefined;
+  const menuCtx: PopupRecentActionCtx | null = menuSummary
+    ? { surface: "popup-recent", summary: menuSummary }
+    : null;
+
   return (
     <section class="popup-section" aria-label="Recent requests" data-testid="popup-recent">
       <h2>Last 20 requests</h2>
       {recent.length === 0 && <p class="muted">No requests yet</p>}
       {recent.map((e) => (
-        <div key={e.id} class="popup-row" data-testid="popup-recent-item" data-id={e.id}>
+        <div
+          key={e.id}
+          class="popup-row"
+          data-testid="popup-recent-item"
+          data-id={e.id}
+          onContextMenu={(ev) => {
+            const origin = ev.currentTarget.querySelector<HTMLElement>(".popup-recent-main");
+            recentMenu.handleContextMenu(e.id, ev, { origin, allowSelection: true });
+          }}
+          onKeyDown={(ev) => recentMenu.handleKeyDown(e.id, ev, { allowSelection: true })}
+        >
           <button
             type="button"
             class="popup-recent-main"
@@ -51,34 +66,23 @@ export function PopupRecent() {
             class="popup-repeater-btn"
             data-testid="popup-repeater"
             title="Open in Repeater"
-            onClick={() => {
-              // An incognito source never hands an entry to the dashboard (matches the panel path).
-              const toDashboard = () =>
-                isIncognitoHandoffSource().then((incognito) =>
-                  openDashboard(
-                    incognito
-                      ? {}
-                      : { section: "Repeater", entryId: e.id, nonce: crypto.randomUUID() },
-                  ),
-                );
-              if (!sidePanelSupported()) {
-                void toDashboard();
-                return;
-              }
-              // First call: the side panel needs this click's user gesture.
-              const opened = openSurface("sidepanel");
-              const written = requestRepeaterFocus(e.id, "sidepanel");
-              void opened.then((ok) => {
-                if (ok) return;
-                // Route the dashboard only if nothing consumed the request: never both.
-                void cancelRepeaterFocus(written).then((free) => free && toDashboard());
-              });
-            }}
+            onClick={() => openRecentEntryInRepeater(e.id)}
           >
             Repeater
           </button>
         </div>
       ))}
+      {recentMenu.menu && menuCtx && (
+        <ActionMenu
+          surface="popup-recent"
+          ctx={menuCtx}
+          anchor={recentMenu.menu.anchor}
+          ariaLabel="Recent request actions"
+          testId="popup-recent-context-menu"
+          returnFocusTo={recentMenu.menu.origin}
+          onClose={recentMenu.close}
+        />
+      )}
     </section>
   );
 }

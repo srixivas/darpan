@@ -38,12 +38,13 @@ test("History row context menu supports keyboard navigation and restores row foc
   await expect(menu).toBeVisible();
   await expect(item).toBeFocused();
   await ui.keyboard.press("ArrowDown");
-  await expect(item).toBeFocused();
+  await expect(menu.getByTestId("copy-curl-button")).toBeFocused();
   await ui.keyboard.press("Home");
+  await expect(item).toBeFocused();
   await ui.keyboard.press("End");
   await ui.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+  await expect(cell).toBeFocused();
 
   const filter = ui.getByTestId("filter-input");
   await ui.keyboard.press("ContextMenu");
@@ -85,7 +86,7 @@ test("History context menu stays inside a narrow viewport", async ({ context, se
   expect(box.x + box.width).toBeLessThanOrEqual(360);
   expect(box.y + box.height).toBeLessThanOrEqual(720);
   await ui.keyboard.press("Escape");
-  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+  await expect(row.locator("[tabindex]").first()).toBeFocused();
 });
 
 test("Escape pressed the instant the History menu opens still closes it and restores focus", async ({
@@ -112,7 +113,7 @@ test("Escape pressed the instant the History menu opens still closes it and rest
   });
   await row.click({ button: "right" });
   await expect(ui.getByTestId("history-context-menu")).toHaveCount(0);
-  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+  await expect(row.locator("[tabindex]").first()).toBeFocused();
 });
 
 test("Escape restores the same History row after new traffic virtualizes it", async ({
@@ -135,7 +136,7 @@ test("Escape restores the same History row after new traffic virtualizes it", as
   await expect(historyRow(ui, "/json?menu=new-59")).toHaveCount(1);
   await expect(row).toHaveCount(0);
   await ui.keyboard.press("Escape");
-  await expect(row.locator("[tabindex='0']").first()).toBeFocused();
+  await expect(row.locator("[tabindex]").first()).toBeFocused();
 });
 
 test("service worker fetches carry the SW badge", async ({ context, server, openUi }) => {

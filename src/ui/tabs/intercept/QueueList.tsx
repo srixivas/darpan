@@ -1,16 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
-import { FORWARD_ALL_ACTION_ID, type InterceptQueueActionCtx } from "../../actions";
+import {
+  FORWARD_ALL_ACTION_ID,
+  FORWARD_INTERCEPT_ACTION_ID,
+  LOAD_BODY_ACTION_ID,
+  type InterceptItemActionCtx,
+  type InterceptQueueActionCtx,
+} from "../../actions";
 import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
+import { ActionMenu } from "../../components/ActionMenu";
+import { isContextMenuKey, useContextMenu } from "../../components/use-context-menu";
+import { useCopyActions } from "../../components/use-copy-actions";
 import { nextView, type ViewState } from "../../components/virtual-window";
 import { noteUserSelection } from "../../state/action-guard";
-import { checkedIds, filterText, selectedId, setFilter } from "../../state/intercept-state";
-import { rangeIds, toggleId } from "../../state/intercept-store";
+import { send } from "../../state/bg-client";
+import {
+  autoSelectedAt,
+  checkedIds,
+  drafts,
+  effectiveResponseMode,
+  filterText,
+  intercept,
+  selectedId,
+  setFilter,
+  wantResponse,
+} from "../../state/intercept-state";
+import { draftText, rangeIds, toggleId } from "../../state/intercept-store";
 import { liveQueue, shownIds, shownQueue } from "../../state/queue-view";
+import { rawFor, requestRaw } from "../../state/raw-cache";
 import { now } from "./Age";
 import { optionId, QueueRow } from "./QueueRow";
 import { queueWindow, QUEUE_ROW_HEIGHT, revealOffset } from "./queue-window";
+import { runWhenQuiet } from "./shortcut";
 
 function onKeyDown(e: KeyboardEvent): void {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -31,6 +53,8 @@ export function QueueList() {
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ViewState>({ scrollTop: 0, height: 400 });
+  const rowMenu = useContextMenu<string>();
+  const rowCopy = useCopyActions(rowMenu.menu?.data ?? "");
   useEffect(() => {
     // A hidden window has nobody to read the ages.
     const t = setInterval(() => {
@@ -93,6 +117,67 @@ export function QueueList() {
   };
   // Stable identity, so memoized rows are not re-rendered by a new callback.
   const onPick = useCallback((e: MouseEvent, item: PausedItemDto) => pick.current(e, item), []);
+  const contextPick = useRef<(e: MouseEvent, item: PausedItemDto) => void>(() => undefined);
+  contextPick.current = (e, item) => {
+    if (rowMenu.handleContextMenu(item.id, e, { origin: list.current, allowSelection: true })) {
+      noteUserSelection();
+    }
+  };
+  const onRowContextMenu = useCallback(
+    (e: MouseEvent, item: PausedItemDto) => contextPick.current(e, item),
+    [],
+  );
+
+  function onListKeyDown(e: KeyboardEvent): void {
+    if (isContextMenuKey(e)) {
+      const targetId = selectedId.value;
+      if (targetId === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const origin = list.current;
+      const openForSelected = (): void => {
+        if (selectedId.value !== targetId) return;
+        noteUserSelection();
+        const rowEl = origin?.querySelector<HTMLElement>(`#${optionId(targetId)}`) ?? origin;
+        const rect = rowEl?.getBoundingClientRect();
+        rowMenu.openAt(
+          targetId,
+          rect ? { x: rect.left + 8, y: rect.bottom } : { x: 8, y: 8 },
+          origin,
+        );
+      };
+      runWhenQuiet(Date.now(), autoSelectedAt.value, openForSelected);
+      return;
+    }
+    onKeyDown(e);
+  }
+
+  const menuItem = rowMenu.menu
+    ? liveQueue.value.find((i) => i.id === rowMenu.menu?.data)
+    : undefined;
+  useEffect(() => {
+    if (menuItem) requestRaw(menuItem, send);
+  }, [menuItem?.id, menuItem?.rev]);
+  const menuRawLoaded = menuItem ? rawFor(menuItem) : undefined;
+  const menuCurrentRaw =
+    menuItem && menuRawLoaded
+      ? draftText(drafts.value, menuItem, menuRawLoaded.raw)
+      : menuItem
+        ? drafts.value.get(menuItem.id)
+        : undefined;
+  const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
+  const menuItemCtx: InterceptItemActionCtx | null = menuItem
+    ? {
+        surface: "intercept-item",
+        item: menuItem,
+        ...(menuCurrentRaw !== undefined ? { raw: menuCurrentRaw } : {}),
+        canAct: true,
+        interceptResponse: !responsesOff && wantResponse.value.has(menuItem.id),
+        responsesOff,
+        ...rowCopy.callbacks,
+      }
+    : null;
+
   const { start, end } = queueWindow(shown.length, view.scrollTop, view.height);
   const rows = shown.slice(start, end).map((item, i) => ({ item, index: start + i }));
   // The selected row stays mounted (and so aria-activedescendant valid) even when scrolled away.
@@ -154,7 +239,7 @@ export function QueueList() {
           selected !== null && selectedIndex >= 0 ? optionId(selected) : undefined
         }
         tabIndex={0}
-        onKeyDown={onKeyDown}
+        onKeyDown={onListKeyDown}
       >
         <div class="queue-spacer" style={{ height: `${shown.length * QUEUE_ROW_HEIGHT}px` }}>
           {rows.map(({ item, index }) => (
@@ -167,11 +252,26 @@ export function QueueList() {
               checked={checked.has(item.id)}
               selecting={selecting}
               onPick={onPick}
+              onContextMenu={onRowContextMenu}
               onToggle={toggleChecked}
             />
           ))}
         </div>
       </div>
+      {rowMenu.menu && menuItem && menuItemCtx && (
+        <ActionMenu
+          surface="intercept-item"
+          ctx={menuItemCtx}
+          anchor={rowMenu.menu.anchor}
+          ariaLabel="Paused item actions"
+          testId="intercept-queue-context-menu"
+          excludeIds={[LOAD_BODY_ACTION_ID]}
+          filter={(a) => menuItem.stage === "request" || a.id !== FORWARD_INTERCEPT_ACTION_ID}
+          returnFocusTo={rowMenu.menu.origin}
+          onClose={rowMenu.close}
+        />
+      )}
+      {rowCopy.modals}
     </div>
   );
 }

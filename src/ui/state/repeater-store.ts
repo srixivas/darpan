@@ -169,6 +169,17 @@ export function newTab(opts: NewTabOptions = {}): RepeaterTab {
   return tab;
 }
 
+export function duplicateTab(id: string): RepeaterTab | undefined {
+  const source = repeaterTabs.value.find((t) => t.id === id);
+  if (!source) return undefined;
+  return newTab({
+    name: `${source.name} (copy)`,
+    raw: source.raw,
+    followRedirects: source.followRedirects,
+    ...(source.scheme !== undefined ? { scheme: source.scheme } : {}),
+  });
+}
+
 export function closeTab(id: string): void {
   const current = repeaterTabs.value;
   const idx = current.findIndex((t) => t.id === id);
@@ -264,8 +275,8 @@ function recordResult(tabId: string, sentRaw: string, result: RepeaterResultDto)
   if (updated) persistence.schedule();
 }
 
-export function sendActive(): boolean {
-  const tab = activeRepeaterTab();
+export function sendTab(id: string): boolean {
+  const tab = repeaterTabs.value.find((t) => t.id === id);
   if (!tab) return false;
   if (repeaterPendingIds.value.has(tab.id)) return false;
   persistence.flushPending();
@@ -290,6 +301,11 @@ export function sendActive(): boolean {
   send(payload);
   setTimeout(() => expireSend(sendId), SEND_TIMEOUT_MS);
   return true;
+}
+
+export function sendActive(): boolean {
+  const tab = activeRepeaterTab();
+  return tab ? sendTab(tab.id) : false;
 }
 
 /** A send with no answer for this long stops waiting; a late result is then ignored. */

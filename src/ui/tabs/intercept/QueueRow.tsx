@@ -30,6 +30,7 @@ type Props = {
   /** Some row is ticked, so aria-selected reports ticks instead of the cursor. */
   selecting: boolean;
   onPick: (e: MouseEvent, item: PausedItemDto) => void;
+  onContextMenu: (e: MouseEvent, item: PausedItemDto) => void;
   onToggle: (id: string) => void;
 };
 
@@ -45,6 +46,7 @@ export const QueueRow = memo(function QueueRow({
   checked,
   selecting,
   onPick,
+  onContextMenu,
   onToggle,
 }: Props) {
   return (
@@ -70,6 +72,7 @@ export const QueueRow = memo(function QueueRow({
         data-id={item.id}
         data-stage={item.stage}
         onClick={(e) => onPick(e, item)}
+        onContextMenu={(e) => onContextMenu(e, item)}
       >
         <span class={`stage ${item.stage}`}>{item.stage === "request" ? "REQ" : "RESP"}</span>
         <Pill kind="method" value={item.method} />

@@ -45,7 +45,7 @@ export const copyCurlAction: ActionDef = {
   icon: "⎘",
   group: "Copy",
   priority: 10,
-  surfaces: ["history-detail", "intercept-item", "repeater"],
+  surfaces: ["history-detail", "history-row", "intercept-item", "repeater"],
   testId: "copy-curl-button",
   enabled: (ctx) => {
     if (ctx.surface === "history-detail" || ctx.surface === "history-row") {

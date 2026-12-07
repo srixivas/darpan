@@ -15,7 +15,8 @@ export { isMacPlatform };
 export type ShortcutAction = "forward" | "forwardIntercept" | "drop" | "sendToRepeater";
 
 /** Selector matching open modals, convert results, and menus that block background shortcuts. */
-export const MODAL_OVERLAY_SELECTOR = ".modal-backdrop, .convert-result, .convert-menu";
+export const MODAL_OVERLAY_SELECTOR =
+  ".modal-backdrop, .convert-result, .convert-menu, .action-menu, .action-overflow-menu";
 
 export function isOverlayBlocked(root: Pick<ParentNode, "querySelector">): boolean {
   return root.querySelector(MODAL_OVERLAY_SELECTOR) !== null;

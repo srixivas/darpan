@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { COMPRESSED_NOT_LOADED } from "../../../shared/lazy-body";
 import type { PausedItemDto } from "../../../shared/dto";
 import {
+  COPY_URL_ACTION_ID,
   FORWARD_INTERCEPT_ACTION_ID,
   LOAD_BODY_ACTION_ID,
   SEND_TO_REPEATER_ACTION_ID,
@@ -9,11 +10,13 @@ import {
 } from "../../actions";
 import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
+import { ActionMenu } from "../../components/ActionMenu";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { Pill } from "../../components/Pill";
+import { useContextMenu } from "../../components/use-context-menu";
 import { useCopyActions } from "../../components/use-copy-actions";
 import { send } from "../../state/bg-client";
 import {
@@ -36,6 +39,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
   const [viewMode, setViewMode] = useState<"raw" | "params" | "credentials">("raw");
   const [highlightSpan, setHighlightSpan] = useState<HighlightSpan | null>(null);
   const copy = useCopyActions(item.id);
+  const detailMenu = useContextMenu<null>();
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
   const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
@@ -71,7 +75,12 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
   ) : undefined;
 
   return (
-    <section class="item-panel" data-testid="intercept-detail">
+    <section
+      class="item-panel"
+      data-testid="intercept-detail"
+      onContextMenu={(e) => detailMenu.handleContextMenu(null, e)}
+      onKeyDown={(e) => detailMenu.handleKeyDown(null, e)}
+    >
       <div class="pane-bar">
         <span class={`stage ${item.stage}`}>{isRequest ? "REQ" : "RESP"}</span>
         <Pill kind="method" value={item.method} />
@@ -205,7 +214,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         ariaLabel="Intercept item actions"
         testId="item-actions"
         className="item-actions"
-        excludeIds={[LOAD_BODY_ACTION_ID]}
+        excludeIds={[LOAD_BODY_ACTION_ID, COPY_URL_ACTION_ID]}
         filter={(a) => isRequest || a.id !== FORWARD_INTERCEPT_ACTION_ID}
         pinnedIds={[SEND_TO_REPEATER_ACTION_ID]}
         groupExtras={{
@@ -227,6 +236,19 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           ) : undefined
         }
       />
+      {detailMenu.menu && (
+        <ActionMenu
+          surface="intercept-item"
+          ctx={itemCtx}
+          anchor={detailMenu.menu.anchor}
+          ariaLabel="Intercept item actions"
+          testId="intercept-detail-context-menu"
+          excludeIds={[LOAD_BODY_ACTION_ID]}
+          filter={(a) => isRequest || a.id !== FORWARD_INTERCEPT_ACTION_ID}
+          returnFocusTo={detailMenu.menu.origin}
+          onClose={detailMenu.close}
+        />
+      )}
       {copy.modals}
     </section>
   );
