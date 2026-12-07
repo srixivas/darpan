@@ -7,6 +7,7 @@ import {
   type HistoryDetailActionCtx,
   type HistoryRowActionCtx,
 } from "../../actions";
+import { BundleDialog } from "../../components/BundleDialog";
 import { ActionMenu } from "../../components/ActionMenu";
 import { useContextMenu } from "../../components/use-context-menu";
 import { useCopyActions } from "../../components/use-copy-actions";
@@ -19,6 +20,7 @@ import {
   send,
   synced,
 } from "../../state/bg-client";
+import { bundleDialogFor } from "../../state/bundle-export";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
 import { historySummaries } from "../../state/history-store";
@@ -312,6 +314,14 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
         />
       )}
       {rowCopy.modals}
+      {bundleDialogFor.value !== null && (
+        <BundleDialog
+          selectedId={bundleDialogFor.value}
+          onClose={() => {
+            bundleDialogFor.value = null;
+          }}
+        />
+      )}
     </div>
   );
 }

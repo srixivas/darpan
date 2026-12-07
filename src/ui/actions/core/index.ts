@@ -4,6 +4,7 @@ import { COPY_CURL_ACTION_ID, copyCurlAction } from "./copy-curl";
 import { COPY_LLM_ACTION_ID, copyLlmAction, entryToLlmSource } from "./copy-llm";
 import { COPY_URL_ACTION_ID, copyUrlAction } from "./copy-url";
 import { DROP_ACTION_ID, dropAction } from "./drop";
+import { EXPORT_BUNDLE_ACTION_ID, exportBundleAction } from "./export-bundle";
 import { FORWARD_ACTION_ID, forwardAction } from "./forward";
 import { FORWARD_INTERCEPT_ACTION_ID, forwardInterceptAction } from "./forward-intercept";
 import {
@@ -59,6 +60,7 @@ export {
   DROP_ACTION_ID,
   DROP_MATCHING_ACTION_ID,
   DROP_SELECTED_ACTION_ID,
+  EXPORT_BUNDLE_ACTION_ID,
   FORWARD_ACTION_ID,
   FORWARD_ALL_ACTION_ID,
   FORWARD_INTERCEPT_ACTION_ID,
@@ -85,6 +87,7 @@ export {
   dropMatchingAction,
   dropSelectedAction,
   entryToLlmSource,
+  exportBundleAction,
   forwardAction,
   forwardAllAction,
   forwardInterceptAction,
@@ -119,6 +122,7 @@ export const CORE_ACTIONS: readonly ActionDef[] = [
   sendToRepeaterAction,
   copyCurlAction,
   copyLlmAction,
+  exportBundleAction,
   copyUrlAction,
   loadBodyAction,
   repeaterSendAction,

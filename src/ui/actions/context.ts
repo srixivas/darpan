@@ -20,6 +20,8 @@ export type CopyActionCallbacks = {
   readonly onCopyCurlResult?: (outcome: CopyCurlOutcome) => void;
   readonly onOpenLlmDialog?: (source: Extract<LlmSource, { ok: true }>) => void;
   readonly onCopyLlmError?: (error: string) => void;
+  /** Opens the export dialog on this History entry (the dialog also offers the filtered view). */
+  readonly onOpenBundleDialog?: (selectedId: number) => void;
 };
 
 export type HistoryNavigationDeps = {
