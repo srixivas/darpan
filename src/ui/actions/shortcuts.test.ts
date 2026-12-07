@@ -39,8 +39,10 @@ describe("actions/shortcuts single source of truth", () => {
     ]);
   });
 
-  it("checks modal backdrop, convert result, and convert menu in the overlay blocker guard", () => {
-    expect(MODAL_OVERLAY_SELECTOR).toBe(".modal-backdrop, .convert-result, .convert-menu");
+  it("checks modal backdrop, convert result, convert menu, and action menus in the overlay blocker guard", () => {
+    expect(MODAL_OVERLAY_SELECTOR).toBe(
+      ".modal-backdrop, .convert-result, .convert-menu, .action-menu, .action-overflow-menu",
+    );
     const withMenu = {
       querySelector: (sel: string) => (sel === MODAL_OVERLAY_SELECTOR ? ({} as Element) : null),
     };

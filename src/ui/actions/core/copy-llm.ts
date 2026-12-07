@@ -68,7 +68,7 @@ export const copyLlmAction: ActionDef = {
   icon: "✦",
   group: "Copy",
   priority: 20,
-  surfaces: ["history-detail", "intercept-item", "repeater"],
+  surfaces: ["history-detail", "history-row", "intercept-item", "repeater"],
   variant: "ai",
   testId: "copy-llm-button",
   enabled: (ctx) => {

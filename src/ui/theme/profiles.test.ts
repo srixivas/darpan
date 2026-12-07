@@ -81,6 +81,8 @@ const BUTTON_TEXT_PAIRS: [TokenName, TokenName][] = [
     [`btn-${v}-fg`, `btn-${v}-active`],
   ]),
   ["btn-disabled-fg", "btn-disabled-bg"],
+  ["btn-secondary-fg", "panel"],
+  ["btn-danger-fg", "panel"],
 ];
 
 const BUTTON_BORDER_PAIRS: [TokenName, TokenName][] = [

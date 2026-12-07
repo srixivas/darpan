@@ -53,6 +53,7 @@ button.tab,
 button.popup-recent-main,
 button.rep-subtab-btn,
 button.rep-subtab-action,
+.action-menu button,
 .convert-menu button,
 .convert-result button {
   box-shadow: none;
@@ -430,4 +431,127 @@ button kbd {
 .action-overflow-items button {
   width: 100%;
   justify-content: flex-start;
+}
+
+/* Shared grouped context menu (ActionMenu) */
+.action-menu {
+  min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--btn-secondary-border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--btn-secondary-fg);
+  box-shadow: 0 8px 24px var(--backdrop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.action-menu:focus {
+  outline: 2px solid var(--btn-focus);
+  outline-offset: -2px;
+}
+
+.action-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.action-menu-heading {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 3px 8px 2px;
+  user-select: none;
+}
+
+.action-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.action-menu-item {
+  width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--btn-secondary-fg);
+  text-align: left;
+  font-weight: 500;
+}
+
+.action-menu-item:not(:disabled):hover,
+.action-menu-item:not(:disabled):focus-visible {
+  background: var(--selected);
+  color: var(--text);
+  border-color: transparent;
+  outline: 2px solid var(--btn-focus);
+  outline-offset: -2px;
+}
+
+.action-menu-item.danger:not(:disabled),
+.action-menu-item[data-variant="danger"]:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--btn-danger-fg);
+}
+
+.action-menu-item.danger:not(:disabled):hover,
+.action-menu-item.danger:not(:disabled):focus-visible,
+.action-menu-item[data-variant="danger"]:not(:disabled):hover,
+.action-menu-item[data-variant="danger"]:not(:disabled):focus-visible {
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-fg);
+  border-color: var(--btn-danger-border);
+}
+
+.action-menu-item:disabled {
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-fg);
+  border: 1px dashed var(--btn-disabled-border);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.action-menu-icon {
+  flex: 0 0 14px;
+  text-align: center;
+  line-height: 1;
+}
+
+.action-menu-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.action-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-menu-reason {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--btn-disabled-fg);
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.action-menu-kbd {
+  flex: 0 0 auto;
+  margin-left: auto;
 }

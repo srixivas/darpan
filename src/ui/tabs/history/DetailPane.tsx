@@ -3,6 +3,7 @@ import { useMemo } from "preact/hooks";
 import type { HistoryEntryDto } from "../../../shared/dto";
 import {
   COPY_CURL_ACTION_ID,
+  COPY_URL_ACTION_ID,
   LOAD_BODY_ACTION_ID,
   SEND_TO_REPEATER_ACTION_ID,
   loadBodyAction,
@@ -10,11 +11,13 @@ import {
 } from "../../actions";
 import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
+import { ActionMenu } from "../../components/ActionMenu";
 import { AuthLine } from "../../components/AuthLine";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
 import { LongUrl } from "../../components/LongUrl";
 import { MessagePane } from "../../components/MessagePane";
+import { useContextMenu } from "../../components/use-context-menu";
 import { useCopyActions } from "../../components/use-copy-actions";
 import { buildMessageView } from "../../format/message-view";
 import { fetchEntry, history as historyStore } from "../../state/bg-client";
@@ -48,6 +51,7 @@ export function DetailPane({
   hiddenByFilter?: boolean;
 }) {
   const copy = useCopyActions(entry?.id ?? -1);
+  const detailMenu = useContextMenu<null>();
   const request = useMemo(
     () =>
       entry
@@ -104,7 +108,11 @@ export function DetailPane({
   ).filter((node) => node !== undefined && node !== null && node !== false);
 
   return (
-    <div class="detail">
+    <div
+      class="detail"
+      onContextMenu={(e) => detailMenu.handleContextMenu(null, e)}
+      onKeyDown={(e) => detailMenu.handleKeyDown(null, e)}
+    >
       <div class="detail-bar">
         <LongUrl key={entry.id} url={entry.request.url} testId="detail-url" />
         <ActionBar
@@ -112,7 +120,7 @@ export function DetailPane({
           ctx={detailCtx}
           ariaLabel="Request actions"
           testId="history-detail-actions"
-          excludeIds={[LOAD_BODY_ACTION_ID]}
+          excludeIds={[LOAD_BODY_ACTION_ID, COPY_URL_ACTION_ID]}
           pinnedIds={[SEND_TO_REPEATER_ACTION_ID, COPY_CURL_ACTION_ID]}
           groupExtras={{
             Copy: copy.controls,
@@ -150,6 +158,18 @@ export function DetailPane({
             ? `Failed: ${entry.error ?? "unknown error"}`
             : "No response yet"}
         </div>
+      )}
+      {detailMenu.menu && (
+        <ActionMenu
+          surface="history-detail"
+          ctx={detailCtx}
+          anchor={detailMenu.menu.anchor}
+          ariaLabel="Request detail actions"
+          testId="history-detail-context-menu"
+          excludeIds={[LOAD_BODY_ACTION_ID]}
+          returnFocusTo={detailMenu.menu.origin}
+          onClose={detailMenu.close}
+        />
       )}
     </div>
   );

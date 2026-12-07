@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import {
   SEND_TO_REPEATER_ACTION_ID,
   actionRegistry,
   isOverlayBlocked,
-  listActions,
   mac,
   type HistoryDetailActionCtx,
   type HistoryRowActionCtx,
 } from "../../actions";
-import { ActionButton } from "../../components/ActionButton";
+import { ActionMenu } from "../../components/ActionMenu";
+import { useContextMenu } from "../../components/use-context-menu";
+import { useCopyActions } from "../../components/use-copy-actions";
 import { ROW_HEIGHT, VirtualTable } from "../../components/VirtualTable";
 import {
   clearHistory,
@@ -64,11 +65,10 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const total = history.value.ids.length;
   // Local on purpose: remounting or changing layout must not re-open a stale drawer.
   const [open, dispatch] = useReducer(drawerReducer, false);
-  const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  const rowMenu = useContextMenu<number>();
+  const rowCopy = useCopyActions(rowMenu.menu?.data ?? -1);
   const listRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const restoreMenuFocusRef = useRef(false);
   const closeDrawer = () => dispatch({ type: "close" });
   useEffect(() => dispatch({ type: "layout", narrow }), [narrow]);
   useEffect(() => void loadTabColumn(), []);
@@ -93,41 +93,33 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const hidden = selected !== null && byId.has(selected) && !ids.includes(selected);
   const showDrawer = narrow && open && selected !== null && !hidden;
 
-  useLayoutEffect(() => {
-    if (contextMenu) {
-      menuRef.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
-      const menu = menuRef.current;
-      if (menu) {
-        const rect = menu.getBoundingClientRect();
-        const left = Math.max(8, Math.min(contextMenu.x, window.innerWidth - rect.width - 8));
-        const top = Math.max(8, Math.min(contextMenu.y, window.innerHeight - rect.height - 8));
-        menu.style.left = `${left}px`;
-        menu.style.top = `${top}px`;
-      }
-    } else if (restoreMenuFocusRef.current) {
-      restoreMenuFocusRef.current = false;
-      const list = listRef.current;
-      const rowId = selectedHistoryId.value;
-      const rowCell = () => list?.querySelector<HTMLElement>(`[data-id='${rowId}'] [tabindex='0']`);
-      if (rowCell()) rowCell()?.focus();
-      else {
-        const scroller = list?.querySelector<HTMLElement>("[role='rowgroup']");
-        scroller?.focus();
-        const index = rowId === null ? -1 : visibleIds.value.indexOf(rowId);
-        if (scroller && index >= 0) {
-          scroller.scrollTop = index * ROW_HEIGHT;
-          let attempts = 0;
-          const focusRevealedRow = (): void => {
-            if (listRef.current !== list || selectedHistoryId.value !== rowId) return;
-            const cell = rowCell();
-            if (cell) cell.focus();
-            else if (++attempts < 3) requestAnimationFrame(focusRevealedRow);
-          };
-          requestAnimationFrame(focusRevealedRow);
-        }
-      }
+  function restoreRowFocus(rowId: number, origin: HTMLElement | null): void {
+    if (origin?.isConnected) {
+      origin.focus();
+      return;
     }
-  }, [contextMenu]);
+    const list = listRef.current;
+    const rowCell = () => list?.querySelector<HTMLElement>(`[data-id='${rowId}'] [tabindex]`);
+    const existing = rowCell();
+    if (existing) {
+      existing.focus();
+      return;
+    }
+    const scroller = list?.querySelector<HTMLElement>("[role='rowgroup']");
+    scroller?.focus();
+    const index = visibleIds.value.indexOf(rowId);
+    if (scroller && index >= 0) {
+      scroller.scrollTop = index * ROW_HEIGHT;
+      let attempts = 0;
+      const focusRevealedRow = (): void => {
+        if (listRef.current !== list) return;
+        const cell = rowCell();
+        if (cell) cell.focus();
+        else if (++attempts < 3) requestAnimationFrame(focusRevealedRow);
+      };
+      requestAnimationFrame(focusRevealedRow);
+    }
+  }
 
   // The list sits behind the drawer: make it unreachable, and hand focus over and back. The
   // header stays live so the tabs and the Intercept controls work while a detail is open.
@@ -176,64 +168,6 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [detail]);
 
-  // A layout effect, not a passive one: the menu item is focused in a layout effect, so a key
-  // pressed the moment it takes focus must already find Escape handled.
-  useLayoutEffect(() => {
-    if (!contextMenu) return;
-    const onPointerDown = (e: PointerEvent): void => {
-      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
-      setContextMenu(null);
-    };
-    const onEscape = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        restoreMenuFocusRef.current = true;
-        setContextMenu(null);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onEscape, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onEscape, true);
-    };
-  }, [contextMenu]);
-
-  function openContextMenu(rowId: number, x: number, y: number): void {
-    select(rowId);
-    setContextMenu({ id: rowId, x, y });
-  }
-
-  function onRowKeyDown(rowId: number, e: KeyboardEvent): void {
-    if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
-    e.preventDefault();
-    const row = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-    const rect = row?.getBoundingClientRect();
-    openContextMenu(rowId, rect?.left ?? 8, rect?.bottom ?? 8);
-  }
-
-  function onMenuKeyDown(e: KeyboardEvent): void {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
-    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>(
-      "[role='menuitem']:not(:disabled)",
-    );
-    if (!items?.length) return;
-    const current = [...items].indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      e.key === "Home" || (e.key === "ArrowDown" && current < 0)
-        ? 0
-        : e.key === "End" || (e.key === "ArrowUp" && current < 0)
-          ? items.length - 1
-          : e.key === "ArrowDown"
-            ? (current + 1) % items.length
-            : e.key === "ArrowUp"
-              ? (current - 1 + items.length) % items.length
-              : e.key === "Home"
-                ? 0
-                : items.length - 1;
-    items[next]?.focus();
-  }
-
   const summary = id === null ? undefined : byId.get(id);
   // Fetch on selection and whenever the summary changes (e.g. the response arrived).
   useEffect(() => {
@@ -245,9 +179,10 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   hiddenRef.current = hidden;
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
 
-  const menuSummary = contextMenu ? byId.get(contextMenu.id) : undefined;
+  const menuRowId = rowMenu.menu?.data;
+  const menuSummary = menuRowId !== undefined ? byId.get(menuRowId) : undefined;
   const menuEntry =
-    contextMenu && loaded?.id === contextMenu.id && loaded.entry ? loaded.entry : undefined;
+    menuRowId !== undefined && loaded?.id === menuRowId && loaded.entry ? loaded.entry : undefined;
   const menuCtx: HistoryRowActionCtx | null = menuSummary
     ? {
         surface: "history-row",
@@ -257,9 +192,9 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
         fetchEntry,
         selectHistoryEntry: selectHistoryEntryFromAction,
         openTab: openPluginTab,
+        ...rowCopy.callbacks,
       }
     : null;
-  const rowActions = menuCtx ? listActions("history-row") : [];
 
   return (
     <div class="history" ref={rootRef}>
@@ -328,10 +263,11 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
                       dispatch({ type: "select", narrow });
                     }}
                     onContextMenu={(e) => {
-                      e.preventDefault();
-                      openContextMenu(rowId, e.clientX, e.clientY);
+                      const rowEl = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+                      const origin = rowEl?.querySelector<HTMLElement>("[tabindex]") ?? rowEl;
+                      rowMenu.handleContextMenu(rowId, e, { origin, allowSelection: true });
                     }}
-                    onKeyDown={(e) => onRowKeyDown(rowId, e)}
+                    onKeyDown={(e) => rowMenu.handleKeyDown(rowId, e, { allowSelection: true })}
                   />
                 ) : null;
               }}
@@ -361,37 +297,21 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       ) : (
         <DetailPane entry={id === null || hidden ? undefined : detail} hiddenByFilter={hidden} />
       )}
-      {contextMenu && menuCtx && (
-        <div
-          ref={menuRef}
-          class="convert-menu"
-          role="menu"
-          aria-label="History entry actions"
-          data-testid="history-context-menu"
-          onKeyDown={onMenuKeyDown}
-          style={{
-            position: "fixed",
-            left: `${contextMenu.x}px`,
-            top: `${contextMenu.y}px`,
-            zIndex: 1000,
+      {rowMenu.menu && menuCtx && (
+        <ActionMenu
+          surface="history-row"
+          ctx={menuCtx}
+          anchor={rowMenu.menu.anchor}
+          ariaLabel="History entry actions"
+          testId="history-context-menu"
+          itemTestIds={{ [SEND_TO_REPEATER_ACTION_ID]: "history-context-repeater" }}
+          onClose={rowMenu.close}
+          onRestoreFocus={() => {
+            if (rowMenu.menu) restoreRowFocus(rowMenu.menu.data, rowMenu.menu.origin);
           }}
-        >
-          {rowActions.map((a) => (
-            <ActionButton
-              key={a.id}
-              actionId={a.id}
-              ctx={menuCtx}
-              role="menuitem"
-              plain
-              showShortcutBadge={false}
-              {...(a.id === SEND_TO_REPEATER_ACTION_ID
-                ? { testId: "history-context-repeater" }
-                : {})}
-              onBeforeRun={() => setContextMenu(null)}
-            />
-          ))}
-        </div>
+        />
       )}
+      {rowCopy.modals}
     </div>
   );
 }

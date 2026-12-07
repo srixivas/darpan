@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { RepeaterTabActionCtx } from "../../actions";
+import { ActionMenu } from "../../components/ActionMenu";
+import { useContextMenu } from "../../components/use-context-menu";
+import { online } from "../../state/bg-client";
 import {
   activeRepeaterTabId,
   closeTab,
   newTab,
   renameTab,
+  repeaterPendingIds,
   repeaterTabs,
   selectTab,
   type RepeaterTab,
@@ -17,6 +22,7 @@ export function RepeaterSubTabs() {
   const effectiveActiveId = tabs.some((t) => t.id === activeId) ? activeId : (tabs[0]?.id ?? null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const tabMenu = useContextMenu<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const renameRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -64,7 +70,15 @@ export function RepeaterSubTabs() {
     setEditingId(null);
   }
 
-  function handleTabKeyDown(e: KeyboardEvent, index: number): void {
+  function handleTabKeyDown(e: KeyboardEvent, index: number, tab: RepeaterTab): void {
+    if (
+      tabMenu.handleKeyDown(tab.id, e, {
+        origin: tabRefs.current.get(tab.id) ?? null,
+        allowSelection: true,
+      })
+    ) {
+      return;
+    }
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
     if (tabs.length === 0) return;
     let nextIndex: number | null = null;
@@ -129,6 +143,12 @@ export function RepeaterSubTabs() {
               class={active ? "rep-subtab active" : "rep-subtab"}
               data-testid="repeater-subtab"
               data-tab-id={tab.id}
+              onContextMenu={(e) =>
+                tabMenu.handleContextMenu(tab.id, e, {
+                  origin: tabRefs.current.get(tab.id) ?? null,
+                  allowSelection: true,
+                })
+              }
             >
               <button
                 ref={(el) => {
@@ -142,7 +162,7 @@ export function RepeaterSubTabs() {
                 class="rep-subtab-btn"
                 onClick={() => selectTab(tab.id)}
                 onDblClick={() => startRename(tab, "tab")}
-                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                onKeyDown={(e) => handleTabKeyDown(e, index, tab)}
               >
                 <span class="rep-tab-num">{index + 1}</span>
                 <span class="rep-tab-name" title={tab.name}>
@@ -185,6 +205,29 @@ export function RepeaterSubTabs() {
       >
         + New Tab
       </button>
+      {tabMenu.menu &&
+        (() => {
+          const menuTab = tabs.find((t) => t.id === tabMenu.menu?.data);
+          if (!menuTab) return null;
+          const tabCtx: RepeaterTabActionCtx = {
+            surface: "repeater-tab",
+            tab: menuTab,
+            online: online.value,
+            sending: repeaterPendingIds.value.has(menuTab.id),
+            onRename: (t) => startRename(t, "tab"),
+          };
+          return (
+            <ActionMenu
+              surface="repeater-tab"
+              ctx={tabCtx}
+              anchor={tabMenu.menu.anchor}
+              ariaLabel="Repeater tab actions"
+              testId="repeater-tab-context-menu"
+              returnFocusTo={tabMenu.menu.origin}
+              onClose={tabMenu.close}
+            />
+          );
+        })()}
     </div>
   );
 }

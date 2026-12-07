@@ -73,6 +73,9 @@ export type RepeaterActionCtx = CopyActionCallbacks & {
 export type RepeaterTabActionCtx = {
   readonly surface: "repeater-tab";
   readonly tab: RepeaterTab;
+  readonly sending?: boolean;
+  readonly online?: boolean;
+  readonly onRename?: (tab: RepeaterTab) => void;
 };
 
 export type PopupQueueActionCtx = {
