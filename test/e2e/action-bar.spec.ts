@@ -97,6 +97,70 @@ test("ActionBar collapses secondary actions into grouped More menu at narrow sid
   await expect(more).toBeFocused();
 });
 
+test("Intercept queue ActionBar un-cramps at side-panel width and opens an unclipped fixed overflow menu", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await openTarget(context, `${server.url}/page`);
+  const ui = await openUi();
+  await ui.setViewportSize({ width: 380, height: 720 });
+  await attachAndOpenIntercept(ui, target);
+  await enableIntercept(ui, target);
+
+  const bar = ui.getByTestId("queue-bulk-actions");
+  await expect(bar).toHaveAttribute("data-mode", "narrow");
+
+  const forwardAll = bar.getByTestId("forward-all-button");
+  const more = bar.getByTestId("action-bar-more");
+  await expect(forwardAll).toBeVisible();
+  await expect(more).toBeVisible();
+
+  // Disabled Forward all uses the sunken dashed disabled border.
+  const disabledBorder = await forwardAll.evaluate((el) => getComputedStyle(el).borderTopStyle);
+  expect(disabledBorder).toBe("dashed");
+
+  // Only Forward all and More are inline; danger bulk actions move into overflow.
+  const forwardBox = await forwardAll.boundingBox();
+  const moreBox = await more.boundingBox();
+  if (!forwardBox || !moreBox) throw new Error("missing queue ActionBar button boxes");
+  expect(forwardBox.x).toBeGreaterThanOrEqual(0);
+  expect(forwardBox.x + forwardBox.width).toBeLessThanOrEqual(moreBox.x);
+  expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(380);
+
+  // Opening More shows a viewport-fixed menu that is not clipped by .queue or .queue-actions.
+  await more.click();
+  const menu = bar.getByTestId("action-bar-overflow-menu");
+  await expect(menu).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  if (!menuBox) throw new Error("missing queue overflow menu box");
+  expect(menuBox.height).toBeGreaterThan(60);
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(380);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(720);
+
+  const headings = await menu.locator(".action-overflow-heading").allTextContents();
+  expect(headings).toEqual(["Send", "Danger"]);
+
+  for (const id of ["forward-selected-button", "drop-selected-button"]) {
+    const item = menu.getByTestId(id);
+    await expect(item).toBeVisible();
+    const b = await item.boundingBox();
+    if (!b) throw new Error(`missing overflow item box for ${id}`);
+    expect(b.width).toBeGreaterThan(0);
+    expect(b.height).toBeGreaterThan(0);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(380);
+    expect(b.y + b.height).toBeLessThanOrEqual(720);
+  }
+
+  await ui.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+});
+
 test("Disabled actions keep full opacity, dashed border, title and aria-describedby reason", async ({
   context,
   server,

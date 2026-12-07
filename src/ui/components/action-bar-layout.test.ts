@@ -97,6 +97,24 @@ describe("partitionNarrowActions", () => {
     expect(overflow.map((a) => a.id)).toEqual(["copy-curl"]);
   });
 
+  it("moves danger actions to overflow when keepDangerInline is false", () => {
+    const actions = [
+      fakeAction("forward-all", "Send"),
+      fakeAction("forward-selected", "Send"),
+      fakeAction("forward-matching", "Send"),
+      fakeAction("drop-selected", "Danger", { danger: true }),
+      fakeAction("drop-matching", "Danger", { danger: true }),
+    ];
+    const { inline, overflow } = partitionNarrowActions(actions, new Set(["forward-all"]), false);
+    expect(inline.map((a) => a.id)).toEqual(["forward-all"]);
+    expect(overflow.map((a) => a.id)).toEqual([
+      "forward-selected",
+      "forward-matching",
+      "drop-selected",
+      "drop-matching",
+    ]);
+  });
+
   it("keeps the first action inline when no primary, danger, or pinned action exists", () => {
     const actions = [fakeAction("copy-curl", "Copy"), fakeAction("copy-llm", "Copy")];
     const { inline, overflow } = partitionNarrowActions(actions);

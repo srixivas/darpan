@@ -42,19 +42,20 @@ export function groupActions(actions: readonly EvaluatedAction[]): readonly Acti
   return buckets;
 }
 
-/** Splits actions into inline (primary, danger, pinned) and overflow (More menu) for narrow widths. */
+/** Splits actions into inline (primary, optionally danger, pinned) and overflow (More menu) for narrow widths. */
 export function partitionNarrowActions(
   actions: readonly EvaluatedAction[],
   pinnedIds?: ReadonlySet<string>,
+  keepDangerInline = true,
 ): NarrowPartition {
   const inline: EvaluatedAction[] = [];
   const overflow: EvaluatedAction[] = [];
 
   for (const action of actions) {
+    const isDanger = Boolean(action.danger) || action.group === "Danger";
     const isPinned =
       Boolean(action.primary) ||
-      Boolean(action.danger) ||
-      action.group === "Danger" ||
+      (keepDangerInline && isDanger) ||
       (pinnedIds?.has(action.id) ?? false);
     if (isPinned) {
       inline.push(action);

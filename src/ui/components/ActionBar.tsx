@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   actionRegistry,
   type ActionCtxBySurface,
@@ -17,7 +17,7 @@ import {
   rovingNextIndex,
   type ActionBarMode,
 } from "./action-bar-layout";
-import { claimActiveMenu } from "./action-menu-state";
+import { claimActiveMenu, MENU_EDGE_MARGIN } from "./action-menu-state";
 
 export type ActionBarItemProps = {
   readonly compact: boolean;
@@ -39,6 +39,7 @@ export type ActionBarProps<S extends ActionSurface> = {
   readonly excludeIds?: readonly string[];
   readonly filter?: (action: EvaluatedAction) => boolean;
   readonly pinnedIds?: readonly string[];
+  readonly keepDangerInline?: boolean;
   readonly groupExtras?: Partial<Record<ActionGroup, ComponentChildren>>;
   readonly renderAction?: (
     action: EvaluatedAction,
@@ -64,6 +65,7 @@ export function ActionBar<S extends ActionSurface>({
   excludeIds,
   filter,
   pinnedIds,
+  keepDangerInline = true,
   groupExtras,
   renderAction,
 }: ActionBarProps<S>) {
@@ -90,9 +92,9 @@ export function ActionBar<S extends ActionSurface>({
   const { inline, overflow } = useMemo(
     () =>
       isNarrow
-        ? partitionNarrowActions(allActions, pinnedSet)
+        ? partitionNarrowActions(allActions, pinnedSet, keepDangerInline)
         : { inline: allActions, overflow: [] as readonly EvaluatedAction[] },
-    [isNarrow, allActions, pinnedSet],
+    [isNarrow, allActions, pinnedSet, keepDangerInline],
   );
 
   const inlineBuckets = useMemo(() => groupActions(inline), [inline]);
@@ -119,6 +121,33 @@ export function ActionBar<S extends ActionSurface>({
     if (!hasOverflow && menuOpen) setMenuOpen(false);
   }, [hasOverflow, menuOpen]);
 
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const anchor = moreRef.current;
+    const menu = menuRef.current;
+    if (!anchor || !menu) return;
+    const gap = 4;
+    const margin = MENU_EDGE_MARGIN;
+    const rect = anchor.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const maxLeft = Math.max(margin, window.innerWidth - menuRect.width - margin);
+    const left = Math.max(margin, Math.min(rect.left, maxLeft));
+
+    const spaceBelow = window.innerHeight - rect.bottom - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    let top: number;
+    if (menuRect.height <= spaceBelow) {
+      top = rect.bottom + gap;
+    } else if (menuRect.height <= spaceAbove || spaceAbove > spaceBelow) {
+      top = Math.max(margin, rect.top - menuRect.height - gap);
+    } else {
+      const maxTop = Math.max(margin, window.innerHeight - menuRect.height - margin);
+      top = Math.max(margin, Math.min(rect.bottom + gap, maxTop));
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }, [menuOpen, overflow.length]);
+
   useEffect(() => {
     if (!menuOpen) return;
     const releaseActive = claimActiveMenu(() => setMenuOpen(false));
@@ -135,12 +164,22 @@ export function ActionBar<S extends ActionSurface>({
         moreRef.current?.focus();
       }
     };
+    const onResize = () => setMenuOpen(false);
+    const onScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && menuRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
     document.addEventListener("pointerdown", onDocPointerDown);
     document.addEventListener("keydown", onDocKeyDown);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       releaseActive();
       document.removeEventListener("pointerdown", onDocPointerDown);
       document.removeEventListener("keydown", onDocKeyDown);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [menuOpen]);
 
