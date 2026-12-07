@@ -8,7 +8,8 @@ Darpan is a Chrome (Manifest V3) extension for authorized web security testing: 
 request/response intercept, repeater, copy-as-curl and a live dashboard. Every request is sent by
 Chrome's own network stack through `chrome.debugger` and the Chrome DevTools Protocol (CDP), so the
 browser's TLS/HTTP2 fingerprint, cookies and connections are untouched. No proxy, no certificates,
-no native helper, and the extension never makes network calls of its own.
+no native helper, and the extension makes network calls of its own only from the opt-in AI assist
+plugin, only to the enabled provider, only after user confirmation.
 
 ## Stack
 

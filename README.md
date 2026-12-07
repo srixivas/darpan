@@ -292,7 +292,7 @@ Report vulnerabilities in Darpan itself through the process in [SECURITY.md](SEC
 Darpan does not collect, sell, or transmit user data.
 
 - **Local-only storage**: Captured HTTP history, intercept rules, repeater tabs, and settings are stored locally in your browser (`IndexedDB` and `chrome.storage`).
-- **No external network calls**: Darpan makes no network requests of its own and includes no analytics, tracking, or telemetry. All inspected or replayed requests run strictly through Chrome's own network stack on tabs you explicitly attach.
+- **No external network calls unless you opt in**: Darpan includes no analytics, tracking, or telemetry, and makes no network requests of its own except through the optional AI assist plugin. That plugin is off by default; once you turn it on for one provider (Anthropic, OpenAI, Gemini or OpenRouter, a third party that forwards to the model provider it selects), it sends a redacted prompt you have previewed to that provider only, and only when you click Send. All inspected or replayed requests run strictly through Chrome's own network stack on tabs you explicitly attach.
 - **Redaction on copy and export**: Credentials (Authorization, cookies, token headers and query params) are redacted by default when you copy as curl or export; you must opt in to include secrets.
 - **No remote code**: All extension scripts and assets are bundled locally in the extension package.
 - **User control**: You can clear stored history and extension data at any time from the UI or Chrome's extension storage settings.
