@@ -117,7 +117,7 @@ test.describe("demo recording", () => {
     await target.bringToFront();
 
     const say = (text: string) =>
-      caption.evaluate((t) => void (document.getElementById("cap")!.textContent = t), text);
+      caption.evaluate((t) => void document.querySelector("#cap")?.replaceChildren(t), text);
 
     // Every tick captures the three pages together, with real timestamps for faithful playback.
     const shots: { n: string; at: number }[] = [];
