@@ -7,6 +7,7 @@ export const forwardInterceptAction: ActionDef = {
   id: FORWARD_INTERCEPT_ACTION_ID,
   label: "Forward + intercept response",
   description: "Forward, then pause the response to edit it",
+  icon: "⏭",
   group: "Send",
   priority: 20,
   shortcut: {

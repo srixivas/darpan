@@ -143,3 +143,48 @@ test("status pill text stays readable across light, dark, high contrast and mono
     expect(contrastRatio(foreground, background), id).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test("button variants and disabled buttons meet WCAG AA contrast across all 7 profiles", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const target = await context.newPage();
+  await target.goto(`${server.url}/page`);
+  const ui = await openUi();
+  await attachTo(ui, target);
+  await target.reload();
+  await historyRow(ui, "/page").click();
+  await ui.getByTestId("send-to-repeater").click();
+
+  const allProfiles = [
+    "darpan-dark",
+    "light",
+    "dracula",
+    "monochrome",
+    "solarized-dark",
+    "solarized-light",
+    "high-contrast",
+  ] as const;
+
+  for (const id of allProfiles) {
+    await pick(ui, id);
+    await ui.getByTestId("tab-repeater").click();
+    const checks: [string, Locator][] = [
+      ["primary", ui.getByTestId("repeater-send")],
+      ["secondary", ui.getByTestId("copy-curl-button")],
+      ["ai", ui.getByTestId("copy-llm-button")],
+      ["disabled", ui.getByTestId("repeater-back")],
+    ];
+    for (const [label, loc] of checks) {
+      await expect(loc).toBeVisible();
+      const [fg, bg] = await pillColors(loc);
+      expect(contrastRatio(fg, bg), `${id} ${label}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const disabledStyle = await ui.getByTestId("repeater-back").evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { opacity: s.opacity, borderStyle: s.borderTopStyle };
+    });
+    expect(disabledStyle, `${id} disabled style`).toEqual({ opacity: "1", borderStyle: "dashed" });
+  }
+});

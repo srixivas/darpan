@@ -1,14 +1,11 @@
 import {
-  PASTE_CURL_ACTION_ID,
-  REPEATER_BACK_ACTION_ID,
-  REPEATER_FORWARD_ACTION_ID,
+  COPY_CURL_ACTION_ID,
   REPEATER_SEND_ACTION_ID,
-  listActions,
   type RepeaterActionCtx,
 } from "../../actions";
+import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
-import { CopyCurlButton } from "../../components/CopyCurlButton";
-import { CopyForLlm } from "../../components/CopyForLlm";
+import { useCopyActions } from "../../components/use-copy-actions";
 import { online, session } from "../../state/bg-client";
 import { setFollowRedirects, type RepeaterTab } from "../../state/repeater-store";
 
@@ -26,6 +23,7 @@ type Props = {
 };
 
 export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
+  const copy = useCopyActions(tab.id);
   const repCtx: RepeaterActionCtx = {
     surface: "repeater",
     tab,
@@ -33,41 +31,56 @@ export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
     online: online.value,
     scheme: inferScheme(tab),
     onOpenPasteCurl,
+    ...copy.callbacks,
   };
-  const pluginActions = listActions("repeater").filter((a) => !a.core);
+
+  const followControl = (
+    <label class="rep-follow action-checkbox">
+      <input
+        type="checkbox"
+        data-testid="repeater-follow-redirects"
+        checked={tab.followRedirects}
+        onChange={(e) => setFollowRedirects(tab.id, e.currentTarget.checked)}
+      />
+      <span>Follow redirects</span>
+    </label>
+  );
+
+  const historyPos =
+    tab.history.length > 0 ? (
+      <span class="rep-history-pos" data-testid="repeater-history-pos">
+        {tab.cursor + 1}/{tab.history.length}
+      </span>
+    ) : undefined;
 
   return (
-    <div class="rep-controls">
-      <ActionButton
-        actionId={REPEATER_SEND_ACTION_ID}
+    <>
+      <ActionBar
+        surface="repeater"
         ctx={repCtx}
-        ariaBusy={sending}
-        showShortcutBadge={!sending}
+        ariaLabel="Repeater actions"
+        testId="repeater-controls"
+        className="rep-controls"
+        pinnedIds={[COPY_CURL_ACTION_ID]}
+        groupExtras={{
+          Send: followControl,
+          Copy: copy.controls,
+          ...(historyPos !== undefined ? { Inspect: historyPos } : {}),
+        }}
+        renderAction={(action, props) =>
+          action.id === REPEATER_SEND_ACTION_ID ? (
+            <ActionButton
+              key={action.id}
+              actionId={action.id}
+              ctx={repCtx}
+              tabIndex={props.tabIndex}
+              ariaBusy={sending}
+              showShortcutBadge={!sending}
+            />
+          ) : undefined
+        }
       />
-      <div class="rep-history-nav">
-        <ActionButton actionId={REPEATER_BACK_ACTION_ID} ctx={repCtx} />
-        <ActionButton actionId={REPEATER_FORWARD_ACTION_ID} ctx={repCtx} />
-        {tab.history.length > 0 && (
-          <span class="rep-history-pos" data-testid="repeater-history-pos">
-            {tab.cursor + 1}/{tab.history.length}
-          </span>
-        )}
-      </div>
-      <label class="rep-follow">
-        <input
-          type="checkbox"
-          data-testid="repeater-follow-redirects"
-          checked={tab.followRedirects}
-          onChange={(e) => setFollowRedirects(tab.id, e.currentTarget.checked)}
-        />{" "}
-        Follow redirects
-      </label>
-      <ActionButton actionId={PASTE_CURL_ACTION_ID} ctx={repCtx} />
-      <CopyCurlButton key={tab.id} ctx={repCtx} />
-      <CopyForLlm key={`llm-${tab.id}`} ctx={repCtx} />
-      {pluginActions.map((a) => (
-        <ActionButton key={a.id} actionId={a.id} ctx={repCtx} />
-      ))}
-    </div>
+      {copy.modals}
+    </>
   );
 }

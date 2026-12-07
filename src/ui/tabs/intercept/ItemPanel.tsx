@@ -2,22 +2,19 @@ import { useEffect, useState } from "preact/hooks";
 import { COMPRESSED_NOT_LOADED } from "../../../shared/lazy-body";
 import type { PausedItemDto } from "../../../shared/dto";
 import {
-  DROP_ACTION_ID,
-  FORWARD_ACTION_ID,
   FORWARD_INTERCEPT_ACTION_ID,
   LOAD_BODY_ACTION_ID,
   SEND_TO_REPEATER_ACTION_ID,
-  listActions,
   type InterceptItemActionCtx,
 } from "../../actions";
+import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
-import { CopyCurlButton } from "../../components/CopyCurlButton";
-import { CopyForLlm } from "../../components/CopyForLlm";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
 import { Pill } from "../../components/Pill";
+import { useCopyActions } from "../../components/use-copy-actions";
 import { send } from "../../state/bg-client";
 import {
   drafts,
@@ -38,6 +35,7 @@ import { RawEditor } from "./RawEditor";
 export function ItemPanel({ item }: { item: PausedItemDto }) {
   const [viewMode, setViewMode] = useState<"raw" | "params" | "credentials">("raw");
   const [highlightSpan, setHighlightSpan] = useState<HighlightSpan | null>(null);
+  const copy = useCopyActions(item.id);
   const edited = isEdited(drafts.value, item);
   const isRequest = item.stage === "request";
   const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
@@ -53,8 +51,24 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
     canAct: true,
     interceptResponse: !responsesOff && wantResponse.value.has(item.id),
     responsesOff,
+    ...copy.callbacks,
   };
-  const pluginActions = listActions("intercept-item").filter((a) => !a.core);
+
+  const interceptResponseControl = isRequest ? (
+    <label
+      class="action-checkbox"
+      title={responsesOff ? "Response interception is Off; choose Marked only or All" : undefined}
+    >
+      <input
+        type="checkbox"
+        data-testid="intercept-response-checkbox"
+        disabled={responsesOff}
+        checked={!responsesOff && wantResponse.value.has(item.id)}
+        onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
+      />
+      <span>Intercept response to this request</span>
+    </label>
+  ) : undefined;
 
   return (
     <section class="item-panel" data-testid="intercept-detail">
@@ -185,41 +199,35 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
           onChange={(text) => (drafts.value = setDraft(drafts.value, item, text, original))}
         />
       )}
-      <div class="item-actions" data-testid="item-actions">
-        <div class="item-actions-main">
-          <ActionButton actionId={FORWARD_ACTION_ID} ctx={itemCtx} />
-          <ActionButton actionId={DROP_ACTION_ID} ctx={itemCtx} />
-        </div>
-        <div class="item-actions-extra">
-          {isRequest && (
-            <label
-              title={
-                responsesOff ? "Response interception is Off; choose Marked only or All" : undefined
-              }
-            >
-              <input
-                type="checkbox"
-                data-testid="intercept-response-checkbox"
-                disabled={responsesOff}
-                checked={!responsesOff && wantResponse.value.has(item.id)}
-                onChange={() => (wantResponse.value = toggleId(wantResponse.value, item.id))}
-              />{" "}
-              Intercept response to this request
-            </label>
-          )}
-          {isRequest && <ActionButton actionId={FORWARD_INTERCEPT_ACTION_ID} ctx={itemCtx} />}
-          <CopyCurlButton key={item.id} ctx={itemCtx} />
-          <CopyForLlm key={`llm-${item.id}`} ctx={itemCtx} />
-          <ActionButton
-            actionId={SEND_TO_REPEATER_ACTION_ID}
-            ctx={itemCtx}
-            showShortcutBadge={isRequest}
-          />
-          {pluginActions.map((a) => (
-            <ActionButton key={a.id} actionId={a.id} ctx={itemCtx} />
-          ))}
-        </div>
-      </div>
+      <ActionBar
+        surface="intercept-item"
+        ctx={itemCtx}
+        ariaLabel="Intercept item actions"
+        testId="item-actions"
+        className="item-actions"
+        excludeIds={[LOAD_BODY_ACTION_ID]}
+        filter={(a) => isRequest || a.id !== FORWARD_INTERCEPT_ACTION_ID}
+        pinnedIds={[SEND_TO_REPEATER_ACTION_ID]}
+        groupExtras={{
+          ...(interceptResponseControl !== undefined ? { Send: interceptResponseControl } : {}),
+          Copy: copy.controls,
+        }}
+        renderAction={(action, props) =>
+          action.id === SEND_TO_REPEATER_ACTION_ID ? (
+            <ActionButton
+              key={action.id}
+              actionId={action.id}
+              ctx={itemCtx}
+              compact={props.compact}
+              tabIndex={props.tabIndex}
+              showShortcutBadge={isRequest}
+              {...(props.role !== undefined ? { role: props.role } : {})}
+              {...(props.onBeforeRun !== undefined ? { onBeforeRun: props.onBeforeRun } : {})}
+            />
+          ) : undefined
+        }
+      />
+      {copy.modals}
     </section>
   );
 }

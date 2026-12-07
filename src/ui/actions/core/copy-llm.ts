@@ -65,9 +65,11 @@ async function resolveLlmSource(ctx: ActionCtx): Promise<LlmSource | null> {
 export const copyLlmAction: ActionDef = {
   id: COPY_LLM_ACTION_ID,
   label: "Copy for LLM",
+  icon: "✦",
   group: "Copy",
   priority: 20,
   surfaces: ["history-detail", "intercept-item", "repeater"],
+  variant: "ai",
   testId: "copy-llm-button",
   enabled: (ctx) => {
     if (ctx.surface === "history-detail" || ctx.surface === "history-row") {

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { PausedItemDto } from "../../shared/dto";
 import {
   copyCurlAction,
+  copyLlmAction,
   dropAction,
   forwardAction,
   forwardAllAction,
   forwardInterceptAction,
+  loadBodyAction,
   sendToRepeaterAction,
   type InterceptItemActionCtx,
   type InterceptQueueActionCtx,
@@ -37,39 +39,55 @@ const itemCtx: InterceptItemActionCtx = {
 };
 
 describe("computeActionButtonProps", () => {
-  it("derives primary/danger/secondary classes, testId, shortcut badge, aria-keyshortcuts, and title when enabled", () => {
+  it("derives semantic variant classes, icon, testId, shortcut badge, aria-keyshortcuts, and title", () => {
     const fwd = computeActionButtonProps(forwardAction, itemCtx, { isMac: true });
     expect(fwd).toEqual({
       label: "Forward",
+      icon: "▶",
+      variant: "primary",
       disabled: false,
+      disabledReason: undefined,
       title: "Forward (⌘↵)",
       ariaKeyShortcuts: "Meta+Enter",
       shortcutText: "⌘↵",
-      className: "primary",
+      className: "action-btn primary",
       testId: "forward-button",
     });
 
     const drp = computeActionButtonProps(dropAction, itemCtx, { isMac: false });
     expect(drp).toEqual({
       label: "Drop",
+      icon: "✕",
+      variant: "danger",
       disabled: false,
+      disabledReason: undefined,
       title: "Drop (Ctrl+D)",
       ariaKeyShortcuts: "Control+D",
       shortcutText: "Ctrl+D",
-      className: "danger",
+      className: "action-btn danger",
       testId: "drop-button",
     });
 
     const rep = computeActionButtonProps(sendToRepeaterAction, itemCtx, { isMac: true });
-    expect(rep.className).toBe("secondary");
+    expect(rep.variant).toBe("secondary");
+    expect(rep.className).toBe("action-btn secondary");
     expect(rep.title).toBe("Send to Repeater (⌘R)");
     expect(rep.ariaKeyShortcuts).toBe("Meta+R");
+
+    const llm = computeActionButtonProps(copyLlmAction, itemCtx, { isMac: true });
+    expect(llm.variant).toBe("ai");
+    expect(llm.className).toBe("action-btn ai");
+
+    const load = computeActionButtonProps(loadBodyAction, itemCtx, { isMac: true });
+    expect(load.variant).toBe("inspect");
+    expect(load.className).toBe("action-btn inspect");
   });
 
-  it("exposes disabled reason in title and suppresses aria-keyshortcuts when disabled", () => {
+  it("exposes disabledReason for aria-describedby and title, and suppresses aria-keyshortcuts", () => {
     const offCtx: InterceptItemActionCtx = { ...itemCtx, responsesOff: true };
     const fwdInt = computeActionButtonProps(forwardInterceptAction, offCtx, { isMac: true });
     expect(fwdInt.disabled).toBe(true);
+    expect(fwdInt.disabledReason).toBe("Response interception is Off; choose Marked only or All");
     expect(fwdInt.title).toBe("Response interception is Off; choose Marked only or All");
     expect(fwdInt.ariaKeyShortcuts).toBeUndefined();
     expect(fwdInt.shortcutText).toBe("⌘⇧↵");
@@ -80,10 +98,11 @@ describe("computeActionButtonProps", () => {
     };
     const copyCurl = computeActionButtonProps(copyCurlAction, respCtx, { isMac: true });
     expect(copyCurl.disabled).toBe(true);
+    expect(copyCurl.disabledReason).toBe("Only requests can be copied as cURL");
     expect(copyCurl.title).toBe("Only requests can be copied as cURL");
   });
 
-  it("supports plain styling, extra className, testId override, and hiding shortcut badges", () => {
+  it("supports plain styling, compact mode, extra className, testId override, and hiding shortcut badges", () => {
     const popupFwd = computeActionButtonProps(forwardAction, itemCtx, {
       isMac: true,
       plain: true,
@@ -91,6 +110,18 @@ describe("computeActionButtonProps", () => {
     });
     expect(popupFwd.className).toBeUndefined();
     expect(popupFwd.testId).toBe("popup-forward");
+
+    const compactSecondary = computeActionButtonProps(copyCurlAction, itemCtx, {
+      isMac: true,
+      compact: true,
+    });
+    expect(compactSecondary.className).toBe("action-btn secondary action-btn-compact");
+
+    const compactPrimary = computeActionButtonProps(forwardAction, itemCtx, {
+      isMac: true,
+      compact: true,
+    });
+    expect(compactPrimary.className).toBe("action-btn primary");
 
     const queueCtx: InterceptQueueActionCtx = {
       surface: "intercept-queue",
@@ -105,7 +136,7 @@ describe("computeActionButtonProps", () => {
       className: "bulk-all",
       showShortcutBadge: false,
     });
-    expect(bulkAll.className).toBe("secondary bulk-all");
+    expect(bulkAll.className).toBe("action-btn secondary bulk-all");
     expect(bulkAll.label).toBe("Forward all (4)");
     expect(bulkAll.shortcutText).toBeUndefined();
   });

@@ -1,4 +1,5 @@
 import { DROP_ACTION_ID, FORWARD_ACTION_ID, type PopupQueueActionCtx } from "../actions";
+import { ActionBar } from "../components/ActionBar";
 import { ActionButton } from "../components/ActionButton";
 import { Pill } from "../components/Pill";
 import { noteUserSelection } from "../state/action-guard";
@@ -71,13 +72,27 @@ export function PopupQueue() {
               {item.url}
             </span>
             {editedElsewhere(drafts.peek(), item) && <EditedElsewhereMark />}
-            <ActionButton
-              actionId={FORWARD_ACTION_ID}
+            <ActionBar
+              surface="popup-queue"
               ctx={popupCtx}
-              plain
-              testId="popup-forward"
+              ariaLabel={`Actions for ${item.method} ${item.url}`}
+              mode="wide"
+              compact
+              renderAction={(action, props) => (
+                <ActionButton
+                  key={action.id}
+                  actionId={action.id}
+                  ctx={popupCtx}
+                  tabIndex={props.tabIndex}
+                  showShortcutBadge={false}
+                  {...(action.id === FORWARD_ACTION_ID
+                    ? { testId: "popup-forward" }
+                    : action.id === DROP_ACTION_ID
+                      ? { testId: "popup-drop" }
+                      : {})}
+                />
+              )}
             />
-            <ActionButton actionId={DROP_ACTION_ID} ctx={popupCtx} plain testId="popup-drop" />
           </div>
         );
       })}

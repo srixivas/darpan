@@ -8,6 +8,7 @@ export const SEND_TO_REPEATER_ACTION_ID = "send-to-repeater";
 export const sendToRepeaterAction: ActionDef = {
   id: SEND_TO_REPEATER_ACTION_ID,
   label: "Send to Repeater",
+  icon: "↻",
   group: "Send",
   priority: 30,
   shortcut: {

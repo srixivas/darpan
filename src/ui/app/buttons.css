@@ -1,0 +1,433 @@
+/* Shared semantic button tokens, tactile states, and responsive grouped ActionBar. */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Base tactile button styling across all surfaces */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-fg);
+  border: 1px solid var(--btn-secondary-border);
+  border-radius: 4px;
+  font: inherit;
+  line-height: 1.3;
+  padding: 3px 9px;
+  cursor: pointer;
+  box-shadow: 0 1px 1px var(--backdrop);
+  transition:
+    background-color 0.1s ease,
+    border-color 0.1s ease,
+    transform 0.05s ease;
+}
+
+button:not(:disabled):hover {
+  background: var(--btn-secondary-hover);
+}
+
+button:not(:disabled):active {
+  background: var(--btn-secondary-active);
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--btn-focus);
+  outline-offset: 2px;
+}
+
+/* Keep tab and chrome-less buttons flat */
+button.tab,
+button.popup-recent-main,
+button.rep-subtab-btn,
+button.rep-subtab-action,
+.convert-menu button,
+.convert-result button {
+  box-shadow: none;
+  transform: none;
+}
+
+/* Semantic variants */
+button.primary,
+button[data-variant="primary"] {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-border);
+  font-weight: 600;
+}
+
+button.primary:not(:disabled):hover,
+button[data-variant="primary"]:not(:disabled):hover {
+  background: var(--btn-primary-hover);
+}
+
+button.primary:not(:disabled):active,
+button[data-variant="primary"]:not(:disabled):active {
+  background: var(--btn-primary-active);
+}
+
+button.secondary,
+button[data-variant="secondary"] {
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-fg);
+  border-color: var(--btn-secondary-border);
+}
+
+button.secondary:not(:disabled):hover,
+button[data-variant="secondary"]:not(:disabled):hover {
+  background: var(--btn-secondary-hover);
+}
+
+button.secondary:not(:disabled):active,
+button[data-variant="secondary"]:not(:disabled):active {
+  background: var(--btn-secondary-active);
+}
+
+button.ghost,
+button[data-variant="ghost"] {
+  background: var(--btn-ghost-bg);
+  color: var(--btn-ghost-fg);
+  border-color: var(--btn-ghost-border);
+  box-shadow: none;
+}
+
+button.ghost:not(:disabled):hover,
+button[data-variant="ghost"]:not(:disabled):hover {
+  background: var(--btn-ghost-hover);
+}
+
+button.ghost:not(:disabled):active,
+button[data-variant="ghost"]:not(:disabled):active {
+  background: var(--btn-ghost-active);
+}
+
+button.inspect,
+button[data-variant="inspect"] {
+  background: var(--btn-inspect-bg);
+  color: var(--btn-inspect-fg);
+  border-color: var(--btn-inspect-border);
+}
+
+button.inspect:not(:disabled):hover,
+button[data-variant="inspect"]:not(:disabled):hover {
+  background: var(--btn-inspect-hover);
+}
+
+button.inspect:not(:disabled):active,
+button[data-variant="inspect"]:not(:disabled):active {
+  background: var(--btn-inspect-active);
+}
+
+button.ai,
+button[data-variant="ai"] {
+  background: var(--btn-ai-bg);
+  color: var(--btn-ai-fg);
+  border-color: var(--btn-ai-border);
+}
+
+button.ai:not(:disabled):hover,
+button[data-variant="ai"]:not(:disabled):hover {
+  background: var(--btn-ai-hover);
+}
+
+button.ai:not(:disabled):active,
+button[data-variant="ai"]:not(:disabled):active {
+  background: var(--btn-ai-active);
+}
+
+button.danger,
+button[data-variant="danger"] {
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-fg);
+  border-color: var(--btn-danger-border);
+  font-weight: 600;
+}
+
+button.danger:not(:disabled):hover,
+button[data-variant="danger"]:not(:disabled):hover {
+  background: var(--btn-danger-hover);
+}
+
+button.danger:not(:disabled):active,
+button[data-variant="danger"]:not(:disabled):active {
+  background: var(--btn-danger-active);
+}
+
+/* Sunken, flat, dashed disabled state with full opacity for >= 4.5:1 legibility */
+button:disabled {
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-fg);
+  border: 1px dashed var(--btn-disabled-border);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+button kbd {
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.3;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.action-icon {
+  display: inline-block;
+  line-height: 1;
+  font-size: 0.95em;
+}
+
+/* Compact icon-only mode for non-primary/non-danger buttons in medium/narrow bars */
+.action-btn-compact .action-label,
+.action-btn-compact kbd {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.action-btn-compact {
+  padding: 3px 7px;
+}
+
+/* Non-hue border weight/style cues for monochrome and high-contrast profiles */
+:root[data-theme="monochrome"] button.primary,
+:root[data-theme="high-contrast"] button.primary {
+  border-width: 2px;
+  border-style: solid;
+  font-weight: 700;
+}
+
+:root[data-theme="monochrome"] button.inspect,
+:root[data-theme="high-contrast"] button.inspect {
+  border-width: 2px;
+  border-style: dotted;
+}
+
+:root[data-theme="monochrome"] button.ai,
+:root[data-theme="high-contrast"] button.ai {
+  border-width: 3px;
+  border-style: double;
+}
+
+:root[data-theme="monochrome"] button.danger,
+:root[data-theme="high-contrast"] button.danger {
+  border-width: 2px;
+  border-style: solid;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+:root[data-theme="monochrome"] button:disabled,
+:root[data-theme="high-contrast"] button:disabled {
+  border-width: 1px;
+  border-style: dashed;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+
+  button:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* Grouped responsive ActionBar */
+.action-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 6px 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.action-bar-main {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.action-bar-narrow {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.action-bar-narrow .action-bar-main {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.action-bar-compact {
+  width: auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.action-bar-compact .action-bar-main {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 6px 3px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+}
+
+.action-bar-compact .action-group,
+.action-bar-narrow .action-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.action-group-label {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.1;
+  user-select: none;
+}
+
+.action-group-items {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.action-bar-narrow .action-group-items,
+.action-bar-compact .action-group-items {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.action-group-danger {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border-color: var(--btn-danger-border);
+}
+
+.action-bar-compact .action-group-danger {
+  margin-left: 4px;
+}
+
+.action-bar button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.action-inline-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.action-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Overflow menu in narrow mode */
+.action-overflow-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.action-overflow-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 220px;
+  max-width: min(320px, 90vw);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--backdrop);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Open upward when anchored at the bottom of the intercept item panel */
+.item-actions .action-overflow-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.action-overflow-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.action-overflow-heading {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 2px;
+}
+
+.action-overflow-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.action-overflow-items button {
+  width: 100%;
+  justify-content: flex-start;
+}

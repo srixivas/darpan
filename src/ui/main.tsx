@@ -3,6 +3,7 @@ import { App } from "./app/App";
 import "./theme/tokens.css";
 import "./theme/mono.css";
 import "./app/base.css";
+import "./app/buttons.css";
 import "./app/history.css";
 import "./app/detail.css";
 import "./app/modal.css";

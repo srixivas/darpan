@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
-import {
-  DROP_MATCHING_ACTION_ID,
-  DROP_SELECTED_ACTION_ID,
-  FORWARD_ALL_ACTION_ID,
-  FORWARD_MATCHING_ACTION_ID,
-  FORWARD_SELECTED_ACTION_ID,
-  type InterceptQueueActionCtx,
-} from "../../actions";
+import { FORWARD_ALL_ACTION_ID, type InterceptQueueActionCtx } from "../../actions";
+import { ActionBar } from "../../components/ActionBar";
 import { ActionButton } from "../../components/ActionButton";
 import { nextView, type ViewState } from "../../components/virtual-window";
 import { noteUserSelection } from "../../state/action-guard";
@@ -117,16 +111,30 @@ export function QueueList() {
         value={filterText.value}
         onInput={(e) => setFilter(e.currentTarget.value)}
       />
-      <div class="queue-actions" data-testid="queue-bulk-actions" aria-label="Queue actions">
-        <ActionButton actionId={FORWARD_ALL_ACTION_ID} ctx={queueCtx} className="bulk-all">
-          <span>Forward all ({total})</span>
-          <small>Stops request interception</small>
-        </ActionButton>
-        <ActionButton actionId={FORWARD_SELECTED_ACTION_ID} ctx={queueCtx} />
-        <ActionButton actionId={DROP_SELECTED_ACTION_ID} ctx={queueCtx} />
-        <ActionButton actionId={FORWARD_MATCHING_ACTION_ID} ctx={queueCtx} />
-        <ActionButton actionId={DROP_MATCHING_ACTION_ID} ctx={queueCtx} />
-      </div>
+      <ActionBar
+        surface="intercept-queue"
+        ctx={queueCtx}
+        ariaLabel="Queue actions"
+        testId="queue-bulk-actions"
+        className="queue-actions"
+        compact
+        pinnedIds={[FORWARD_ALL_ACTION_ID]}
+        renderAction={(action, props) =>
+          action.id === FORWARD_ALL_ACTION_ID ? (
+            <ActionButton
+              key={action.id}
+              actionId={action.id}
+              ctx={queueCtx}
+              className="bulk-all"
+              tabIndex={props.tabIndex}
+              showShortcutBadge={false}
+            >
+              <span>Forward all ({total})</span>
+              <small>Stops request interception</small>
+            </ActionButton>
+          ) : undefined
+        }
+      />
       {total === 0 && <div class="detail-empty">Nothing paused</div>}
       {total > 0 && shown.length === 0 && (
         <div class="detail-empty" data-testid="hidden-by-filter">

@@ -5,6 +5,7 @@ export const PASTE_CURL_ACTION_ID = "repeater.pasteCurl";
 export const pasteCurlAction: ActionDef = {
   id: PASTE_CURL_ACTION_ID,
   label: "Paste cURL",
+  icon: "⎗",
   group: "Edit",
   priority: 10,
   surfaces: ["repeater"],

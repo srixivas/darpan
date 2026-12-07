@@ -6,6 +6,7 @@ export const FORWARD_ACTION_ID = "intercept.forward";
 export const forwardAction: ActionDef = {
   id: FORWARD_ACTION_ID,
   label: "Forward",
+  icon: "▶",
   group: "Send",
   priority: 10,
   shortcut: {
