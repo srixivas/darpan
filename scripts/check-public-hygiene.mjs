@@ -2,7 +2,7 @@
 // in shipped code, forbidden paths, manifest drift, foreign lockfile registries or oversized files.
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PERMISSIONS = ["debugger", "storage", "tabs", "unlimitedStorage", "sidePanel"];
@@ -100,6 +100,27 @@ export function checkRegistry(text) {
     : ["src/extensions/index.ts: PLUGINS must be an empty array"];
 }
 
+// The service worker never loads the AI plugin or the UI registry: provider calls stay in pages.
+const BACKGROUND_FILE = /^src\/background\/.*\.(ts|tsx|js|mjs)$/;
+const IMPORT_SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+
+function forbiddenInBackground(file, spec) {
+  if (spec === "@darpan-extensions-ui") return true;
+  if (!spec.startsWith(".")) return false;
+  const target = posix.normalize(posix.join(posix.dirname(file), spec));
+  return target.startsWith("plugins/") || /^src\/extensions\/ui(\.tsx?)?$/.test(target);
+}
+
+export function checkBackgroundImports(file, text) {
+  if (!BACKGROUND_FILE.test(file)) return [];
+  for (const m of text.matchAll(IMPORT_SPEC)) {
+    if (forbiddenInBackground(file, m[1] ?? "")) {
+      return [`${file}: background code must not import plugins/ or the UI plugin registry`];
+    }
+  }
+  return [];
+}
+
 export function checkManifest(manifest) {
   const problems = [];
   const perms = [...(manifest.permissions ?? [])].sort();
@@ -146,7 +167,9 @@ export function runChecks(root) {
   const problems = checkPaths(files);
   for (const f of files) {
     if (BINARY.test(f) || f === "package-lock.json") continue;
-    problems.push(...checkText(f, readFileSync(abs(f), "utf8")));
+    const text = readFileSync(abs(f), "utf8");
+    problems.push(...checkText(f, text));
+    problems.push(...checkBackgroundImports(f, text));
   }
   problems.push(...checkRegistry(readFileSync(abs("src/extensions/index.ts"), "utf8")));
   problems.push(...checkUiRegistry(readFileSync(abs("src/extensions/ui.ts"), "utf8")));

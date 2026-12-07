@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AI_PROVIDER_ORIGINS,
   PERMISSIONS,
+  checkBackgroundImports,
   checkLockfile,
   checkManifest,
   checkPaths,
@@ -98,6 +99,42 @@ describe("checkManifest", () => {
     for (const h of bad) {
       expect(checkManifest({ ...ok, optional_host_permissions: h })).toHaveLength(1);
     }
+  });
+});
+
+describe("checkBackgroundImports", () => {
+  it("flags background code importing the plugin or the UI registry", () => {
+    for (const text of [
+      'import { aiAssistPlugin } from "../../plugins/ai-assist";',
+      'import { UI_PLUGINS } from "../extensions/ui";',
+      'import type { DarpanUiPlugin } from "../extensions/ui.ts";',
+      'import { UI_PLUGINS } from "@darpan-extensions-ui";',
+      'const m = await import("../../plugins/ai-assist/runtime");',
+      'import "../../plugins/ai-assist/x";',
+    ]) {
+      expect(checkBackgroundImports("src/background/x.ts", text)).toHaveLength(1);
+    }
+  });
+  it("resolves relative imports from nested background files", () => {
+    const spec = 'import { x } from "../../../plugins/ai-assist/src/gateway/registry";';
+    expect(checkBackgroundImports("src/background/intercept/y.ts", spec)).toHaveLength(1);
+  });
+  it("allows the background registry and files outside src/background", () => {
+    expect(
+      checkBackgroundImports(
+        "src/background/x.ts",
+        'import { PLUGINS } from "@darpan-extensions";',
+      ),
+    ).toEqual([]);
+    expect(
+      checkBackgroundImports("src/background/x.ts", 'import { a } from "../shared/plugin/types";'),
+    ).toEqual([]);
+    expect(
+      checkBackgroundImports("src/background/index.ts", 'import { h } from "./plugins/host";'),
+    ).toEqual([]);
+    expect(
+      checkBackgroundImports("src/ui/x.ts", 'import { UI_PLUGINS } from "@darpan-extensions-ui";'),
+    ).toEqual([]);
   });
 });
 

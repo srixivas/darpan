@@ -17,10 +17,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "demo:record": "npm run build && DARPAN_RECORD_DEMO=1 playwright test -c playwright.demo.config.ts",
-    "capture:readme": "npm run build && DARPAN_CAPTURE_README=1 playwright test test/e2e/readme-capture.spec.ts",
+    "capture:readme": "node scripts/third-party-notices.mjs && vite build --outDir dist-e2e && DARPAN_CAPTURE_README=1 playwright test test/e2e/readme-capture.spec.ts",
     "tokens": "UPDATE_TOKENS=1 vitest run test/theme",
-    "test:e2e": "VITE_DARPAN_AI_TEST_HOOKS=1 npm run build && playwright test",
-    "check": "node scripts/check-public-hygiene.mjs && npm run typecheck && npm run lint && npm run test && npm run build",
+    "test:e2e": "node scripts/third-party-notices.mjs && VITE_DARPAN_AI_TEST_HOOKS=1 vite build --mode test --outDir dist-e2e && playwright test",
+    "check": "node scripts/check-public-hygiene.mjs && npm run typecheck && npm run lint && npm run test && npm run build && node scripts/check-dist.mjs",
     "package": "npm run build && node scripts/zip-dist.mjs",
     "version": "node scripts/sync-version.mjs && git add public/manifest.json"
   },
