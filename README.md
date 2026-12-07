@@ -16,7 +16,7 @@
 - **No proxy, no certificate.** Chrome sends every request itself, so its TLS fingerprint, cookies and connections are untouched.
 - **Pause, edit, forward.** Hold requests and responses, rewrite the raw message, then forward or drop.
 - **Repeater and copy as curl.** Resend edited requests; credentials are redacted by default.
-- **Private by design.** No telemetry and no network calls of its own; traffic stays in your browser. See [Privacy](#privacy).
+- **Private by design.** No telemetry, and no network calls of its own unless you turn on Ask AI; traffic stays in your browser. See [Privacy](#privacy).
 
 ![Darpan demo](.github/assets/demo.gif)
 
@@ -242,7 +242,7 @@ stateDiagram-v2
 | `unlimitedStorage` | Room for captured history without hitting the default quota. |
 | `sidePanel`        | Show Darpan beside the page.                                 |
 
-No host permissions, and Darpan makes no network calls of its own.
+No host permissions at install. Ask AI, when you turn it on, requests access to the one provider you choose; otherwise Darpan makes no network calls of its own.
 
 ## ⚠️ Known limitations
 
@@ -282,7 +282,7 @@ Darpan is for authorized security testing and debugging only.
 
 - Use it only on systems you own, or where you have written permission and an agreed scope. You are responsible for following the law and the rules of any engagement.
 - Captured traffic can contain credentials and personal data. Treat it as sensitive: the Credentials panel masks values by default, and you should redact secrets before sharing anything you copy or export.
-- Darpan makes no network calls of its own and has no telemetry. Captured history stays in your browser.
+- Darpan has no telemetry and makes no network calls of its own unless you turn on Ask AI. Captured history stays in your browser.
 - Do not use Darpan to target systems you are not authorized to test. Issues and pull requests that ask for help doing so will be closed.
 
 Report vulnerabilities in Darpan itself through the process in [SECURITY.md](SECURITY.md).
