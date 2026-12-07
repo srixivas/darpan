@@ -23,6 +23,8 @@ export type HistoryEntry = {
   tabEpoch: number;
   /** Capped title of the tab when it was attached; may be sensitive, so exports omit it. */
   tabTitle?: string;
+  /** Whether the tab is incognito; absent until known, and absent counts as unknown (never exported). */
+  incognito?: boolean;
   contextType: ContextType;
   resourceType: string;
   /** Epoch ms (wallTime * 1000). */
@@ -146,6 +148,8 @@ export interface Collector {
   start(tabId: number): () => void;
   /** Sets the title stamped on entries recorded from now on. */
   setTabTitle(title: string): void;
+  /** Records the tab's incognito state on this run's entries, including ones already captured. */
+  setIncognito(incognito: boolean): void;
   entries(): readonly HistoryEntry[];
   get(id: number): HistoryEntry | undefined;
   onChange(l: (changed: HistoryEntry[]) => void): () => void;

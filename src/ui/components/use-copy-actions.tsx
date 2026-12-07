@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { CopyActionCallbacks, CopyCurlOutcome } from "../actions";
+import { bundleDialogFor } from "../state/bundle-export";
 import { CurlModal } from "./CurlModal";
 import { LlmDialog } from "./LlmDialog";
 import type { LlmSource } from "./llm-source";
@@ -48,6 +49,10 @@ export function useCopyActions(resetKey: string | number): CopyActionBundle {
       setLlmSource(src);
     },
     onCopyLlmError: (msg) => setLlmError(msg),
+    // Shared signal, rendered once by History: reading other entries re-renders the detail pane.
+    onOpenBundleDialog: (id) => {
+      bundleDialogFor.value = id;
+    },
   };
 
   const controls = (

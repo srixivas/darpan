@@ -147,6 +147,20 @@ describe("collector", () => {
     expect(s.changes.length).toBe(before + 1);
   });
 
+  it("records the incognito state, filling entries captured before it was known", () => {
+    const s = setup();
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "a" }));
+    expect(s.collector.entries()[0]).not.toHaveProperty("incognito");
+    s.collector.setIncognito(true);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "b" }));
+    expect(s.collector.entries().map((e) => e.incognito)).toEqual([true, true]);
+    // A new attach starts unknown again.
+    s.collector.start(TAB);
+    s.emit("requestWillBeSent", fx.requestWillBeSent({ requestId: "c" }));
+    expect(s.collector.entries()[2]).not.toHaveProperty("incognito");
+  });
+
   it("stamps the title current at request time as it changes mid-session", () => {
     const s = setup();
     s.collector.start(TAB);

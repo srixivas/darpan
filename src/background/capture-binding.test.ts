@@ -7,6 +7,7 @@ function setup() {
   const stops: Array<ReturnType<typeof vi.fn>> = [];
   const collector = {
     setTabTitle: vi.fn(),
+    setIncognito: vi.fn(),
     start: vi.fn((tabId: number) => {
       void tabId;
       const stop = vi.fn();
@@ -15,14 +16,17 @@ function setup() {
     }),
   };
   let onTitle!: (tabId: number, title: string) => void;
+  const lookups = new Map<number, boolean | undefined>();
   bindCapture({ onState: (l) => ((listener = l), () => undefined) }, collector, {
     onTitle: (l) => void (onTitle = l),
+    isIncognito: async (id) => lookups.get(id),
   });
   return {
     title: (id: number, t: string) => onTitle(id, t),
     emit: (s: SessionState) => listener(s),
     collector,
     stops,
+    lookups,
   };
 }
 
@@ -86,5 +90,17 @@ describe("bindCapture", () => {
     const h = setup();
     h.emit(attached(5));
     expect(h.collector.start).toHaveBeenCalledWith(5);
+  });
+  it("records the tab's incognito state once known, and nothing when it cannot be told", async () => {
+    const h = setup();
+    h.lookups.set(1, true);
+    h.emit({ kind: "attaching", tabId: 1 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.collector.setIncognito).toHaveBeenCalledWith(true);
+    h.emit({ kind: "attaching", tabId: 2 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.collector.setIncognito).toHaveBeenCalledTimes(1);
   });
 });

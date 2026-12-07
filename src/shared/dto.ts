@@ -43,6 +43,8 @@ export type HistorySummaryDto = {
   tabEpoch?: number;
   /** Capped tab title. May be sensitive: exports and redacted copies leave it out. */
   tabTitle?: string;
+  /** Absent means unknown: exports treat it like incognito. */
+  incognito?: boolean;
   contextType: ContextTypeDto;
   resourceType: string;
   startedAt: number;

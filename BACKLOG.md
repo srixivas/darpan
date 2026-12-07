@@ -80,5 +80,3 @@ picked up; delete it when done.
   assets, review of the `debugger` permission; automated upload via OAuth secrets in Actions.
 
 - Write `DECISIONS.md` (README done).
-
-- Copy for LLM from History for the current filter (capped): needs a batch entry fetch; today History copies the selected exchange only (#45).
