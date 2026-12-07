@@ -116,7 +116,10 @@ for (const [kind, path] of Object.entries(URLS)) {
       await expectViewer(detail.getByTestId("raw-editor"));
       await noHorizontalScroll(ui);
 
-      await detail.getByTestId("send-to-repeater").click();
+      // Wider fonts move Send to Repeater into More; either way it must be reachable.
+      const send = detail.getByTestId("send-to-repeater");
+      if (!(await send.isVisible())) await detail.getByTestId("action-bar-more").click();
+      await send.click();
       await expect(ui.getByTestId("tab-repeater")).toHaveAttribute("aria-selected", "true");
       const editor = ui.getByTestId("repeater-request-editor");
       await expect(editor.locator(".cm-line").first()).toBeVisible();

@@ -284,7 +284,7 @@ button kbd {
 
 .action-bar-narrow .action-bar-main {
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
 }
 
@@ -339,12 +339,6 @@ button kbd {
 .action-bar-compact .action-group-items {
   flex-wrap: nowrap;
   gap: 4px;
-}
-
-/* Wider fonts can make the pinned buttons exceed the bar; wrap them rather than let them run
-   under the More button. A queue-style compact bar stays on one row. */
-.action-bar-narrow:not(.action-bar-compact) .action-group-items {
-  flex-wrap: wrap;
 }
 
 .action-group-danger {
