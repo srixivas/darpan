@@ -1,5 +1,5 @@
 import type { UiToBg } from "../../shared/messages";
-import { pluginErrors } from "./state";
+import { dismissUiPluginErrors, pluginErrors } from "./state";
 
 /** Surfaces plugin errors in UI state when non-empty; renders nothing when empty. */
 export function PluginStatus({ onDismiss }: { onDismiss: (msg: UiToBg) => boolean }) {
@@ -17,7 +17,10 @@ export function PluginStatus({ onDismiss }: { onDismiss: (msg: UiToBg) => boolea
       <button
         type="button"
         aria-label="Dismiss plugin errors"
-        onClick={() => onDismiss({ type: "plugins.dismissErrors" })}
+        onClick={() => {
+          dismissUiPluginErrors();
+          onDismiss({ type: "plugins.dismissErrors" });
+        }}
       >
         ×
       </button>

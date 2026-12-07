@@ -1,3 +1,13 @@
+import {
+  ariaShortcut,
+  isMacPlatform,
+  shortcutLabel,
+  shortcutRows,
+  type ShortcutAction,
+} from "../../actions/shortcuts";
+
+export { ariaShortcut, isMacPlatform, shortcutLabel, shortcutRows, type ShortcutAction };
+
 export type KeyInfo = {
   key: string;
   ctrlKey: boolean;
@@ -23,13 +33,10 @@ export type KeyContext = {
   noHelp?: boolean;
 };
 
-export type ShortcutAction = "forward" | "forwardIntercept" | "drop" | "sendToRepeater";
 export type KeyDecision = ShortcutAction | "help";
 
 /** After the selected item changes on its own, shortcuts wait so no key acts on an unseen item. */
 export const QUIET_MS = 300;
-
-export const isMacPlatform = (platform: string): boolean => /mac|iphone|ipad|ipod/i.test(platform);
 
 export const isQuiet = (now: number, changedAt: number): boolean => now - changedAt < QUIET_MS;
 
@@ -51,38 +58,6 @@ export function runWhenQuiet(
 /** Exactly one primary modifier: Cmd on mac (Ctrl+D is delete-forward there), Ctrl elsewhere. */
 function hasPrimary(e: KeyInfo, mac: boolean): boolean {
   return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-}
-
-const MOD_LABEL: Record<ShortcutAction, [string, string]> = {
-  forward: ["⌘↵", "Ctrl+Enter"],
-  forwardIntercept: ["⌘⇧↵", "Ctrl+Shift+Enter"],
-  drop: ["⌘D", "Ctrl+D"],
-  sendToRepeater: ["⌘R", "Ctrl+R"],
-};
-
-export const shortcutLabel = (action: ShortcutAction, mac: boolean): string =>
-  MOD_LABEL[action][mac ? 0 : 1];
-
-/** Value for `aria-keyshortcuts`. */
-export function ariaShortcut(action: ShortcutAction, mac: boolean): string {
-  const mod = mac ? "Meta" : "Control";
-  if (action === "drop") return `${mod}+D`;
-  if (action === "sendToRepeater") return `${mod}+R`;
-  return `${mod}+${action === "forward" ? "" : "Shift+"}Enter`;
-}
-
-export function shortcutRows(mac: boolean): { keys: string; text: string }[] {
-  return [
-    { keys: shortcutLabel("forward", mac), text: "Forward the selected item" },
-    { keys: shortcutLabel("forwardIntercept", mac), text: "Forward and intercept its response" },
-    { keys: shortcutLabel("drop", mac), text: "Drop the selected item" },
-    { keys: shortcutLabel("sendToRepeater", mac), text: "Send selected request to Repeater" },
-    { keys: "F", text: "Forward (queue list focused)" },
-    { keys: "D", text: "Drop (queue list focused)" },
-    { keys: "R", text: "Forward and intercept response (queue list focused)" },
-    { keys: "↑ ↓", text: "Move through the queue" },
-    { keys: "?", text: "Show or hide this list" },
-  ];
 }
 
 const SINGLE: Record<string, ShortcutAction> = {

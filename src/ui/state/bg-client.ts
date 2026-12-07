@@ -14,7 +14,7 @@ import { acceptRaw, forgetRequest, resetRaw } from "./raw-cache";
 import { emitHistoryChange } from "./history-events";
 import { applySnapshot, applyUpserts, emptyStore, evictedIds } from "./history-store";
 import { clearPendingRepeaterSends, handleRepeaterResult } from "./repeater-store";
-import { pluginErrors } from "../plugins";
+import { setBgPluginErrors } from "../plugins";
 
 export const connection = signal("connecting…");
 export const session = signal<SessionStateDto>({ kind: "detached" });
@@ -78,7 +78,7 @@ function handle(msg: BgToUi): void {
           uiSettings.value = msg.ui;
           if (!msg.ui.responsibleUseAcked) responsibleUsePromptOpen.value = true;
         }
-        pluginErrors.value = msg.pluginErrors ?? [];
+        setBgPluginErrors(msg.pluginErrors ?? []);
       });
       emitHistoryChange({ kind: "reset" });
       resyncing = false;
@@ -92,7 +92,7 @@ function handle(msg: BgToUi): void {
       if (msg.ui.responsibleUseAcked) responsibleUsePromptOpen.value = false;
       break;
     case "plugins.errors":
-      pluginErrors.value = msg.errors;
+      setBgPluginErrors(msg.errors);
       break;
     case "history":
       {

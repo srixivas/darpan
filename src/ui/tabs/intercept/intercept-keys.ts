@@ -1,20 +1,31 @@
 import type { PausedItemDto } from "../../../shared/dto";
-import { drop, forward } from "../../state/intercept-actions";
+import {
+  DROP_ACTION_ID,
+  FORWARD_ACTION_ID,
+  FORWARD_INTERCEPT_ACTION_ID,
+  SEND_TO_REPEATER_ACTION_ID,
+  actionRegistry,
+  isOverlayBlocked,
+  mac,
+  type InterceptItemActionCtx,
+} from "../../actions";
 import {
   autoSelectedAt,
   bulkConfirm,
   drafts,
+  effectiveResponseMode,
   elsewhereConfirm,
+  intercept,
   selectedItem,
   sheetOpen,
+  wantResponse,
 } from "../../state/intercept-state";
 import { send } from "../../state/bg-client";
 import { flushPendingEdit } from "../../state/pending-edit";
 import { fetchRaw } from "../../state/raw-cache";
-import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
-import { decide, isMacPlatform, runWhenQuiet, type KeyContext } from "./shortcut";
+import { decide, runWhenQuiet, type KeyContext } from "./shortcut";
 
-export const mac = isMacPlatform(navigator.platform);
+export { mac };
 
 function contextOf(e: KeyboardEvent): KeyContext {
   const t = e.target instanceof Element ? e.target : document.body;
@@ -31,7 +42,19 @@ function contextOf(e: KeyboardEvent): KeyContext {
       sheetOpen.value ||
       bulkConfirm.value !== null ||
       elsewhereConfirm.value !== null ||
-      document.querySelector(".modal-backdrop") !== null,
+      isOverlayBlocked(document),
+  };
+}
+
+function itemActionCtx(item: PausedItemDto, raw?: string): InterceptItemActionCtx {
+  const responsesOff = effectiveResponseMode(intercept.value.state) === "off";
+  return {
+    surface: "intercept-item",
+    item,
+    ...(raw !== undefined ? { raw } : {}),
+    canAct: true,
+    interceptResponse: !responsesOff && wantResponse.value.has(item.id),
+    responsesOff,
   };
 }
 
@@ -80,17 +103,28 @@ export function onShortcut(e: KeyboardEvent): void {
   runWhenQuiet(Date.now(), autoSelectedAt.value, () => {
     const current = selectedItem();
     if (current?.id !== item.id) return;
-    if (action === "drop") drop(current);
-    else forward(current, action === "forwardIntercept");
+    const actionId =
+      action === "drop"
+        ? DROP_ACTION_ID
+        : action === "forwardIntercept"
+          ? FORWARD_INTERCEPT_ACTION_ID
+          : FORWARD_ACTION_ID;
+    const def = actionRegistry.getAction(actionId);
+    const actCtx = itemActionCtx(current);
+    if (def && def.enabled(actCtx).ok) {
+      void def.run(actCtx);
+    }
   });
 }
 
 function openInRepeater(item: PausedItemDto): void {
   flushPendingEdit();
   const open = (raw: string): void => {
-    sendToRepeater(raw, repeaterNameForRequest(item.method, item.url), {
-      scheme: item.url.startsWith("http://") ? "http" : "https",
-    });
+    const def = actionRegistry.getAction(SEND_TO_REPEATER_ACTION_ID);
+    const actCtx = itemActionCtx(item, raw);
+    if (def && def.enabled(actCtx).ok) {
+      void def.run(actCtx);
+    }
   };
   // An unedited item's text is not in the queue: never open a tab before it has arrived.
   const draft = drafts.value.get(item.id);
