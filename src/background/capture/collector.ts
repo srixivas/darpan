@@ -90,6 +90,7 @@ export function createCollector(deps: CollectorDeps): Collector {
   // Bumped on every start(), so entries of two attaches to one reused tab id stay apart.
   let epoch = 0;
   let tabTitle: string | undefined;
+  let incognito: boolean | undefined;
   let created = 0;
   let nextId = 1;
   let slots = new Map<string, Slot>();
@@ -219,6 +220,7 @@ export function createCollector(deps: CollectorDeps): Collector {
     };
     if (target.sessionId) entry.sessionId = target.sessionId;
     if (tabTitle) entry.tabTitle = tabTitle;
+    if (incognito !== undefined) entry.incognito = incognito;
     if (initiator) entry.initiator = initiator;
     const early = earlyMarks.take(p.requestId);
     if (early) entry.flags = { ...entry.flags, ...early };
@@ -452,11 +454,22 @@ export function createCollector(deps: CollectorDeps): Collector {
       }
       if (filled.length > 0) emit(filled);
     },
+    setIncognito(value: boolean): void {
+      incognito = value;
+      const filled: HistoryEntry[] = [];
+      for (const e of ring.entries()) {
+        if (e.tabEpoch !== epoch || e.incognito !== undefined) continue;
+        const updated = ring.update(e.id, (old) => ({ ...old, incognito: value }));
+        if (updated) filled.push(updated);
+      }
+      if (filled.length > 0) emit(filled);
+    },
     start(tab: number): () => void {
       stopCurrent?.();
       tabId = tab;
       epoch++;
       tabTitle = undefined;
+      incognito = undefined;
       const mine = (t: CdpTarget): boolean => "tabId" in t && t.tabId === tab;
       const on = <E extends keyof Events>(
         name: E,

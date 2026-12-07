@@ -19,14 +19,17 @@ export function scopeIds(
   return { ids: visible.slice(0, cap), cutBy: Math.max(0, visible.length - cap) };
 }
 
-export function entryToBundleInput(entry: HistoryEntryDto, incognito: boolean): BundleInput {
+export function entryToBundleInput(
+  entry: HistoryEntryDto,
+  incognito: boolean | undefined,
+): BundleInput {
   return {
     request: entry.request,
     ...(entry.response ? { response: entry.response } : {}),
     ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
     ...(entry.error === undefined ? {} : { error: entry.error }),
     startedAt: entry.startedAt,
-    incognito,
+    ...(incognito === undefined ? {} : { incognito }),
   };
 }
 
@@ -40,7 +43,8 @@ export function bundleFileName(at: Date, format: BundleFormatChoice): string {
 }
 
 export type EntryFetcher = (id: number) => Promise<HistoryEntryDto | null>;
-export type IncognitoLookup = (tabId: number | undefined) => Promise<boolean>;
+/** True or false when the tab can be asked; undefined when it cannot (the entry is then excluded). */
+export type IncognitoLookup = (tabId: number | undefined) => Promise<boolean | undefined>;
 
 /** Reads entries one at a time (the background answers one `getEntry` per id). Read-only. */
 export async function loadBundleInputs(
@@ -56,18 +60,20 @@ export async function loadBundleInputs(
       missing++;
       continue;
     }
-    inputs.push(entryToBundleInput(entry, await isIncognito(entry.tabId)));
+    // Recorded at capture time; entries without it (older, or not yet known) ask the tab itself.
+    const incognito = entry.incognito ?? (await isIncognito(entry.tabId));
+    inputs.push(entryToBundleInput(entry, incognito));
   }
   return { inputs, missing };
 }
 
-/** Best effort: a tab that is gone cannot be asked, and its capture was not marked incognito. */
+/** A tab that is gone, or an id that may since belong to another tab, cannot vouch: unknown. */
 export const tabIsIncognito: IncognitoLookup = async (tabId) => {
-  if (tabId === undefined || typeof chrome === "undefined" || !chrome.tabs) return false;
+  if (tabId === undefined || typeof chrome === "undefined" || !chrome.tabs) return undefined;
   try {
     return (await chrome.tabs.get(tabId)).incognito;
   } catch {
-    return false;
+    return undefined;
   }
 };
 

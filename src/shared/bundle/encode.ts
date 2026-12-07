@@ -1,6 +1,7 @@
 import type { CredentialRules } from "../credentials";
 import { base64ToBytes, bytesToBase64, utf8Decode, utf8Encode } from "../http/bytes";
 import type { Body, Header } from "../http/types";
+import { isLazyBodyReason, onDemandBody } from "../lazy-body";
 import { createSecretMasker, redactExchange } from "../llm";
 import { makeEnvelope } from "./envelope";
 import {
@@ -37,14 +38,15 @@ export function encodeBundle(
 ): EncodeResult {
   const entryCap = opts.entryCap ?? BUNDLE_ENTRY_CAP;
   const byteCap = opts.byteCap ?? BUNDLE_BYTE_CAP;
-  const kept = inputs.filter((e) => e.incognito !== true);
-  const incognitoExcluded = inputs.length - kept.length;
+  // Fail closed: only an entry known to be from a normal tab is exported.
+  const kept = inputs.filter((e) => e.incognito === false);
+  const excluded = inputs.length - kept.length;
   if (kept.length === 0) {
     return {
       ok: false,
       error:
-        incognitoExcluded > 0
-          ? "Incognito captures are never exported, so there is nothing to export."
+        excluded > 0
+          ? "Incognito captures, and captures whose tab is unknown, are never exported, so there is nothing to export."
           : "Nothing to export: no entries were selected.",
     };
   }
@@ -61,6 +63,7 @@ export function encodeBundle(
   const prepared = kept.map((ex) => ({ src: ex, ...redactExchange(ex, masker.mask, opts.rules) }));
 
   let bodiesOmitted = 0;
+  let bodiesNotLoaded = 0;
   let headersOmitted = 0;
   const encodeBody = (
     original: Body | undefined,
@@ -68,7 +71,10 @@ export function encodeBundle(
   ): BundleBody | undefined => {
     // The label comes from the captured body: redaction swaps binary bytes for a text placeholder.
     const out = bodyOf(original, redacted, scrub);
-    if (out && "omitted" in out) bodiesOmitted++;
+    if (out && "omitted" in out) {
+      bodiesOmitted++;
+      if (out.omitted === "unavailable" && isLoadable(original?.unavailable)) bodiesNotLoaded++;
+    }
     return out;
   };
   const cleanHeaders = (headers: readonly Header[]): Header[] =>
@@ -112,7 +118,8 @@ export function encodeBundle(
       entries: entries.length,
       bodiesOmitted,
       headersOmitted,
-      incognitoExcluded,
+      bodiesNotLoaded,
+      excludedIncognitoOrUnknown: excluded,
       secretsRedacted: masker.count(),
     },
     entries,
@@ -154,3 +161,6 @@ function bodyOf(
   const data = utf8Encode(scrub(text));
   return { encoding: "base64", data: bytesToBase64(data), bytes: data.length };
 }
+
+const isLoadable = (reason: string | undefined): boolean =>
+  isLazyBodyReason(reason) || onDemandBody(reason) !== undefined;

@@ -54,6 +54,13 @@ const collector = createCollector({
   cleanUrl: (url) => stripMarker(url, markerSecret.peek()),
 });
 bindCapture(manager, collector, {
+  isIncognito: async (id) => {
+    try {
+      return (await chrome.tabs.get(id)).incognito;
+    } catch {
+      return undefined;
+    }
+  },
   onTitle: (listener) =>
     chrome.tabs.onUpdated.addListener((id, change, tab) => {
       if (change.title !== undefined || change.url !== undefined) listener(id, tab.title ?? "");

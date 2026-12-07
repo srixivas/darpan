@@ -40,18 +40,26 @@ describe("bundleFileName", () => {
 });
 
 describe("loadBundleInputs", () => {
-  it("fetches in order, counts missing entries and marks incognito tabs", async () => {
-    const map = new Map([
-      [1, entry(1, 10)],
-      [3, entry(3, 11)],
+  it("uses the recorded state, asks the tab for older entries, and leaves unknown unknown", async () => {
+    const map = new Map<number, HistoryEntryDto>([
+      [1, { ...entry(1, 10), incognito: false }],
+      [2, { ...entry(2, 11), incognito: true }],
+      [3, entry(3, 12)],
+      [4, entry(4, 13)],
+      [5, entry(5)],
     ]);
+    const asked: (number | undefined)[] = [];
     const { inputs, missing } = await loadBundleInputs(
-      [1, 2, 3],
+      [1, 2, 3, 4, 5, 6],
       async (id) => map.get(id) ?? null,
-      async (tab) => tab === 11,
+      async (tab) => {
+        asked.push(tab);
+        return tab === 12 ? false : undefined;
+      },
     );
     expect(missing).toBe(1);
-    expect(inputs.map((i) => i.incognito)).toEqual([false, true]);
-    expect(inputs[0]?.request.url).toBe("https://example.com/1");
+    expect(inputs.map((i) => i.incognito)).toEqual([false, true, false, undefined, undefined]);
+    // The recorded flag is never second-guessed.
+    expect(asked).toEqual([12, 13, undefined]);
   });
 });

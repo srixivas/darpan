@@ -9,7 +9,7 @@ export const BUNDLE_VERSION = 1;
 export type BundleInput = LlmExchange & {
   /** Epoch ms the request started. */
   startedAt?: number;
-  /** Captured in an incognito window: never exported. */
+  /** True for an incognito tab; absent means unknown. Anything but `false` is never exported. */
   incognito?: boolean;
 };
 
@@ -52,7 +52,10 @@ export type BundleSummary = {
   bodiesOmitted: number;
   /** Malformed headers dropped, never emitted raw. */
   headersOmitted: number;
-  incognitoExcluded: number;
+  /** Bodies a later "Load body" could fetch (not loaded, evicted, too large); also in bodiesOmitted. */
+  bodiesNotLoaded: number;
+  /** Entries left out because their tab was incognito or its state is unknown. */
+  excludedIncognitoOrUnknown: number;
   /** Distinct secret values replaced by placeholders. */
   secretsRedacted: number;
 };

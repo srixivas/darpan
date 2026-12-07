@@ -30,6 +30,7 @@ function exchange(over: Partial<BundleInput> = {}): BundleInput {
     },
     durationMs: 12,
     tabTitle: "Private Tab Title",
+    incognito: false,
     ...over,
   };
 }
@@ -166,12 +167,33 @@ describe("encodeBundle", () => {
     expect(BUNDLE_BYTE_CAP).toBeGreaterThan(1000);
   });
 
-  it("excludes incognito entries and says so; all-incognito is rejected", () => {
-    const { bundle } = ok([exchange(), exchange({ incognito: true })]);
+  it("excludes incognito and unknown entries (fail closed) and says so", () => {
+    const { incognito: _unknown, ...unknown } = exchange();
+    void _unknown;
+    const { bundle } = ok([exchange(), exchange({ incognito: true }), unknown]);
     expect(bundle.entries).toHaveLength(1);
-    expect(bundle.summary.incognitoExcluded).toBe(1);
+    expect(bundle.summary.excludedIncognitoOrUnknown).toBe(2);
     const r = encodeBundle([exchange({ incognito: true })]);
     expect(r).toEqual({ ok: false, error: expect.stringContaining("Incognito") });
+  });
+
+  it("counts bodies that were never loaded in History", () => {
+    const { bundle } = ok([
+      exchange({
+        response: {
+          status: 200,
+          statusText: "OK",
+          httpVersion: "h2",
+          headers: [],
+          body: { base64: "", unavailable: "not loaded" },
+        },
+      }),
+    ]);
+    expect(bundle.entries[0]?.response?.body).toEqual({
+      omitted: "unavailable",
+      reason: "not loaded",
+    });
+    expect(bundle.summary.bodiesNotLoaded).toBe(1);
   });
 
   it("does not mutate its input", () => {
@@ -182,7 +204,9 @@ describe("encodeBundle", () => {
   });
 
   it("keeps a failed exchange without a response", () => {
-    const { bundle } = ok([{ request: exchange().request, error: "net::ERR_FAILED" }]);
+    const { bundle } = ok([
+      { request: exchange().request, error: "net::ERR_FAILED", incognito: false },
+    ]);
     expect(bundle.entries[0]?.response).toBeUndefined();
     expect(bundle.entries[0]?.error).toBe("net::ERR_FAILED");
   });
@@ -217,9 +241,7 @@ describe("checkEnvelope", () => {
   it("accepts the bundle format and rejects other formats and versions", () => {
     const { bundle } = ok([exchange()]);
     expect(checkEnvelope(bundle, "darpan-bundle", 1)).toEqual({ ok: true });
-    expect(checkEnvelope({ ...bundle, format: "darpan-project" }, "darpan-bundle", 1).ok).toBe(
-      false,
-    );
+    expect(checkEnvelope({ ...bundle, format: "other-format" }, "darpan-bundle", 1).ok).toBe(false);
     expect(checkEnvelope({ ...bundle, version: 2 }, "darpan-bundle", 1).ok).toBe(false);
     expect(checkEnvelope(null, "darpan-bundle", 1).ok).toBe(false);
   });

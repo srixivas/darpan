@@ -48,7 +48,10 @@ export function BundleDialog({ selectedId, onClose }: Props) {
     const notes = [
       s.bodiesOmitted > 0 ? `${s.bodiesOmitted} body(ies) omitted` : "",
       missing > 0 ? `${missing} entry(ies) no longer available` : "",
-      s.incognitoExcluded > 0 ? `${s.incognitoExcluded} incognito capture(s) excluded` : "",
+      s.excludedIncognitoOrUnknown > 0
+        ? `${s.excludedIncognitoOrUnknown} capture(s) excluded: incognito or unknown`
+        : "",
+      s.bodiesNotLoaded > 0 ? `${s.bodiesNotLoaded} body(ies) not loaded in History` : "",
     ].filter(Boolean);
     setStatus(`Saved ${s.entries} exchange(s)${notes.length ? `; ${notes.join("; ")}` : ""}`);
   }

@@ -36,7 +36,7 @@ export function renderMarkdown(bundle: Bundle): string {
     "# Darpan bundle",
     "",
     `Format ${bundle.format} v${bundle.version}, exported ${bundle.exportedAt}. Secrets are redacted.`,
-    `${s.entries} exchange(s); ${s.secretsRedacted} secret value(s) replaced; ${s.bodiesOmitted} body(ies) omitted; ${s.headersOmitted} malformed header(s) omitted; ${s.incognitoExcluded} incognito capture(s) excluded.`,
+    `${s.entries} exchange(s); ${s.secretsRedacted} secret value(s) replaced; ${s.bodiesOmitted} body(ies) omitted; ${s.headersOmitted} malformed header(s) omitted; ${s.bodiesNotLoaded} not loaded in History; ${s.excludedIncognitoOrUnknown} capture(s) excluded: incognito or unknown.`,
   ];
   for (const e of bundle.entries) {
     out.push("", `## ${e.index}. ${e.request.method} ${e.request.url}`, "", "### Request", "");
