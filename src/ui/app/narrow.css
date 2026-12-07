@@ -9,14 +9,20 @@
   display: none;
 }
 
+/* One row of tabs however many there are (plugin tabs included): labels shrink, never wrap. */
 .layout-narrow .tabs {
   order: 3;
   flex: 1 1 100%;
+  flex-wrap: nowrap;
 }
 
 .layout-narrow .tab {
-  flex: 1;
-  padding: 4px 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .layout-narrow .status {
