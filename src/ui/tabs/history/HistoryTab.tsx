@@ -1,17 +1,34 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import {
+  SEND_TO_REPEATER_ACTION_ID,
+  actionRegistry,
+  isOverlayBlocked,
+  listActions,
+  mac,
+  type HistoryDetailActionCtx,
+  type HistoryRowActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
 import { ROW_HEIGHT, VirtualTable } from "../../components/VirtualTable";
-import { clearHistory, history, loadedEntry, send, synced } from "../../state/bg-client";
+import {
+  clearHistory,
+  fetchEntry,
+  history,
+  loadedEntry,
+  send,
+  synced,
+} from "../../state/bg-client";
 import { credentialValueFilter, filterInput, visibleIds } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
-import { useWidth } from "../../state/use-width";
+import { historySummaries } from "../../state/history-store";
+import { openPluginTab, openSection } from "../../state/nav";
 import {
   loadTabColumn,
   setTabColumn,
   showTabColumn,
   TAB_COLUMN_MIN_WIDTH,
 } from "../../state/tab-column";
-import { sendEntryToRepeater } from "../../state/send-entry";
-import { mac } from "../intercept/intercept-keys";
+import { useWidth } from "../../state/use-width";
 import { DetailPane } from "./DetailPane";
 import { drawerReducer } from "./drawer-state";
 import { FilterBar } from "./FilterBar";
@@ -19,6 +36,12 @@ import { HistoryHeader, HistoryRow } from "./HistoryRow";
 
 function select(id: number): void {
   selectedHistoryId.value = id;
+}
+
+function selectHistoryEntryFromAction(id: number): void {
+  openSection("History");
+  selectedHistoryId.value = id;
+  drawerRequested.value = true;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -42,7 +65,6 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   // Local on purpose: remounting or changing layout must not re-open a stale drawer.
   const [open, dispatch] = useReducer(drawerReducer, false);
   const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null);
-  const [pendingRepeaterId, setPendingRepeaterId] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -124,12 +146,6 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   const detail = id !== null && loaded?.id === id ? loaded.entry : undefined;
 
   useEffect(() => {
-    if (pendingRepeaterId === null || !loaded || loaded.id !== pendingRepeaterId) return;
-    setPendingRepeaterId(null);
-    if (loaded.entry) sendEntryToRepeater(loaded.entry);
-  }, [pendingRepeaterId, loaded]);
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() !== "r" || e.shiftKey || e.altKey || e.isComposing) {
         return;
@@ -139,14 +155,22 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       // Swallow Ctrl/Cmd+R in History even without a selection so it never reloads the UI page.
       e.preventDefault();
       if (e.repeat || !detail) return;
-      if (document.querySelector(".modal-backdrop, .convert-result, .convert-menu") !== null) {
-        return;
-      }
+      if (isOverlayBlocked(document)) return;
       const target = e.target instanceof Element ? e.target : document.body;
       if (target.matches("input, textarea, select") || target.closest(".cm-panels, .cm-search")) {
         return;
       }
-      sendEntryToRepeater(detail);
+      const act = actionRegistry.getAction(SEND_TO_REPEATER_ACTION_ID);
+      if (!act) return;
+      const detailCtx: HistoryDetailActionCtx = {
+        surface: "history-detail",
+        entry: detail,
+        entries: historySummaries(history.value),
+        fetchEntry,
+        selectHistoryEntry: selectHistoryEntryFromAction,
+        openTab: openPluginTab,
+      };
+      if (act.enabled(detailCtx).ok) void act.run(detailCtx);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -174,17 +198,17 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     };
   }, [contextMenu]);
 
-  function openContextMenu(id: number, x: number, y: number): void {
-    select(id);
-    setContextMenu({ id, x, y });
+  function openContextMenu(rowId: number, x: number, y: number): void {
+    select(rowId);
+    setContextMenu({ id: rowId, x, y });
   }
 
-  function onRowKeyDown(id: number, e: KeyboardEvent): void {
+  function onRowKeyDown(rowId: number, e: KeyboardEvent): void {
     if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
     e.preventDefault();
     const row = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
     const rect = row?.getBoundingClientRect();
-    openContextMenu(id, rect?.left ?? 8, rect?.bottom ?? 8);
+    openContextMenu(rowId, rect?.left ?? 8, rect?.bottom ?? 8);
   }
 
   function onMenuKeyDown(e: KeyboardEvent): void {
@@ -210,17 +234,6 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
     items[next]?.focus();
   }
 
-  function sendRowToRepeater(rowId: number): void {
-    setContextMenu(null);
-    if (loadedEntry.value?.id === rowId && loadedEntry.value.entry) {
-      sendEntryToRepeater(loadedEntry.value.entry);
-      return;
-    }
-    setPendingRepeaterId(rowId);
-    select(rowId);
-    send({ type: "getEntry", id: rowId });
-  }
-
   const summary = id === null ? undefined : byId.get(id);
   // Fetch on selection and whenever the summary changes (e.g. the response arrived).
   useEffect(() => {
@@ -231,6 +244,22 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
   }, [id, summary, synced.value]);
   hiddenRef.current = hidden;
   const revealIndex = useMemo(() => (id === null ? undefined : ids.indexOf(id)), [id, ids]);
+
+  const menuSummary = contextMenu ? byId.get(contextMenu.id) : undefined;
+  const menuEntry =
+    contextMenu && loaded?.id === contextMenu.id && loaded.entry ? loaded.entry : undefined;
+  const menuCtx: HistoryRowActionCtx | null = menuSummary
+    ? {
+        surface: "history-row",
+        summary: menuSummary,
+        ...(menuEntry !== undefined ? { entry: menuEntry } : {}),
+        entries: historySummaries(history.value),
+        fetchEntry,
+        selectHistoryEntry: selectHistoryEntryFromAction,
+        openTab: openPluginTab,
+      }
+    : null;
+  const rowActions = menuCtx ? listActions("history-row") : [];
 
   return (
     <div class="history" ref={rootRef}>
@@ -332,7 +361,7 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
       ) : (
         <DetailPane entry={id === null || hidden ? undefined : detail} hiddenByFilter={hidden} />
       )}
-      {contextMenu && (
+      {contextMenu && menuCtx && (
         <div
           ref={menuRef}
           class="convert-menu"
@@ -347,14 +376,20 @@ export function HistoryTab({ narrow = false }: { narrow?: boolean }) {
             zIndex: 1000,
           }}
         >
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="history-context-repeater"
-            onClick={() => sendRowToRepeater(contextMenu.id)}
-          >
-            Send to Repeater
-          </button>
+          {rowActions.map((a) => (
+            <ActionButton
+              key={a.id}
+              actionId={a.id}
+              ctx={menuCtx}
+              role="menuitem"
+              plain
+              showShortcutBadge={false}
+              {...(a.id === SEND_TO_REPEATER_ACTION_ID
+                ? { testId: "history-context-repeater" }
+                : {})}
+              onBeforeRun={() => setContextMenu(null)}
+            />
+          ))}
         </div>
       )}
     </div>

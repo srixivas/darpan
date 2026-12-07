@@ -1,57 +1,42 @@
 import { UI_PLUGINS } from "@darpan-extensions-ui";
 import { useMemo } from "preact/hooks";
-import { onDemandBody } from "../../../shared/lazy-body";
 import type { HistoryEntryDto } from "../../../shared/dto";
+import {
+  LOAD_BODY_ACTION_ID,
+  SEND_TO_REPEATER_ACTION_ID,
+  listActions,
+  loadBodyAction,
+  type HistoryDetailActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
 import { AuthLine } from "../../components/AuthLine";
+import { CopyCurlButton } from "../../components/CopyCurlButton";
+import { CopyForLlm } from "../../components/CopyForLlm";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { KindLine } from "../../components/KindLine";
-import { CopyForLlm } from "../../components/CopyForLlm";
-import { CopyCurlButton } from "../../components/CopyCurlButton";
-import type { LlmSource } from "../../components/llm-source";
 import { LongUrl } from "../../components/LongUrl";
 import { MessagePane } from "../../components/MessagePane";
-import { fetchEntry, history as historyStore, send } from "../../state/bg-client";
-import { historySummaries } from "../../state/history-store";
+import { buildMessageView } from "../../format/message-view";
+import { fetchEntry, history as historyStore } from "../../state/bg-client";
 import {
   credentialValueFilter,
   filterInput,
   findCredentialInHistory,
 } from "../../state/history-filter";
 import { drawerRequested, selectedHistoryId } from "../../state/history-select";
+import { historySummaries } from "../../state/history-store";
 import { openPluginTab, openSection } from "../../state/nav";
-import { buildMessageView } from "../../format/message-view";
-import { sendEntryToRepeater } from "../../state/send-entry";
-import { mac } from "../intercept/intercept-keys";
-import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
 
-function entryLlmSource(entry: HistoryEntryDto): LlmSource {
-  return {
-    ok: true,
-    exchanges: [
-      {
-        request: entry.request,
-        ...(entry.response ? { response: entry.response } : {}),
-        ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
-        ...(entry.error === undefined ? {} : { error: entry.error }),
-        ...(entry.tabTitle === undefined ? {} : { tabTitle: entry.tabTitle }),
-      },
-    ],
-  };
+function selectHistoryEntryFromAction(id: number): void {
+  openSection("History");
+  selectedHistoryId.value = id;
+  drawerRequested.value = true;
 }
 
 /** The button for a body that is only fetched when asked for; none when nothing can be loaded. */
-function loadAction(entry: HistoryEntryDto) {
-  const onDemand = onDemandBody(entry.response?.body?.unavailable);
-  if (!onDemand || (onDemand.kind === "large" && !onDemand.loadable)) return undefined;
-  return (
-    <button
-      type="button"
-      data-testid="load-body"
-      onClick={() => send({ type: "history.loadBody", id: entry.id })}
-    >
-      {onDemand.kind === "unknown" ? "Load body (size unknown)" : "Load anyway"}
-    </button>
-  );
+function loadAction(ctx: HistoryDetailActionCtx) {
+  if (!loadBodyAction.enabled(ctx).ok) return undefined;
+  return <ActionButton actionId={LOAD_BODY_ACTION_ID} ctx={ctx} />;
 }
 
 export function DetailPane({
@@ -96,6 +81,18 @@ export function DetailPane({
   }
   if (entry === undefined) return <div class="detail-empty">Select a request</div>;
   if (entry === null) return <div class="detail-empty">Entry is no longer available</div>;
+
+  const entries = historySummaries(historyStore.value);
+  const detailCtx: HistoryDetailActionCtx = {
+    surface: "history-detail",
+    entry,
+    entries,
+    fetchEntry,
+    selectHistoryEntry: selectHistoryEntryFromAction,
+    openTab: openPluginTab,
+  };
+  const pluginActions = listActions("history-detail").filter((a) => !a.core);
+
   return (
     <div class="detail">
       <div class="detail-bar">
@@ -103,18 +100,17 @@ export function DetailPane({
         {UI_PLUGINS.map((plugin) =>
           plugin.renderHistoryDetailActions?.({
             entry,
-            entries: historySummaries(historyStore.value),
+            entries,
             fetchEntry,
-            selectHistoryEntry: (id) => {
-              openSection("History");
-              selectedHistoryId.value = id;
-              drawerRequested.value = true;
-            },
+            selectHistoryEntry: selectHistoryEntryFromAction,
             openTab: openPluginTab,
           }),
         )}
-        <CopyCurlButton key={entry.id} source={() => ({ ok: true, request: entry.request })} />
-        <CopyForLlm key={`llm-${entry.id}`} source={() => entryLlmSource(entry)} />
+        {pluginActions.map((a) => (
+          <ActionButton key={a.id} actionId={a.id} ctx={detailCtx} />
+        ))}
+        <CopyCurlButton key={entry.id} ctx={detailCtx} />
+        <CopyForLlm key={`llm-${entry.id}`} ctx={detailCtx} />
       </div>
       <AuthLine request={entry.request} />
       <KindLine request={entry.request} response={entry.response} />
@@ -127,17 +123,7 @@ export function DetailPane({
           testId="detail-request"
           view={request}
           onFindInHistory={findCredentialInHistory}
-          actions={
-            <button
-              type="button"
-              data-testid="send-to-repeater"
-              title={`Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`}
-              aria-keyshortcuts={ariaShortcut("sendToRepeater", mac)}
-              onClick={() => sendEntryToRepeater(entry)}
-            >
-              Send to Repeater <kbd>{shortcutLabel("sendToRepeater", mac)}</kbd>
-            </button>
-          }
+          actions={<ActionButton actionId={SEND_TO_REPEATER_ACTION_ID} ctx={detailCtx} plain />}
         />
       )}
       {response ? (
@@ -148,7 +134,7 @@ export function DetailPane({
           testId="detail-response"
           view={response}
           onFindInHistory={findCredentialInHistory}
-          actions={loadAction(entry)}
+          actions={loadAction(detailCtx)}
         />
       ) : (
         <div class="detail-empty" data-testid="detail-response">

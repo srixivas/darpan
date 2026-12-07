@@ -1,16 +1,24 @@
 import { useEffect, useState } from "preact/hooks";
-import { Pill } from "../../components/Pill";
+import { COMPRESSED_NOT_LOADED } from "../../../shared/lazy-body";
 import type { PausedItemDto } from "../../../shared/dto";
-import { CopyCurlButton, type RequestSource } from "../../components/CopyCurlButton";
+import {
+  DROP_ACTION_ID,
+  FORWARD_ACTION_ID,
+  FORWARD_INTERCEPT_ACTION_ID,
+  LOAD_BODY_ACTION_ID,
+  SEND_TO_REPEATER_ACTION_ID,
+  listActions,
+  type InterceptItemActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
+import { CopyCurlButton } from "../../components/CopyCurlButton";
 import { CopyForLlm } from "../../components/CopyForLlm";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
-import type { LlmSource } from "../../components/llm-source";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { InitiatorLine } from "../../components/InitiatorLine";
 import { ParamsPanel } from "../../components/ParamsPanel";
-import { COMPRESSED_NOT_LOADED } from "../../../shared/lazy-body";
+import { Pill } from "../../components/Pill";
 import { send } from "../../state/bg-client";
-import { drop, forward } from "../../state/intercept-actions";
 import {
   drafts,
   effectiveResponseMode,
@@ -25,30 +33,7 @@ import {
   toggleId,
 } from "../../state/intercept-store";
 import { rawFor, requestRaw } from "../../state/raw-cache";
-import { repeaterNameForRequest, sendToRepeater } from "../../state/repeater-store";
-import { curlRequestFromRaw } from "./curl-source";
-import { mac } from "./intercept-keys";
-import { llmSourceFromRaw } from "./llm-source";
 import { RawEditor } from "./RawEditor";
-import { ariaShortcut, shortcutLabel, type ShortcutAction } from "./shortcut";
-
-function curlSource(item: PausedItemDto, original: string | undefined): RequestSource {
-  if (item.stage !== "request") return { ok: false, error: "only requests can be copied" };
-  if (original === undefined) return { ok: false, error: "still loading" };
-  const scheme = item.url.startsWith("http://") ? "http" : "https";
-  return curlRequestFromRaw(draftText(drafts.value, item, original), scheme);
-}
-
-function llmSource(item: PausedItemDto, original: string | undefined): LlmSource {
-  if (item.stage !== "request") return { ok: false, error: "only requests can be copied" };
-  if (original === undefined) return { ok: false, error: "still loading" };
-  const scheme = item.url.startsWith("http://") ? "http" : "https";
-  return llmSourceFromRaw(draftText(drafts.value, item, original), scheme);
-}
-
-function Kbd({ action }: { action: ShortcutAction }) {
-  return <kbd>{shortcutLabel(action, mac)}</kbd>;
-}
 
 export function ItemPanel({ item }: { item: PausedItemDto }) {
   const [viewMode, setViewMode] = useState<"raw" | "params" | "credentials">("raw");
@@ -60,6 +45,16 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
   const original = loaded?.raw;
   const currentRaw = original === undefined ? undefined : draftText(drafts.value, item, original);
   useEffect(() => requestRaw(item, send), [item.id, item.rev]);
+
+  const itemCtx: InterceptItemActionCtx = {
+    surface: "intercept-item",
+    item,
+    ...(currentRaw !== undefined ? { raw: currentRaw } : {}),
+    canAct: true,
+    interceptResponse: !responsesOff && wantResponse.value.has(item.id),
+    responsesOff,
+  };
+  const pluginActions = listActions("intercept-item").filter((a) => !a.core);
 
   return (
     <section class="item-panel" data-testid="intercept-detail">
@@ -135,13 +130,7 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
         <p class="note">
           Body not shown: {item.bodyUnavailable ?? loaded?.tooLarge}{" "}
           {item.bodyUnavailable === COMPRESSED_NOT_LOADED && (
-            <button
-              type="button"
-              data-testid="load-body"
-              onClick={() => send({ type: "intercept.loadBody", id: item.id })}
-            >
-              Load body
-            </button>
+            <ActionButton actionId={LOAD_BODY_ACTION_ID} ctx={itemCtx} />
           )}
         </p>
       )}
@@ -198,26 +187,8 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
       )}
       <div class="item-actions" data-testid="item-actions">
         <div class="item-actions-main">
-          <button
-            type="button"
-            class="primary"
-            data-testid="forward-button"
-            title={`Forward (${shortcutLabel("forward", mac)})`}
-            aria-keyshortcuts={ariaShortcut("forward", mac)}
-            onClick={() => forward(item)}
-          >
-            Forward <Kbd action="forward" />
-          </button>
-          <button
-            type="button"
-            class="danger"
-            data-testid="drop-button"
-            title={`Drop (${shortcutLabel("drop", mac)})`}
-            aria-keyshortcuts={ariaShortcut("drop", mac)}
-            onClick={() => drop(item)}
-          >
-            Drop <Kbd action="drop" />
-          </button>
+          <ActionButton actionId={FORWARD_ACTION_ID} ctx={itemCtx} />
+          <ActionButton actionId={DROP_ACTION_ID} ctx={itemCtx} />
         </div>
         <div class="item-actions-extra">
           {isRequest && (
@@ -236,52 +207,17 @@ export function ItemPanel({ item }: { item: PausedItemDto }) {
               Intercept response to this request
             </label>
           )}
-          {isRequest && (
-            <button
-              type="button"
-              data-testid="forward-intercept-response-button"
-              disabled={responsesOff}
-              title={
-                responsesOff
-                  ? "Response interception is Off; choose Marked only or All"
-                  : `Forward, then pause the response to edit it (${shortcutLabel("forwardIntercept", mac)})`
-              }
-              aria-keyshortcuts={responsesOff ? undefined : ariaShortcut("forwardIntercept", mac)}
-              onClick={() => forward(item, true)}
-            >
-              Forward + intercept response <Kbd action="forwardIntercept" />
-            </button>
-          )}
-          <CopyCurlButton
-            key={item.id}
-            source={() => curlSource(item, original)}
-            disabled={!isRequest}
+          {isRequest && <ActionButton actionId={FORWARD_INTERCEPT_ACTION_ID} ctx={itemCtx} />}
+          <CopyCurlButton key={item.id} ctx={itemCtx} />
+          <CopyForLlm key={`llm-${item.id}`} ctx={itemCtx} />
+          <ActionButton
+            actionId={SEND_TO_REPEATER_ACTION_ID}
+            ctx={itemCtx}
+            showShortcutBadge={isRequest}
           />
-          <CopyForLlm
-            key={`llm-${item.id}`}
-            source={() => llmSource(item, original)}
-            disabled={!isRequest}
-          />
-          <button
-            type="button"
-            class="secondary"
-            data-testid="send-to-repeater"
-            disabled={!isRequest || currentRaw === undefined}
-            title={
-              isRequest
-                ? `Send to Repeater (${shortcutLabel("sendToRepeater", mac)})`
-                : "Only requests can be sent to Repeater"
-            }
-            aria-keyshortcuts={isRequest ? ariaShortcut("sendToRepeater", mac) : undefined}
-            onClick={() => {
-              if (currentRaw === undefined) return;
-              sendToRepeater(currentRaw, repeaterNameForRequest(item.method, item.url), {
-                scheme: item.url.startsWith("http://") ? "http" : "https",
-              });
-            }}
-          >
-            Send to Repeater {isRequest && <Kbd action="sendToRepeater" />}
-          </button>
+          {pluginActions.map((a) => (
+            <ActionButton key={a.id} actionId={a.id} ctx={itemCtx} />
+          ))}
         </div>
       </div>
     </section>

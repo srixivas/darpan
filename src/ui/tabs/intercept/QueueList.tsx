@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { PausedItemDto } from "../../../shared/dto";
+import {
+  DROP_MATCHING_ACTION_ID,
+  DROP_SELECTED_ACTION_ID,
+  FORWARD_ALL_ACTION_ID,
+  FORWARD_MATCHING_ACTION_ID,
+  FORWARD_SELECTED_ACTION_ID,
+  type InterceptQueueActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
 import { nextView, type ViewState } from "../../components/virtual-window";
 import { noteUserSelection } from "../../state/action-guard";
-import { dropMany, forwardMany } from "../../state/intercept-actions";
 import { checkedIds, filterText, selectedId, setFilter } from "../../state/intercept-state";
 import { rangeIds, toggleId } from "../../state/intercept-store";
 import { liveQueue, shownIds, shownQueue } from "../../state/queue-view";
@@ -52,10 +60,18 @@ export function QueueList() {
   const total = liveQueue.value.length;
   const shown = shownQueue.value;
   const checked = checkedIds.value;
-  const noFilter = filterText.value.trim() === "";
   const selecting = checked.size > 0;
   const selected = selectedId.value;
   const selectedIndex = selected === null ? -1 : shown.findIndex((i) => i.id === selected);
+
+  const queueCtx: InterceptQueueActionCtx = {
+    surface: "intercept-queue",
+    totalCount: total,
+    allIds: () => liveQueue.peek().map((i) => i.id),
+    selectedIds: [...checked],
+    matchingIds: shownIds.value,
+    filterText: filterText.value,
+  };
 
   // Keyboard moves must not leave the selection scrolled out of the rendered window.
   useEffect(() => {
@@ -102,70 +118,14 @@ export function QueueList() {
         onInput={(e) => setFilter(e.currentTarget.value)}
       />
       <div class="queue-actions" data-testid="queue-bulk-actions" aria-label="Queue actions">
-        <button
-          type="button"
-          class="secondary bulk-all"
-          data-testid="forward-all-button"
-          disabled={total === 0}
-          title={
-            total === 0
-              ? "Nothing is paused"
-              : "Forward everything paused; also turns request interception off"
-          }
-          onClick={() =>
-            forwardMany(
-              liveQueue.peek().map((i) => i.id),
-              true,
-            )
-          }
-        >
+        <ActionButton actionId={FORWARD_ALL_ACTION_ID} ctx={queueCtx} className="bulk-all">
           <span>Forward all ({total})</span>
           <small>Stops request interception</small>
-        </button>
-        <button
-          type="button"
-          class="secondary"
-          data-testid="forward-selected-button"
-          disabled={!selecting}
-          title={selecting ? undefined : "Tick items first"}
-          onClick={() => forwardMany([...checked])}
-        >
-          Forward selected ({checked.size})
-        </button>
-        <button
-          type="button"
-          class="danger"
-          data-testid="drop-selected-button"
-          disabled={!selecting}
-          title={selecting ? undefined : "Tick items first"}
-          onClick={() => dropMany([...checked])}
-        >
-          Drop selected
-        </button>
-        <button
-          type="button"
-          class="secondary"
-          data-testid="forward-matching-button"
-          disabled={shown.length === 0 || noFilter}
-          title={
-            noFilter ? "Type a filter first" : shown.length === 0 ? "Nothing matches" : undefined
-          }
-          onClick={() => forwardMany(shownIds.peek())}
-        >
-          Forward matching ({shown.length})
-        </button>
-        <button
-          type="button"
-          class="danger"
-          data-testid="drop-matching-button"
-          disabled={shown.length === 0 || noFilter}
-          title={
-            noFilter ? "Type a filter first" : shown.length === 0 ? "Nothing matches" : undefined
-          }
-          onClick={() => dropMany(shownIds.peek())}
-        >
-          Drop matching
-        </button>
+        </ActionButton>
+        <ActionButton actionId={FORWARD_SELECTED_ACTION_ID} ctx={queueCtx} />
+        <ActionButton actionId={DROP_SELECTED_ACTION_ID} ctx={queueCtx} />
+        <ActionButton actionId={FORWARD_MATCHING_ACTION_ID} ctx={queueCtx} />
+        <ActionButton actionId={DROP_MATCHING_ACTION_ID} ctx={queueCtx} />
       </div>
       {total === 0 && <div class="detail-empty">Nothing paused</div>}
       {total > 0 && shown.length === 0 && (

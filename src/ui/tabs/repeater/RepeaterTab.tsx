@@ -1,17 +1,25 @@
 import { useEffect, useState } from "preact/hooks";
+import {
+  PASTE_CURL_ACTION_ID,
+  REPEATER_SEND_ACTION_ID,
+  actionRegistry,
+  isOverlayBlocked,
+  mac,
+  type RepeaterActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
 import { CredentialsPanel } from "../../components/CredentialsPanel";
 import type { HighlightSpan } from "../../components/highlight-span";
 import { ParamsPanel } from "../../components/ParamsPanel";
+import { online } from "../../state/bg-client";
 import { findCredentialInHistory } from "../../state/history-filter";
 import {
   activeRepeaterTab,
   dismissTabWarning,
   newTab,
   repeaterPendingIds,
-  sendActive,
   updateRaw,
 } from "../../state/repeater-store";
-import { mac } from "../intercept/intercept-keys";
 import { PasteCurlModal } from "./PasteCurlModal";
 import { RepeaterControls } from "./RepeaterControls";
 import { RepeaterEditor } from "./RepeaterEditor";
@@ -19,8 +27,6 @@ import { RepeaterResponse } from "./RepeaterResponse";
 import { RepeaterSubTabs } from "./RepeaterSubTabs";
 
 type NarrowView = "both" | "request" | "response";
-
-const MODAL_BLOCKERS = ".modal-backdrop, .convert-result, .convert-menu";
 
 function isPrimaryEnter(e: KeyboardEvent): boolean {
   if (e.key !== "Enter" || e.shiftKey || e.altKey || e.isComposing || e.repeat) return false;
@@ -39,13 +45,24 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (!isPrimaryEnter(e)) return;
-      if (document.querySelector(MODAL_BLOCKERS) !== null) return;
+      if (isOverlayBlocked(document)) return;
       const target = e.target instanceof Element ? e.target : document.body;
       if (target.closest(".cm-panels, .cm-search") !== null) return;
       const inRaw = target.closest(".raw-editor") !== null;
       if (target.matches("input, textarea, select") && !inRaw) return;
       e.preventDefault();
-      sendActive();
+      const curTab = activeRepeaterTab();
+      const act = actionRegistry.getAction(REPEATER_SEND_ACTION_ID);
+      if (!act || !curTab) return;
+      const ctx: RepeaterActionCtx = {
+        surface: "repeater",
+        tab: curTab,
+        sending: repeaterPendingIds.value.has(curTab.id),
+        online: online.value,
+        scheme: curTab.scheme ?? "https",
+        onOpenPasteCurl: () => setPasteOpen(true),
+      };
+      if (act.enabled(ctx).ok) void act.run(ctx);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -62,6 +79,14 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
   const result = tab && tab.cursor >= 0 ? tab.history[tab.cursor]?.result : undefined;
   const hideRequest = narrow && narrowView === "response";
   const hideResponse = narrow && narrowView === "request";
+
+  const emptyCtx: RepeaterActionCtx = {
+    surface: "repeater",
+    sending: false,
+    online: online.value,
+    scheme: "https",
+    onOpenPasteCurl: () => setPasteOpen(true),
+  };
 
   return (
     <div class="repeater" data-testid="repeater">
@@ -213,13 +238,7 @@ export function RepeaterTab({ narrow = false }: { narrow?: boolean }) {
             <button type="button" class="primary" onClick={() => newTab()}>
               + New Tab
             </button>
-            <button
-              type="button"
-              data-testid="repeater-paste-curl"
-              onClick={() => setPasteOpen(true)}
-            >
-              Paste cURL
-            </button>
+            <ActionButton actionId={PASTE_CURL_ACTION_ID} ctx={emptyCtx} />
           </div>
         </div>
       )}

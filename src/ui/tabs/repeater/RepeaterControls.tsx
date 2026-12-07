@@ -1,26 +1,16 @@
-import { CopyForLlm } from "../../components/CopyForLlm";
-import { CopyCurlButton } from "../../components/CopyCurlButton";
-import { online, session } from "../../state/bg-client";
 import {
-  sendActive,
-  setFollowRedirects,
-  stepHistory,
-  type RepeaterTab,
-} from "../../state/repeater-store";
-import { curlRequestFromRaw } from "../intercept/curl-source";
-import { llmSourceFromRaw } from "../intercept/llm-source";
-import { mac } from "../intercept/intercept-keys";
-import { ariaShortcut, shortcutLabel } from "../intercept/shortcut";
-
-function latestResponse(tab: RepeaterTab) {
-  const result = tab.history[tab.cursor]?.result;
-  if (!result || result.error !== undefined) return undefined;
-  const { status, statusText, httpVersion, headers, body } = result;
-  return {
-    value: { status, statusText, httpVersion, headers, ...(body ? { body } : {}) },
-    durationMs: result.timings.ms,
-  };
-}
+  PASTE_CURL_ACTION_ID,
+  REPEATER_BACK_ACTION_ID,
+  REPEATER_FORWARD_ACTION_ID,
+  REPEATER_SEND_ACTION_ID,
+  listActions,
+  type RepeaterActionCtx,
+} from "../../actions";
+import { ActionButton } from "../../components/ActionButton";
+import { CopyCurlButton } from "../../components/CopyCurlButton";
+import { CopyForLlm } from "../../components/CopyForLlm";
+import { online, session } from "../../state/bg-client";
+import { setFollowRedirects, type RepeaterTab } from "../../state/repeater-store";
 
 function inferScheme(tab: RepeaterTab): "http" | "https" {
   if (tab.scheme) return tab.scheme;
@@ -36,48 +26,27 @@ type Props = {
 };
 
 export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
-  const canBack = tab.cursor > 0;
-  const canForward = tab.cursor >= 0 && tab.cursor < tab.history.length - 1;
+  const repCtx: RepeaterActionCtx = {
+    surface: "repeater",
+    tab,
+    sending,
+    online: online.value,
+    scheme: inferScheme(tab),
+    onOpenPasteCurl,
+  };
+  const pluginActions = listActions("repeater").filter((a) => !a.core);
 
   return (
     <div class="rep-controls">
-      <button
-        type="button"
-        class="primary"
-        data-testid="repeater-send"
-        disabled={sending || !online.value}
-        aria-busy={sending}
-        title={`Send request (${shortcutLabel("forward", mac)})`}
-        aria-keyshortcuts={ariaShortcut("forward", mac)}
-        onClick={() => sendActive()}
-      >
-        {sending ? (
-          "Sending…"
-        ) : (
-          <>
-            Send <kbd>{shortcutLabel("forward", mac)}</kbd>
-          </>
-        )}
-      </button>
+      <ActionButton
+        actionId={REPEATER_SEND_ACTION_ID}
+        ctx={repCtx}
+        ariaBusy={sending}
+        showShortcutBadge={!sending}
+      />
       <div class="rep-history-nav">
-        <button
-          type="button"
-          data-testid="repeater-back"
-          disabled={!canBack}
-          title="Previous request in tab history"
-          onClick={() => stepHistory(tab.id, -1)}
-        >
-          ← Back
-        </button>
-        <button
-          type="button"
-          data-testid="repeater-forward"
-          disabled={!canForward}
-          title="Next request in tab history"
-          onClick={() => stepHistory(tab.id, 1)}
-        >
-          Forward →
-        </button>
+        <ActionButton actionId={REPEATER_BACK_ACTION_ID} ctx={repCtx} />
+        <ActionButton actionId={REPEATER_FORWARD_ACTION_ID} ctx={repCtx} />
         {tab.history.length > 0 && (
           <span class="rep-history-pos" data-testid="repeater-history-pos">
             {tab.cursor + 1}/{tab.history.length}
@@ -93,14 +62,12 @@ export function RepeaterControls({ tab, sending, onOpenPasteCurl }: Props) {
         />{" "}
         Follow redirects
       </label>
-      <button type="button" data-testid="repeater-paste-curl" onClick={onOpenPasteCurl}>
-        Paste cURL
-      </button>
-      <CopyCurlButton key={tab.id} source={() => curlRequestFromRaw(tab.raw, inferScheme(tab))} />
-      <CopyForLlm
-        key={`llm-${tab.id}`}
-        source={() => llmSourceFromRaw(tab.raw, inferScheme(tab), latestResponse(tab))}
-      />
+      <ActionButton actionId={PASTE_CURL_ACTION_ID} ctx={repCtx} />
+      <CopyCurlButton key={tab.id} ctx={repCtx} />
+      <CopyForLlm key={`llm-${tab.id}`} ctx={repCtx} />
+      {pluginActions.map((a) => (
+        <ActionButton key={a.id} actionId={a.id} ctx={repCtx} />
+      ))}
     </div>
   );
 }

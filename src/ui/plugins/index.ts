@@ -1,2 +1,7 @@
 export { PluginStatus } from "./PluginStatus";
-export { pluginErrors } from "./state";
+export {
+  dismissUiPluginErrors,
+  pluginErrors,
+  recordUiPluginError,
+  setBgPluginErrors,
+} from "./state";
