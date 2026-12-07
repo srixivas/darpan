@@ -250,6 +250,24 @@ describe("pages sharing storage", () => {
     expect(a.assist.token.value).toBe("");
   });
 
+  it("moving the token to disk keeps it in every page", async () => {
+    const { a, b } = await twoPages();
+    await a.assist.enable();
+    await a.assist.setToken("tok-4");
+    await settle();
+    expect(b.assist.token.value).toBe("tok-4");
+    expect(await a.assist.setPersist(true, true)).toBe(true);
+    await settle();
+    expect(a.assist.token.value).toBe("tok-4");
+    expect(b.assist.token.value).toBe("tok-4");
+    expect(a.local.data.get(TOKEN_KEY)).toBe("tok-4");
+    expect(await a.assist.setPersist(false, false)).toBe(true);
+    await settle();
+    expect(b.assist.token.value).toBe("tok-4");
+    expect(a.session.data.get(TOKEN_KEY)).toBe("tok-4");
+    expect(a.local.data.has(TOKEN_KEY)).toBe(false);
+  });
+
   it("turning off in one page stops the other page's send and its key", async () => {
     const hanging: FetchLike = (_u, init) =>
       new Promise((_, reject) =>
@@ -306,11 +324,56 @@ describe("revoked access", () => {
     expect(s.assist.token.value).toBe("");
   });
 
-  it("load revokes a grant left behind while off", async () => {
+  it("load leaves grants alone while off, so it cannot race another page's enable", async () => {
     const s = setup({}, new Set(["https://api.openai.com/*"]));
     await s.assist.load();
-    expect(s.permissions.remove).toHaveBeenCalledWith({ origins: ["https://api.openai.com/*"] });
-    expect(s.granted.size).toBe(0);
+    expect(s.permissions.remove).not.toHaveBeenCalled();
+    expect(s.granted.has("https://api.openai.com/*")).toBe(true);
+  });
+
+  it("a token read that resolves while disable is running is discarded", async () => {
+    const s = setup();
+    await s.assist.load();
+    let releaseRead: () => void = () => undefined;
+    const readGate = new Promise<void>((r) => (releaseRead = r));
+    const get = s.session.get.bind(s.session);
+    let first = true;
+    s.session.get = async (k) => {
+      if (!first) return get(k);
+      first = false;
+      await readGate;
+      // The value it read before disable cleared the store.
+      return { [k]: "stale-key" };
+    };
+    let releaseRevoke: () => void = () => undefined;
+    const revokeGate = new Promise<void>((r) => (releaseRevoke = r));
+    const remove = s.permissions.remove.getMockImplementation();
+    s.permissions.remove.mockImplementationOnce(async (arg) => {
+      await revokeGate;
+      return remove ? remove(arg) : true;
+    });
+    const enabling = s.assist.enable();
+    await new Promise((r) => setTimeout(r, 0));
+    const disabling = s.assist.disable();
+    await new Promise((r) => setTimeout(r, 0));
+    // Disable has dropped the token but has not written enabled:false yet.
+    expect(s.assist.settings.value.enabled).toBe(true);
+    releaseRead();
+    await enabling;
+    expect(s.assist.token.value).toBe("");
+    releaseRevoke();
+    await disabling;
+    expect(s.assist.settings.value.enabled).toBe(false);
+    expect(s.assist.token.value).toBe("");
+  });
+
+  it("ignores an echo of its own settings write", async () => {
+    const s = setup();
+    await s.assist.load();
+    await s.assist.enable();
+    const before = s.assist.settings.value;
+    await s.local.set({ [SETTINGS_KEY]: structuredClone(before) });
+    expect(s.assist.settings.value).toBe(before);
   });
 
   it("an onRemoved event for the active host turns it off", async () => {

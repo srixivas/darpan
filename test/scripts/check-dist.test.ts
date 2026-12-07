@@ -20,6 +20,12 @@ describe("findTestHooks", () => {
   it("passes a build without the markers", () => {
     expect(findTestHooks(build({ "background.js": "x", "assets/main.js": "y" }))).toEqual([]);
   });
+  it("flags the shared granted-set key on its own", () => {
+    expect(TEST_HOOK_MARKERS).toContain("aiAssistTestGranted");
+    expect(findTestHooks(build({ "assets/main-2.js": 'get("aiAssistTestGranted")' }))).toEqual([
+      join("assets", "main-2.js"),
+    ]);
+  });
   it("flags every marker in nested files", () => {
     for (const marker of TEST_HOOK_MARKERS) {
       expect(findTestHooks(build({ "assets/main-1.js": `get("${marker}")` }))).toEqual([

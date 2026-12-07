@@ -35,11 +35,6 @@ export type AssistDeps = {
   onAccessRemoved?: (listener: (origins: readonly string[]) => void) => () => void;
 };
 
-/** Every host any provider can be granted, for cleaning up a grant left behind. */
-const ALL_ORIGINS: readonly string[] = [
-  ...new Set(Object.values(PROVIDERS).flatMap((p) => p.origins)),
-];
-
 export type RunState = {
   status: "idle" | "sending" | "done" | "error" | "aborted";
   /** Plain text; rendered as a text node, never as markup. */
@@ -73,6 +68,8 @@ export function createAssist(deps: AssistDeps) {
   const run = signal<RunState>(IDLE_RUN);
   const currentModel = computed(() => settings.value.models[settings.value.provider]);
   let inFlight: AbortController | null = null;
+  /** Bumped whenever the token is dropped, so a read that started before is discarded. */
+  let tokenGen = 0;
 
   const baseFor = (s: AiSettings): string | undefined =>
     PROVIDERS[s.provider].userBase ? s.localBaseUrl : undefined;
@@ -88,15 +85,22 @@ export function createAssist(deps: AssistDeps) {
   async function refreshToken(): Promise<void> {
     const s = settings.value;
     if (!s.enabled) return;
+    const gen = tokenGen;
     const value = await loadToken(deps.stores, tokenSlot(s), s.persistToken);
     const now = settings.value;
-    if (now.enabled && tokenSlot(now) === tokenSlot(s) && now.persistToken === s.persistToken) {
+    if (
+      gen === tokenGen &&
+      now.enabled &&
+      tokenSlot(now) === tokenSlot(s) &&
+      now.persistToken === s.persistToken
+    ) {
       token.value = value;
     }
   }
 
   function forgetToken(): void {
     abort();
+    tokenGen++;
     token.value = "";
     preview.value = null;
   }
@@ -110,7 +114,8 @@ export function createAssist(deps: AssistDeps) {
     if (change) {
       const prev = settings.value;
       const next = parseSettings(change.newValue);
-      settings.value = next;
+      // Echoes of this page's own writes change nothing: keep the same object for subscribers.
+      if (JSON.stringify(next) !== JSON.stringify(prev)) settings.value = next;
       const slotChanged = tokenSlot(prev) !== tokenSlot(next);
       if ((prev.enabled && !next.enabled) || slotChanged) forgetToken();
       if (
@@ -132,6 +137,7 @@ export function createAssist(deps: AssistDeps) {
     forgetToken();
     await clearToken(deps.stores);
     await update({ enabled: false, persistToken: false });
+    token.value = "";
   }
 
   async function load(): Promise<void> {
@@ -144,13 +150,6 @@ export function createAssist(deps: AssistDeps) {
     settings.value = s;
     if (s.enabled && !(await hasAccess(deps.permissions, originsFor(s)))) {
       await turnOffAfterRevoke();
-    } else if (!s.enabled) {
-      // A grant can outlive the setting (a crash between the two writes): take it back.
-      for (const origin of ALL_ORIGINS) {
-        if (await hasAccess(deps.permissions, [origin])) {
-          await revokeAccess(deps.permissions, [origin]);
-        }
-      }
     }
     await refreshToken();
     loaded.value = true;
@@ -181,6 +180,7 @@ export function createAssist(deps: AssistDeps) {
     await clearToken(deps.stores);
     await revokeAccess(deps.permissions, originsFor(settings.value));
     await update({ enabled: false, persistToken: false });
+    token.value = "";
   }
 
   function setProvider(id: ProviderId): void {
@@ -230,13 +230,15 @@ export function createAssist(deps: AssistDeps) {
   async function setPersist(persist: boolean, acknowledged: boolean): Promise<boolean> {
     if (!settings.value.enabled) return false;
     if (persist && !acknowledged) return false;
+    const value = token.value;
+    // Settings first: the token write notifies every page, and they must read it from the new area.
+    await update({ persistToken: persist });
     await saveToken(
       deps.stores,
       tokenSlot(settings.value),
-      token.value,
+      value,
       persist ? { persist: true, acknowledgedDiskWarning: acknowledged } : { persist: false },
     );
-    await update({ persistToken: persist });
     return true;
   }
 
