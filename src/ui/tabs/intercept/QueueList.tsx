@@ -203,6 +203,7 @@ export function QueueList() {
         testId="queue-bulk-actions"
         className="queue-actions"
         compact
+        keepDangerInline={false}
         pinnedIds={[FORWARD_ALL_ACTION_ID]}
         renderAction={(action, props) =>
           action.id === FORWARD_ALL_ACTION_ID ? (

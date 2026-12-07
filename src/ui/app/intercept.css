@@ -148,22 +148,27 @@
   border-right: 1px solid var(--border);
 }
 
-.queue-actions {
+.queue-actions,
+.action-bar-compact.queue-actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
-  overflow-x: auto;
+  gap: 6px;
+  width: 100%;
+  overflow: visible;
   padding: 2px 1px 4px;
 }
 
 .queue-actions .bulk-all {
   display: grid;
   gap: 1px;
+  text-align: left;
+}
+
+.queue-actions .bulk-all:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
-  text-align: left;
 }
 
 .queue-actions .bulk-all small {
