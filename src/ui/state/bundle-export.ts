@@ -8,7 +8,7 @@ export const bundleDialogFor = signal<number | null>(null);
 export type BundleScope = "selected" | "filter";
 export type BundleFormatChoice = "json" | "markdown";
 
-/** Ids to export, newest last as in History; the filtered view is cut at `cap` and says so. */
+/** Ids to export in History order (oldest first); the filtered view keeps the oldest `cap` and says how many newer ones are cut. */
 export function scopeIds(
   scope: BundleScope,
   selectedId: number | null,
@@ -43,39 +43,34 @@ export function bundleFileName(at: Date, format: BundleFormatChoice): string {
 }
 
 export type EntryFetcher = (id: number) => Promise<HistoryEntryDto | null>;
-/** True or false when the tab can be asked; undefined when it cannot (the entry is then excluded). */
-export type IncognitoLookup = (tabId: number | undefined) => Promise<boolean | undefined>;
 
-/** Reads entries one at a time (the background answers one `getEntry` per id). Read-only. */
+export type LoadOptions = {
+  onProgress?: (done: number, total: number) => void;
+  /** Stops reading further entries, e.g. when the dialog is closed. */
+  signal?: AbortSignal;
+};
+
+/**
+ * Reads entries one at a time (the background answers one `getEntry` per id). Read-only.
+ * An entry without a recorded incognito flag stays unknown and is never exported: tab ids are
+ * reused, so asking the tab now would say nothing about the tab it was captured in.
+ */
 export async function loadBundleInputs(
   ids: readonly number[],
   fetchEntry: EntryFetcher,
-  isIncognito: IncognitoLookup,
-): Promise<{ inputs: BundleInput[]; missing: number }> {
+  opts: LoadOptions = {},
+): Promise<{ inputs: BundleInput[]; missing: number; aborted: boolean }> {
   const inputs: BundleInput[] = [];
   let missing = 0;
-  for (const id of ids) {
+  for (const [i, id] of ids.entries()) {
+    if (opts.signal?.aborted) return { inputs, missing, aborted: true };
     const entry = await fetchEntry(id);
-    if (!entry) {
-      missing++;
-      continue;
-    }
-    // Recorded at capture time; entries without it (older, or not yet known) ask the tab itself.
-    const incognito = entry.incognito ?? (await isIncognito(entry.tabId));
-    inputs.push(entryToBundleInput(entry, incognito));
+    if (!entry) missing++;
+    else inputs.push(entryToBundleInput(entry, entry.incognito));
+    opts.onProgress?.(i + 1, ids.length);
   }
-  return { inputs, missing };
+  return { inputs, missing, aborted: opts.signal?.aborted === true };
 }
-
-/** A tab that is gone, or an id that may since belong to another tab, cannot vouch: unknown. */
-export const tabIsIncognito: IncognitoLookup = async (tabId) => {
-  if (tabId === undefined || typeof chrome === "undefined" || !chrome.tabs) return undefined;
-  try {
-    return (await chrome.tabs.get(tabId)).incognito;
-  } catch {
-    return undefined;
-  }
-};
 
 /** Saves text through a Blob URL and a download link; needs no extra permission. */
 export function downloadText(name: string, text: string, mime: string): void {

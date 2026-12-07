@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { BUNDLE_ENTRY_CAP, encodeBundle, renderMarkdown } from "../../shared/bundle";
 import { credentialRules } from "../state/credential-rules";
 import { fetchEntry } from "../state/bg-client";
@@ -7,7 +7,6 @@ import {
   downloadText,
   loadBundleInputs,
   scopeIds,
-  tabIsIncognito,
   type BundleFormatChoice,
   type BundleScope,
 } from "../state/bundle-export";
@@ -28,32 +27,47 @@ export function BundleDialog({ selectedId, onClose }: Props) {
   const visible = visibleIds.value;
   const { cutBy } = scopeIds("filter", null, visible);
 
+  const abort = useRef(new AbortController());
+  // Closing the dialog stops the sequential read.
+  useEffect(() => () => abort.current.abort(), []);
+
   async function save(): Promise<void> {
     setBusy(true);
     setError("");
     setStatus("");
-    const { ids } = scopeIds(scope, selectedId, visible);
-    const { inputs, missing } = await loadBundleInputs(ids, fetchEntry, tabIsIncognito);
-    const result = encodeBundle(inputs, { rules: credentialRules.value });
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const { ids } = scopeIds(scope, selectedId, visible);
+      const { inputs, missing, aborted } = await loadBundleInputs(ids, fetchEntry, {
+        onProgress: (done, total) => setStatus(`Loading ${done}/${total}`),
+        signal: abort.current.signal,
+      });
+      if (aborted) return;
+      const result = encodeBundle(inputs, { rules: credentialRules.value });
+      if (!result.ok) {
+        setStatus("");
+        setError(result.error);
+        return;
+      }
+      const at = new Date(result.bundle.exportedAt);
+      const text = format === "json" ? result.json : renderMarkdown(result.bundle);
+      const mime = format === "json" ? "application/json" : "text/markdown";
+      downloadText(bundleFileName(at, format), text, mime);
+      const s = result.bundle.summary;
+      const notes = [
+        s.bodiesOmitted > 0 ? `${s.bodiesOmitted} body(ies) omitted` : "",
+        s.bodiesNotLoaded > 0 ? `${s.bodiesNotLoaded} body(ies) not loaded in History` : "",
+        missing > 0 ? `${missing} entry(ies) no longer available` : "",
+        s.excludedIncognitoOrUnknown > 0
+          ? `${s.excludedIncognitoOrUnknown} capture(s) excluded: incognito or unknown`
+          : "",
+      ].filter(Boolean);
+      setStatus(`Saved ${s.entries} exchange(s)${notes.length ? `; ${notes.join("; ")}` : ""}`);
+    } catch (e) {
+      setStatus("");
+      setError(`Export failed: ${e instanceof Error ? e.message : "unexpected error"}`);
+    } finally {
+      setBusy(false);
     }
-    const at = new Date(result.bundle.exportedAt);
-    const text = format === "json" ? result.json : renderMarkdown(result.bundle);
-    const mime = format === "json" ? "application/json" : "text/markdown";
-    downloadText(bundleFileName(at, format), text, mime);
-    const s = result.bundle.summary;
-    const notes = [
-      s.bodiesOmitted > 0 ? `${s.bodiesOmitted} body(ies) omitted` : "",
-      missing > 0 ? `${missing} entry(ies) no longer available` : "",
-      s.excludedIncognitoOrUnknown > 0
-        ? `${s.excludedIncognitoOrUnknown} capture(s) excluded: incognito or unknown`
-        : "",
-      s.bodiesNotLoaded > 0 ? `${s.bodiesNotLoaded} body(ies) not loaded in History` : "",
-    ].filter(Boolean);
-    setStatus(`Saved ${s.entries} exchange(s)${notes.length ? `; ${notes.join("; ")}` : ""}`);
   }
 
   return (

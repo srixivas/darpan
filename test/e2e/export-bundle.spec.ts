@@ -85,6 +85,6 @@ test("exports the selected exchange as Markdown without secrets", async ({
   ]);
   expect(download.suggestedFilename()).toMatch(/\.md$/);
   const text = readFileSync((await download.path()) as string, "utf8");
-  expect(text).toContain("## 1. POST");
+  expect(text).toContain("## 1. ` POST");
   for (const raw of SECRETS) expect(text).not.toContain(raw);
 });

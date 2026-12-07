@@ -8,6 +8,13 @@ function fenceFor(text: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
+/** One line of inline code: whitespace collapsed, backtick run longer than any inside. */
+function inline(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const fence = "`".repeat(Math.max(0, ...(flat.match(/`+/g) ?? []).map((r) => r.length)) + 1);
+  return `${fence} ${flat} ${fence}`;
+}
+
 function codeBlock(text: string): string {
   const fence = fenceFor(text);
   return `${fence}\n${text}\n${fence}`;
@@ -39,7 +46,13 @@ export function renderMarkdown(bundle: Bundle): string {
     `${s.entries} exchange(s); ${s.secretsRedacted} secret value(s) replaced; ${s.bodiesOmitted} body(ies) omitted; ${s.headersOmitted} malformed header(s) omitted; ${s.bodiesNotLoaded} not loaded in History; ${s.excludedIncognitoOrUnknown} capture(s) excluded: incognito or unknown.`,
   ];
   for (const e of bundle.entries) {
-    out.push("", `## ${e.index}. ${e.request.method} ${e.request.url}`, "", "### Request", "");
+    out.push(
+      "",
+      `## ${e.index}. ${inline(`${e.request.method} ${e.request.url}`)}`,
+      "",
+      "### Request",
+      "",
+    );
     out.push(headerBlock(e.request.headers), "", bodyBlock(e.request.body), "", "### Response", "");
     if (e.response) {
       out.push(
@@ -50,7 +63,7 @@ export function renderMarkdown(bundle: Bundle): string {
         bodyBlock(e.response.body),
       );
     } else {
-      out.push(e.error ? `_no response: ${e.error}_` : "_no response_");
+      out.push(e.error ? `no response: ${inline(e.error)}` : "_no response_");
     }
   }
   return `${out.join("\n")}\n`;

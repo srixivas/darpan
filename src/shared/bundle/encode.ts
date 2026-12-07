@@ -39,7 +39,7 @@ export function encodeBundle(
   const entryCap = opts.entryCap ?? BUNDLE_ENTRY_CAP;
   const byteCap = opts.byteCap ?? BUNDLE_BYTE_CAP;
   // Fail closed: only an entry known to be from a normal tab is exported.
-  const kept = inputs.filter((e) => e.incognito === false);
+  const kept = inputs.filter((e) => e.incognito === false).map(withDecodableBodies);
   const excluded = inputs.length - kept.length;
   if (kept.length === 0) {
     return {
@@ -147,12 +147,7 @@ function bodyOf(
     return { omitted: "unavailable", reason: scrub(body.unavailable) };
   if (body.truncated) return { omitted: "truncated" };
   if (body.base64 === "") return undefined;
-  let bytes: Uint8Array;
-  try {
-    bytes = base64ToBytes(body.base64);
-  } catch {
-    return { omitted: "binary" };
-  }
+  const bytes = base64ToBytes(body.base64);
   if (bytes.includes(0) || utf8Decode(bytes) === null) {
     return { omitted: "binary", bytes: bytes.length };
   }
@@ -164,3 +159,26 @@ function bodyOf(
 
 const isLoadable = (reason: string | undefined): boolean =>
   isLazyBodyReason(reason) || onDemandBody(reason) !== undefined;
+
+const decodable = (body: Body | undefined): Body | undefined => {
+  if (!body || body.base64 === "") return body;
+  try {
+    base64ToBytes(body.base64);
+    return body;
+  } catch {
+    return { base64: "", unavailable: "body is not valid base64" };
+  }
+};
+
+/** Redaction decodes every body, so one that cannot be decoded is replaced by a label first. */
+function withDecodableBodies(ex: BundleInput): BundleInput {
+  const out: BundleInput = { ...ex, request: { ...ex.request } };
+  const req = decodable(ex.request.body);
+  if (req) out.request.body = req;
+  if (ex.response) {
+    out.response = { ...ex.response };
+    const res = decodable(ex.response.body);
+    if (res) out.response.body = res;
+  }
+  return out;
+}

@@ -125,6 +125,25 @@ describe("encodeBundle", () => {
     expect(json).not.toContain(b64("partial"));
   });
 
+  it("labels a body that is not valid base64 instead of throwing", () => {
+    const { bundle, json } = ok([
+      exchange({
+        response: {
+          status: 200,
+          statusText: "OK",
+          httpVersion: "h2",
+          headers: [],
+          body: { base64: "!!not base64!!" },
+        },
+      }),
+    ]);
+    expect(bundle.entries[0]?.response?.body).toEqual({
+      omitted: "unavailable",
+      reason: "body is not valid base64",
+    });
+    expect(json).not.toContain("!!not base64!!");
+  });
+
   it("drops malformed headers and counts them instead of emitting them", () => {
     const { bundle, json } = ok([
       exchange({
@@ -219,6 +238,15 @@ describe("renderMarkdown", () => {
     expect(md.match(/^## \d+\./gm)).toHaveLength(2);
     expect(md).not.toContain("cookiesecret99");
     expect(md).toContain("héllo ✓");
+  });
+
+  it("keeps a heading URL and an error on one line with inline code", () => {
+    const { bundle } = ok([
+      exchange({ response: undefined, error: "bad_thing\nnext *line*" } as never),
+    ]);
+    const md = renderMarkdown(bundle);
+    expect(md).toContain("no response: ` bad_thing next *line* `");
+    expect(md).toMatch(/^## 1\. ` POST https:\/\/example.com\/login[^\n]* `$/m);
   });
 
   it("uses a fence a body cannot close", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryEntryDto } from "../../shared/dto";
+import { encodeBundle } from "../../shared/bundle";
 import { bundleFileName, loadBundleInputs, scopeIds } from "./bundle-export";
 
 const entry = (id: number, tabId?: number): HistoryEntryDto => ({
@@ -40,26 +41,45 @@ describe("bundleFileName", () => {
 });
 
 describe("loadBundleInputs", () => {
-  it("uses the recorded state, asks the tab for older entries, and leaves unknown unknown", async () => {
+  it("never asks a tab: an entry with no recorded flag stays unknown", async () => {
     const map = new Map<number, HistoryEntryDto>([
       [1, { ...entry(1, 10), incognito: false }],
       [2, { ...entry(2, 11), incognito: true }],
       [3, entry(3, 12)],
-      [4, entry(4, 13)],
-      [5, entry(5)],
     ]);
-    const asked: (number | undefined)[] = [];
     const { inputs, missing } = await loadBundleInputs(
-      [1, 2, 3, 4, 5, 6],
+      [1, 2, 3, 4],
       async (id) => map.get(id) ?? null,
-      async (tab) => {
-        asked.push(tab);
-        return tab === 12 ? false : undefined;
-      },
     );
     expect(missing).toBe(1);
-    expect(inputs.map((i) => i.incognito)).toEqual([false, true, false, undefined, undefined]);
-    // The recorded flag is never second-guessed.
-    expect(asked).toEqual([12, 13, undefined]);
+    expect(inputs.map((i) => i.incognito)).toEqual([false, true, undefined]);
+    // Unknown is excluded by the encoder even though a lookup might have said "not incognito".
+    const encoded = encodeBundle(inputs);
+    expect(encoded.ok && encoded.bundle.entries.map((e) => e.request.url)).toEqual([
+      "https://example.com/1",
+    ]);
+    expect(encoded.ok && encoded.bundle.summary.excludedIncognitoOrUnknown).toBe(2);
+  });
+
+  it("reports progress and stops when aborted", async () => {
+    const ctl = new AbortController();
+    const progress: Array<[number, number]> = [];
+    const out = await loadBundleInputs(
+      [1, 2, 3],
+      async (id) => ({ ...entry(id, 1), incognito: false }),
+      {
+        onProgress: (d, n) => {
+          progress.push([d, n]);
+          if (d === 2) ctl.abort();
+        },
+        signal: ctl.signal,
+      },
+    );
+    expect(progress).toEqual([
+      [1, 3],
+      [2, 3],
+    ]);
+    expect(out.inputs).toHaveLength(2);
+    expect(out.aborted).toBe(true);
   });
 });
