@@ -19,9 +19,6 @@ function area(a: chrome.storage.StorageArea): StorageArea {
   };
 }
 
-/** Set once this page has shown the AI tab; it then stays, so turning off never hides it. */
-export const aiTabOpened = signal(false);
-
 /** Set once the plugin state has loaded; null until something in the UI first needs it. */
 export const assistState = signal<Assist | null>(null);
 let starting: Promise<Assist> | null = null;

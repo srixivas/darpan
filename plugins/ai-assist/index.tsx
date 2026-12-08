@@ -1,4 +1,3 @@
-import { computed } from "@preact/signals";
 import type {
   ActionCtx,
   DarpanUiPlugin,
@@ -6,7 +5,7 @@ import type {
   UiPluginTab,
 } from "../../src/extensions/ui";
 import { LazyAiPanel } from "./LazyAiPanel";
-import { PLUGIN_ID, aiTabOpened, assistState, ensureAssist, guard } from "./runtime";
+import { PLUGIN_ID, ensureAssist, guard } from "./runtime";
 
 export const AI_ASSIST_TAB_ID = PLUGIN_ID;
 
@@ -16,16 +15,6 @@ const AI_TAB: UiPluginTab = {
   render: (ctx) => <LazyAiPanel ctx={ctx} />,
 };
 
-let probed = false;
-
-/**
- * The AI tab only shows once the plugin is on or "Ask AI" opened it, so a user who never turns it
- * on sees no extra header tab. Read during render, so the header updates when either changes.
- */
-const visibleTabs = computed<readonly UiPluginTab[]>(() =>
-  aiTabOpened.value || assistState.value?.settings.value.enabled === true ? [AI_TAB] : [],
-);
-
 /**
  * Adds the entry to the AI selection and opens the AI tab. Nothing is sent: the user still has to
  * preview and click Send there, and nothing at all happens over the network while the plugin is off.
@@ -33,10 +22,8 @@ const visibleTabs = computed<readonly UiPluginTab[]>(() =>
 async function ask(ctx: ActionCtx): Promise<void> {
   if (ctx.surface !== "history-detail" && ctx.surface !== "history-row") return;
   const id = ctx.surface === "history-detail" ? ctx.entry.id : ctx.summary.id;
-  aiTabOpened.value = true;
   ctx.openTab(AI_ASSIST_TAB_ID);
-  const assist = await ensureAssist();
-  assist.addToSelection(id);
+  guard(ensureAssist().then((assist) => assist.addToSelection(id)));
 }
 
 // One entry point next to "Copy for LLM"; the prompt presets are quick buttons in the AI tab.
@@ -55,14 +42,8 @@ const askAction: PluginActionDef = {
 export const aiAssistPlugin: DarpanUiPlugin = {
   id: PLUGIN_ID,
   name: "AI assist",
-  get tabs() {
-    // The header reads this on its first render: load the saved on/off state then (settings only,
-    // no token or network while off) so a plugin left on shows its tab after a reload.
-    if (!probed) {
-      probed = true;
-      guard(ensureAssist());
-    }
-    return visibleTabs.value;
-  },
+  // Always listed: while off the panel is only an enable screen. Settings are read when the panel
+  // opens, so a user who never opens it triggers no storage reads, permission calls or network.
+  tabs: [AI_TAB],
   actions: [askAction],
 };

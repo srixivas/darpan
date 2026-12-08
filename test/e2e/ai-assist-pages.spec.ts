@@ -59,7 +59,7 @@ test("pages stay in sync: a key never follows a provider switch, and off in one 
   const target = await openTarget(context, `${server.url}/page`);
   const a = await openUi();
   const b = await openSidePanelPage(context, extensionId);
-  await expect(b.getByTestId("tab-plugin-ai-assist")).toHaveCount(0);
+  await expect(b.getByTestId("tab-plugin-ai-assist")).toHaveCount(1);
 
   await attachTo(a, target);
   await target.evaluate(() => fetch("/echo?pages=1").then((r) => r.text()));

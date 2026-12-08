@@ -11,6 +11,13 @@ import { assistState, ensureAssist, guard } from "./runtime";
 import { testPanelShouldThrow } from "./test-hooks";
 import "./ai-assist.css";
 
+/** Rebuilding the prompt throws away manual edits, so ask first when there are any. */
+function confirmDiscard(assist: Assist): boolean {
+  return (
+    !assist.edited.value || window.confirm("This discards your edits to the preview. Continue?")
+  );
+}
+
 function Settings({ assist }: { assist: Assist }) {
   const s = assist.settings.value;
   const [warnDisk, setWarnDisk] = useState(false);
@@ -19,8 +26,9 @@ function Settings({ assist }: { assist: Assist }) {
     <section data-testid="ai-settings">
       <h2>AI assist</h2>
       <p>
-        Off by default. When on, Darpan sends a redacted prompt to the one provider you choose, from
-        this page, and only when you click Send. Nothing is sent during interception.
+        {s.enabled
+          ? "Darpan sends a redacted prompt to the one provider you choose, from this page, and only when you click Send. Nothing is sent during interception."
+          : "Ask an AI about captured requests. Off by default: nothing is requested, sent or stored until you enable it."}
       </p>
       <label>
         Provider{" "}
@@ -104,7 +112,7 @@ function Settings({ assist }: { assist: Assist }) {
             disabled={assist.pending.value}
             onClick={() => guard(assist.enable())}
           >
-            Turn on for {info.label}
+            Enable Ask AI ({info.label})
           </button>
         )}{" "}
         {assist.pending.value && <span>Waiting for the Chrome permission prompt…</span>}
@@ -184,7 +192,10 @@ function Scope({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
             name="ai-scope"
             data-testid="ai-scope-selected"
             checked={scope === "selected"}
-            onChange={() => assist.setScope("selected")}
+            onChange={(e) => {
+              if (confirmDiscard(assist)) assist.setScope("selected");
+              else e.currentTarget.checked = false;
+            }}
           />{" "}
           Selected requests ({ids.length})
         </label>
@@ -195,7 +206,10 @@ function Scope({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
             data-testid="ai-scope-filter"
             checked={scope === "filter"}
             disabled={filtered === 0}
-            onChange={() => assist.setScope("filter")}
+            onChange={(e) => {
+              if (confirmDiscard(assist)) assist.setScope("filter");
+              else e.currentTarget.checked = false;
+            }}
           />{" "}
           Filtered results ({filtered}, at most {MAX_EXCHANGES})
         </label>
@@ -212,7 +226,7 @@ function Scope({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
                   <button
                     type="button"
                     aria-label="Remove from AI selection"
-                    onClick={() => assist.removeFromSelection(id)}
+                    onClick={() => confirmDiscard(assist) && assist.removeFromSelection(id)}
                   >
                     ×
                   </button>{" "}
@@ -232,23 +246,63 @@ function Scope({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
   );
 }
 
+function ReviewNotice({ local }: { local: boolean }) {
+  return (
+    <p class="note warn" role="note" id="ai-review-notice" data-testid="ai-review-notice">
+      Review before sending: redaction is best effort. Cookies, auth headers and tokens are masked,
+      but other personal or sensitive data (names, emails, IDs, response bodies) may remain. Edit or
+      exclude anything you don&apos;t want to share.
+      {local && " This prompt stays on this machine."}
+    </p>
+  );
+}
+
 function Preview({ assist }: { assist: Assist }) {
   const p = assist.preview.value;
   const sc = assist.previewScope.value;
+  const source = assist.source.value;
+  const excluded = assist.excluded.value;
+  const out = assist.outgoing.value;
   if (!p) return null;
+  // Exclusions stay on screen even when everything is excluded, so they can be undone.
+  const exclusions = source.length > 0 && (
+    <ul class="ai-selection" data-testid="ai-exclusions">
+      {source.map((e, i) => (
+        <li key={i}>
+          <label>
+            <input
+              type="checkbox"
+              data-testid={`ai-include-${i}`}
+              checked={!excluded.includes(i)}
+              onChange={() => confirmDiscard(assist) && assist.toggleExclude(i)}
+            />{" "}
+            {e.request.method} {e.request.url}
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
   if (!p.ok) {
     return (
-      <p class="note warn" role="alert" data-testid="ai-preview-error">
-        {p.error}
-      </p>
+      <section>
+        <p class="note warn" role="alert" data-testid="ai-preview-error">
+          {p.error}
+        </p>
+        {exclusions}
+      </section>
     );
   }
+  const local = PROVIDERS[assist.settings.value.provider].group === "local";
   return (
     <section>
       <h2>Exactly what will be sent</h2>
+      <ReviewNotice local={local} />
       <p data-testid="ai-preview-meta">
-        {p.bytes} of {p.byteCap} bytes · output capped at {p.maxOutputTokens} tokens ·{" "}
-        {p.secretCount} secret value(s) redacted
+        <span data-testid="ai-preview-size" class={out.ok ? undefined : "warn"}>
+          {out.bytes} of {p.byteCap} bytes
+        </span>{" "}
+        · output capped at {p.maxOutputTokens} tokens · {assist.secretsShown.value} secret value(s)
+        redacted
       </p>
       {sc && (
         <p data-testid="ai-preview-scope">
@@ -264,9 +318,55 @@ function Preview({ assist }: { assist: Assist }) {
           {t}
         </p>
       ))}
-      <pre class="ai-text" data-testid="ai-preview">
-        {p.text}
-      </pre>
+      {exclusions}
+      {assist.editNotice.value && (
+        <p class="note warn" role="alert" data-testid="ai-edit-notice">
+          {assist.editNotice.value}
+        </p>
+      )}
+      {!out.ok && (
+        <p class="note warn" role="alert" data-testid="ai-edit-error">
+          {out.error}
+        </p>
+      )}
+      <p>
+        {assist.edited.value && (
+          <span class="badge" data-testid="ai-edited-badge">
+            Edited
+          </span>
+        )}{" "}
+        <button
+          type="button"
+          data-testid="ai-reset"
+          disabled={!assist.edited.value}
+          onClick={() => assist.resetDraft()}
+        >
+          Reset to redacted
+        </button>
+      </p>
+      <textarea
+        class="ai-text ai-preview-edit"
+        data-testid="ai-preview"
+        aria-label="Prompt to send, editable"
+        aria-describedby="ai-review-notice"
+        spellcheck={false}
+        disabled={assist.run.value.status === "sending"}
+        rows={16}
+        value={assist.text.value}
+        onInput={(e) => assist.setDraft(e.currentTarget.value)}
+      />
+      <p>
+        <label>
+          <input
+            type="checkbox"
+            data-testid="ai-reviewed"
+            aria-describedby="ai-review-notice"
+            checked={assist.reviewed.value}
+            onChange={(e) => assist.setReviewed(e.currentTarget.checked)}
+          />{" "}
+          I&apos;ve reviewed what will be sent
+        </label>
+      </p>
     </section>
   );
 }
@@ -336,6 +436,9 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
     s.enabled &&
     (assist.token.value !== "" || PROVIDERS[s.provider].tokenOptional) &&
     assist.preview.value?.ok === true &&
+    assist.outgoing.value.ok &&
+    assist.reviewed.value &&
+    !assist.stale.value &&
     !sending;
   return (
     <section>
@@ -346,7 +449,7 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
             key={p.id}
             type="button"
             data-testid={`ai-preset-${p.id}`}
-            onClick={() => assist.setQuestion(p.question)}
+            onClick={() => confirmDiscard(assist) && assist.setQuestion(p.question)}
           >
             {p.label}
           </button>
@@ -357,14 +460,17 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
         data-testid="ai-question"
         rows={3}
         value={assist.question.value}
-        onInput={(e) => assist.setQuestion(e.currentTarget.value)}
+        onInput={(e) => {
+          if (confirmDiscard(assist)) assist.setQuestion(e.currentTarget.value);
+          else e.currentTarget.value = assist.question.value;
+        }}
       />
       <p>
         <button
           type="button"
           data-testid="ai-preview-button"
           disabled={progress !== null || scopeEmpty}
-          onClick={() => guard(preview())}
+          onClick={() => confirmDiscard(assist) && guard(preview())}
         >
           Preview prompt
         </button>{" "}
@@ -381,7 +487,13 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
           class="primary"
           data-testid="ai-send"
           disabled={!canSend}
-          title={s.enabled ? undefined : "Turn on AI assist first"}
+          title={
+            !s.enabled
+              ? "Enable Ask AI first"
+              : assist.reviewed.value
+                ? undefined
+                : "Tick “I’ve reviewed what will be sent” first"
+          }
           onClick={() => guard(assist.send())}
         >
           Send
@@ -392,6 +504,20 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
           </button>
         )}
       </p>
+      {assist.stale.value && (
+        <p class="note warn" role="alert" data-testid="ai-stale">
+          Selection changed — the preview below is out of date.{" "}
+          <button
+            type="button"
+            data-testid="ai-rebuild"
+            disabled={progress !== null || scopeEmpty}
+            onClick={() => confirmDiscard(assist) && guard(preview())}
+          >
+            Rebuild preview
+          </button>{" "}
+          or use “Reset to redacted” to keep it as is.
+        </p>
+      )}
     </section>
   );
 }
