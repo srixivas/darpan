@@ -2,6 +2,7 @@ import { computed, signal } from "@preact/signals";
 import type { CredentialRules } from "../../src/shared/credentials";
 import type { LlmExchange } from "../../src/shared/llm";
 import { hasAccess, requestAccess, revokeAccess, type PermissionsApi } from "./permissions";
+import { checkOutgoing, maskedNotice, remaskEdited } from "./edit";
 import { buildAiPrompt, MAX_EXCHANGES, type AiPrompt } from "./prompt";
 import type { AiScope, ScopeResult } from "./scope";
 import { GatewayError, type Gateway } from "./src/gateway/gateway";
@@ -66,6 +67,27 @@ export function createAssist(deps: AssistDeps) {
   /** How the previewed scope was loaded, for the preview to state; null without a preview. */
   const previewScope = signal<Omit<ScopeResult, "exchanges"> | null>(null);
   const run = signal<RunState>(IDLE_RUN);
+  /** The captured exchanges behind the preview, so a per-request exclusion can rebuild it. */
+  const source = signal<readonly LlmExchange[]>([]);
+  /** Indices into `source` the user left out of the prompt. */
+  const excluded = signal<readonly number[]>([]);
+  /** The user's edited prompt; null while the textarea still shows the redacted original. */
+  const draft = signal<string | null>(null);
+  /** Set when an edit was re-masked and the send was stopped. */
+  const editNotice = signal<string | null>(null);
+  let sourceRules: CredentialRules | undefined;
+  const generated = computed(() => (preview.value?.ok ? preview.value.text : ""));
+  /** Exactly what Send transmits, and what the textarea shows. */
+  const text = computed(() => draft.value ?? generated.value);
+  const edited = computed(() => draft.value !== null);
+  const outgoing = computed(() => checkOutgoing(text.value));
+  /** The reviewed box is only valid for this provider, this exact text and these exclusions. */
+  const reviewKey = computed(() =>
+    JSON.stringify([settings.value.provider, text.value, excluded.value]),
+  );
+  const ackKey = signal<string | null>(null);
+  const reviewed = computed(() => ackKey.value === reviewKey.value);
+  // Every change below also clears the box outright, so undoing a change does not re-tick it.
   const currentModel = computed(() => settings.value.models[settings.value.provider]);
   let inFlight: AbortController | null = null;
   /** Bumped whenever the token is dropped, so a read that started before is discarded. */
@@ -102,7 +124,7 @@ export function createAssist(deps: AssistDeps) {
     abort();
     tokenGen++;
     token.value = "";
-    preview.value = null;
+    clearPreview();
   }
 
   /**
@@ -242,9 +264,19 @@ export function createAssist(deps: AssistDeps) {
     return true;
   }
 
+  /** Drops the preview and everything derived from it, including the user's edits. */
+  function clearPreview(): void {
+    preview.value = null;
+    source.value = [];
+    excluded.value = [];
+    draft.value = null;
+    editNotice.value = null;
+    ackKey.value = null;
+  }
+
   function setSelection(ids: readonly number[]): void {
     selection.value = ids;
-    preview.value = null;
+    clearPreview();
   }
 
   function addToSelection(id: number): void {
@@ -258,12 +290,12 @@ export function createAssist(deps: AssistDeps) {
 
   function setScope(next: AiScope): void {
     scope.value = next;
-    preview.value = null;
+    clearPreview();
   }
 
   function setQuestion(text: string): void {
     question.value = text;
-    preview.value = null;
+    clearPreview();
   }
 
   function previewScopeResult(result: ScopeResult, rules?: CredentialRules): void {
@@ -274,11 +306,52 @@ export function createAssist(deps: AssistDeps) {
 
   function buildPreview(exchanges: readonly LlmExchange[], rules?: CredentialRules): void {
     previewScope.value = null;
+    source.value = exchanges;
+    sourceRules = rules;
+    excluded.value = [];
+    rebuild();
+  }
+
+  /** Regenerates the redacted prompt from the kept exchanges; manual edits are discarded. */
+  function rebuild(): void {
+    const skip = new Set(excluded.value);
     preview.value = buildAiPrompt({
-      exchanges,
+      exchanges: source.value.filter((_, i) => !skip.has(i)),
       question: question.value,
-      ...(rules ? { rules } : {}),
+      ...(sourceRules ? { rules: sourceRules } : {}),
     });
+    draft.value = null;
+    editNotice.value = null;
+    ackKey.value = null;
+  }
+
+  /**
+   * Leaves one request out of (or back in) the prompt. The text is rebuilt from the redacted
+   * originals, so manual edits are discarded; the UI confirms first when there are any.
+   */
+  function toggleExclude(index: number): void {
+    if (index < 0 || index >= source.value.length) return;
+    excluded.value = excluded.value.includes(index)
+      ? excluded.value.filter((i) => i !== index)
+      : [...excluded.value, index];
+    rebuild();
+  }
+
+  /** Typing in the preview. Text equal to the redacted original is not an edit. */
+  function setDraft(value: string): void {
+    draft.value = value === generated.value ? null : value;
+    editNotice.value = null;
+    ackKey.value = null;
+  }
+
+  function resetDraft(): void {
+    draft.value = null;
+    editNotice.value = null;
+    ackKey.value = null;
+  }
+
+  function setReviewed(on: boolean): void {
+    ackKey.value = on ? reviewKey.value : null;
   }
 
   function abort(): void {
@@ -286,7 +359,11 @@ export function createAssist(deps: AssistDeps) {
     inFlight = null;
   }
 
-  /** Sends exactly the previewed text. Only an explicit Send click calls this. */
+  /**
+   * Sends exactly the text the preview shows. Only an explicit Send click calls this. Edited text
+   * is masked again first; if that changes anything nothing is sent, the preview takes the masked
+   * text, and the user reviews it and sends again.
+   */
   async function send(): Promise<void> {
     const p = preview.value;
     const s = settings.value;
@@ -298,6 +375,19 @@ export function createAssist(deps: AssistDeps) {
       return fail("Enter an API token first");
     }
     if (!p?.ok) return fail("Preview the prompt first");
+    if (!reviewed.value) return fail("Confirm you have reviewed what will be sent");
+    const outgoingText = text.value;
+    const check = checkOutgoing(outgoingText);
+    if (!check.ok) return fail(check.error);
+    if (draft.value !== null) {
+      const re = remaskEdited(outgoingText, sourceRules);
+      if (re.masked > 0) {
+        draft.value = re.text;
+        editNotice.value = maskedNotice(re.masked);
+        ackKey.value = null;
+        return;
+      }
+    }
     if (inFlight) return;
     const ctl = new AbortController();
     inFlight = ctl;
@@ -319,7 +409,7 @@ export function createAssist(deps: AssistDeps) {
       const chunks = deps.gateway.send({
         providerId: s.provider,
         model: s.models[s.provider],
-        prompt: p.text,
+        prompt: outgoingText,
         maxOutputTokens: p.maxOutputTokens,
         token: token.value,
         ...(base !== undefined ? { base } : {}),
@@ -367,6 +457,13 @@ export function createAssist(deps: AssistDeps) {
     preview,
     previewScope,
     run,
+    source,
+    excluded,
+    text,
+    edited,
+    outgoing,
+    editNotice,
+    reviewed,
     currentModel,
     load,
     enable,
@@ -382,6 +479,10 @@ export function createAssist(deps: AssistDeps) {
     setQuestion,
     setScope,
     buildPreview,
+    toggleExclude,
+    setDraft,
+    resetDraft,
+    setReviewed,
     previewScopeResult,
     send,
     abort,

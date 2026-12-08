@@ -79,6 +79,12 @@ async function setHooks(context: BrowserContext, baseUrl?: string): Promise<void
   await sw.evaluate((h) => chrome.storage.local.set({ aiAssistTestHooks: h }), hooks);
 }
 
+/** Send stays disabled until the user ticks the review box. */
+async function review(ui: Page): Promise<void> {
+  await ui.getByTestId("ai-reviewed").check();
+  await expect(ui.getByTestId("ai-send")).toBeEnabled();
+}
+
 const sessionToken = (ui: Page) =>
   ui.evaluate(
     async () =>
@@ -134,7 +140,7 @@ async function prepare(ui: Page, target: Page, local?: string): Promise<string> 
   }
   await ui.getByTestId("ai-preset-explain").click();
   await ui.getByTestId("ai-preview-button").click();
-  const preview = (await ui.getByTestId("ai-preview").textContent()) ?? "";
+  const preview = await ui.getByTestId("ai-preview").inputValue();
   expect(preview).toContain("<secret-");
   for (const raw of SECRETS) expect(preview).not.toContain(raw);
   return preview;
@@ -159,12 +165,18 @@ test("disabled AI assist asks for no permission, sends nothing and leaves interc
     const res = await pageResult(target, "p");
     expect(res.ok).toBe(true);
 
-    // No AI tab while off; "Ask AI" opens it to the settings without asking for anything.
-    await expect(ui.getByTestId("tab-plugin-ai-assist")).toHaveCount(0);
+    // The AI tab is visible while off, but only as an enable screen: no permission, no token.
+    await expect(ui.getByTestId("tab-plugin-ai-assist")).toHaveCount(1);
+    await ui.getByTestId("tab-plugin-ai-assist").click();
+    await expect(ui.getByTestId("ai-enable")).toBeVisible();
+    await expect(ui.getByTestId("ai-enable")).toContainText("Enable Ask AI");
+    await expect(ui.getByTestId("ai-provider")).toBeVisible();
+    await expect(ui.getByTestId("ai-token")).toHaveCount(0);
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+    // "Ask AI" opens the same screen without asking for anything.
     await ui.getByTestId("tab-history").click();
     await historyRow(ui, "/echo?ai=off").click();
     await ui.getByTestId("ai-ask-button").first().click();
-    await expect(ui.getByTestId("tab-plugin-ai-assist")).toHaveCount(1);
     await expect(ui.getByTestId("ai-enable")).toBeVisible();
     await expect(ui.getByTestId("ai-token")).toHaveCount(0);
     await expect(ui.getByTestId("ai-send")).toBeDisabled();
@@ -198,6 +210,7 @@ test("enabled AI assist previews redacted text and sends only that after Send", 
       TOKEN,
     );
 
+    await review(ui);
     await ui.getByTestId("ai-send").click();
     await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
     expect(stub.received).toHaveLength(1);
@@ -237,6 +250,7 @@ test("a paused request is released when the UI closes while an AI send is in fli
     const target = await openTarget(context, `${server.url}/page`);
     const ui = await openUi();
     await prepare(ui, target);
+    await review(ui);
     await ui.getByTestId("ai-send").click();
     await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "sending");
     await expect.poll(() => stub.received.length).toBe(1);
@@ -269,9 +283,11 @@ test("Local provider sends the redacted prompt only to the configured localhost 
     const target = await openTarget(context, `${server.url}/page`);
     const ui = await openUi();
     const preview = await prepare(ui, target, `${stub.baseUrl}/v1`);
+    await expect(ui.getByTestId("ai-review-notice")).toContainText("stays on this machine");
 
     expect(await permissionLog(ui)).toEqual(["request http://127.0.0.1/*"]);
     expect(stub.received).toEqual([]);
+    await review(ui);
     await ui.getByTestId("ai-send").click();
     await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
     expect(stub.received).toHaveLength(1);
@@ -315,16 +331,115 @@ test("Filtered results scope sends what the History filter shows, capped and red
     await ui.getByTestId("ai-preset-auth-summary").click();
     await ui.getByTestId("ai-preview-button").click();
     await expect(ui.getByTestId("ai-preview-scope")).toContainText("1 of 1 request(s), cap 20");
-    const preview = (await ui.getByTestId("ai-preview").textContent()) ?? "";
+    const preview = await ui.getByTestId("ai-preview").inputValue();
     expect(preview).toContain("/echo?access_token=");
     expect(preview).not.toContain("unfiltered");
     for (const raw of SECRETS) expect(preview).not.toContain(raw);
     expect(stub.received).toEqual([]);
 
+    await review(ui);
     await ui.getByTestId("ai-send").click();
     await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
     const sent = JSON.parse(stub.received[0]?.body ?? "{}") as { messages: { content: string }[] };
     expect(sent.messages[0]?.content).toBe(preview);
+  } finally {
+    await stub.close();
+  }
+});
+
+test("the preview is editable: the stub receives exactly the edited text", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const stub = await startStub("stream");
+  try {
+    await setHooks(context, stub.baseUrl);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    const original = await prepare(ui, target);
+    const box = ui.getByTestId("ai-preview");
+    await expect(ui.getByTestId("ai-review-notice")).toContainText("redaction is best effort");
+    await expect(ui.getByTestId("ai-review-notice")).toHaveAttribute("role", "note");
+    await expect(ui.getByTestId("ai-edited-badge")).toHaveCount(0);
+
+    // Send needs the review box, and any change clears it again.
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+    await ui.getByTestId("ai-reviewed").check();
+    await expect(ui.getByTestId("ai-send")).toBeEnabled();
+
+    const lines = original.split("\n");
+    const drop = lines.findIndex((l) => l.startsWith("Content-Type"));
+    expect(drop).toBeGreaterThan(-1);
+    const edited = lines.filter((_, i) => i !== drop).join("\n");
+    await box.fill(edited);
+    await expect(ui.getByTestId("ai-edited-badge")).toBeVisible();
+    await expect(ui.getByTestId("ai-reviewed")).not.toBeChecked();
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+
+    await ui.getByTestId("ai-reset").click();
+    await expect(box).toHaveValue(original);
+    await box.fill(edited);
+    await review(ui);
+    await ui.getByTestId("ai-send").click();
+    await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
+    expect(stub.received).toHaveLength(1);
+    const sent = JSON.parse(stub.received[0]?.body ?? "{}") as { messages: { content: string }[] };
+    expect(sent.messages[0]?.content).toBe(edited);
+  } finally {
+    await stub.close();
+  }
+});
+
+test("a secret pasted into the preview blocks Send once and is masked", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const stub = await startStub("stream");
+  try {
+    await setHooks(context, stub.baseUrl);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    const original = await prepare(ui, target);
+    const box = ui.getByTestId("ai-preview");
+    await box.fill(`${original}\nAuthorization: Bearer fakepasted.token123abc`);
+    await review(ui);
+    await ui.getByTestId("ai-send").click();
+
+    await expect(ui.getByTestId("ai-edit-notice")).toContainText(
+      "1 value(s) looked like secrets and were masked — review and Send again",
+    );
+    const masked = await box.inputValue();
+    expect(masked).not.toContain("fakepasted");
+    expect(masked).toContain("Authorization: Bearer <secret-");
+    expect(stub.received).toEqual([]);
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+
+    await review(ui);
+    await ui.getByTestId("ai-send").click();
+    await expect(ui.getByTestId("ai-status")).toHaveAttribute("data-status", "done");
+    expect(stub.received).toHaveLength(1);
+    const sent = JSON.parse(stub.received[0]?.body ?? "{}") as { messages: { content: string }[] };
+    expect(sent.messages[0]?.content).toBe(masked);
+    expect(stub.received[0]?.body).not.toContain("fakepasted");
+  } finally {
+    await stub.close();
+  }
+});
+
+test("excluding a request rebuilds the preview without it", async ({ context, server, openUi }) => {
+  const stub = await startStub("stream");
+  try {
+    await setHooks(context, stub.baseUrl);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    await prepare(ui, target);
+    await ui.getByTestId("ai-include-0").uncheck();
+    await expect(ui.getByTestId("ai-preview-error")).toBeVisible();
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+    await ui.getByTestId("ai-include-0").check();
+    await expect(ui.getByTestId("ai-preview")).toHaveValue(/\/echo\?access_token=/);
   } finally {
     await stub.close();
   }

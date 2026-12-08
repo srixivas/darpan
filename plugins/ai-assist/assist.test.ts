@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bytesToBase64, utf8Encode } from "../../src/shared/http/bytes";
 import type { LlmExchange } from "../../src/shared/llm";
+import { PROMPT_BYTE_CAP } from "./prompt";
 import { MAX_DROPPED, MAX_OUTPUT_CHARS, createAssist, type StorageChanges } from "./assist";
 import { createGateway, type FetchLike } from "./src/gateway/gateway";
 import { SETTINGS_KEY, tokenKey, type StorageArea } from "./storage";
@@ -206,6 +207,7 @@ describe("malformed streams", () => {
     await s.assist.setToken("k");
     s.assist.setQuestion("q");
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
     await s.assist.send();
     expect(s.assist.run.value).toMatchObject({ status: "error", dropped: MAX_DROPPED });
     expect(pulls).toBeLessThan(MAX_DROPPED + 5);
@@ -285,6 +287,7 @@ describe("pages sharing storage", () => {
     expect(b.assist.token.value).toBe("k");
     b.assist.setQuestion("q");
     b.assist.buildPreview([ex]);
+    b.assist.setReviewed(true);
     const sending = b.assist.send();
     await settle();
     expect(b.assist.run.value.status).toBe("sending");
@@ -305,6 +308,7 @@ describe("revoked access", () => {
     await s.assist.setToken("k");
     s.assist.setQuestion("q");
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
     s.granted.clear();
     await s.assist.send();
     expect(s.fetch).not.toHaveBeenCalled();
@@ -424,6 +428,7 @@ describe("output cap", () => {
     await s.assist.setToken("k");
     s.assist.setQuestion("q");
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
     await s.assist.send();
     expect(s.assist.run.value).toMatchObject({ status: "done", capped: true });
     expect(s.assist.run.value.output.length).toBe(MAX_OUTPUT_CHARS);
@@ -461,6 +466,7 @@ describe("local provider", () => {
     await s.assist.enable();
     s.assist.setQuestion("Explain");
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
     await s.assist.send();
     expect(s.fetch.mock.calls[0]?.[0]).toBe("http://localhost:1234/v1/chat/completions");
     expect(s.fetch.mock.calls[0]?.[1].headers).not.toHaveProperty("authorization");
@@ -478,6 +484,7 @@ describe("assist send", () => {
     await s.assist.setToken("tok-4");
     s.assist.question.value = "Explain";
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
   }
 
   it("previews redacted text and sends nothing until Send", async () => {
@@ -501,6 +508,7 @@ describe("assist send", () => {
     await s.assist.load();
     s.assist.question.value = "q";
     s.assist.buildPreview([ex]);
+    s.assist.setReviewed(true);
     await s.assist.send();
     expect(s.fetch).not.toHaveBeenCalled();
     expect(s.assist.run.value.status).toBe("error");
@@ -591,5 +599,121 @@ describe("selection", () => {
     expect(s.assist.selection.value).toEqual([1, 2]);
     s.assist.removeFromSelection(1);
     expect(s.assist.selection.value).toEqual([2]);
+  });
+});
+
+describe("assist editable preview", () => {
+  const ex2: LlmExchange = {
+    request: { ...ex.request, url: "https://example.com/second?x=1" },
+  };
+  async function ready(exchanges: LlmExchange[] = [ex]) {
+    const s = setup();
+    await s.assist.load();
+    await s.assist.enable();
+    await s.assist.setToken("tok-5");
+    s.assist.question.value = "Explain";
+    s.assist.buildPreview(exchanges);
+    return s;
+  }
+  const sentContent = (s: Awaited<ReturnType<typeof ready>>): string =>
+    JSON.parse(String(s.fetch.mock.calls[0]?.[1].body)).messages[0].content;
+
+  it("sends exactly the edited text", async () => {
+    const s = await ready();
+    const edited = s.assist.text.value.replace("Context: authorized security testing.", "Hi.");
+    s.assist.setDraft(edited);
+    expect(s.assist.edited.value).toBe(true);
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.fetch).toHaveBeenCalledTimes(1);
+    expect(sentContent(s)).toBe(edited);
+  });
+
+  it("does not send until the reviewed box is ticked, and un-ticks on every change", async () => {
+    const s = await ready([ex, ex2]);
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+    expect(s.assist.run.value.status).toBe("error");
+    s.assist.setReviewed(true);
+    expect(s.assist.reviewed.value).toBe(true);
+    s.assist.setDraft(`${s.assist.text.value} more`);
+    expect(s.assist.reviewed.value).toBe(false);
+    s.assist.setReviewed(true);
+    s.assist.toggleExclude(0);
+    s.assist.toggleExclude(0);
+    expect(s.assist.reviewed.value).toBe(false);
+    s.assist.setReviewed(true);
+    s.assist.resetDraft();
+    expect(s.assist.reviewed.value).toBe(false);
+    s.assist.setReviewed(true);
+    s.assist.setQuestion("Other");
+    expect(s.assist.reviewed.value).toBe(false);
+  });
+
+  it("masks a secret pasted into the edit and blocks that send once", async () => {
+    const s = await ready();
+    s.assist.setDraft(`${s.assist.text.value}\nAuthorization: Bearer pastedtoken.abc123xyz`);
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+    expect(s.assist.text.value).not.toContain("pastedtoken");
+    expect(s.assist.text.value).toContain("Authorization: Bearer <secret-");
+    expect(s.assist.editNotice.value).toContain("1 value(s) looked like secrets");
+    expect(s.assist.reviewed.value).toBe(false);
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.fetch).toHaveBeenCalledTimes(1);
+    expect(sentContent(s)).toBe(s.assist.text.value);
+    expect(sentContent(s)).not.toContain("pastedtoken");
+  });
+
+  it("reset restores the redacted original", async () => {
+    const s = await ready();
+    const original = s.assist.text.value;
+    s.assist.setDraft("something else");
+    s.assist.resetDraft();
+    expect(s.assist.text.value).toBe(original);
+    expect(s.assist.edited.value).toBe(false);
+    s.assist.setDraft(original);
+    expect(s.assist.edited.value).toBe(false);
+  });
+
+  it("exclude removes an exchange, rebuilds the text and discards edits", async () => {
+    const s = await ready([ex, ex2]);
+    expect(s.assist.text.value).toContain("/second?x=1");
+    s.assist.setDraft("my edit");
+    s.assist.toggleExclude(1);
+    expect(s.assist.text.value).not.toContain("/second?x=1");
+    expect(s.assist.text.value).toContain("api?token=");
+    expect(s.assist.edited.value).toBe(false);
+    s.assist.toggleExclude(1);
+    expect(s.assist.text.value).toContain("/second?x=1");
+  });
+
+  it("excluding everything shows an error and can be undone", async () => {
+    const s = await ready();
+    s.assist.toggleExclude(0);
+    expect(s.assist.preview.value?.ok).toBe(false);
+    s.assist.toggleExclude(0);
+    expect(s.assist.preview.value?.ok).toBe(true);
+  });
+
+  it("enforces the byte cap on the edited text", async () => {
+    const s = await ready();
+    s.assist.setDraft("é".repeat(PROMPT_BYTE_CAP));
+    expect(s.assist.outgoing.value.ok).toBe(false);
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+    expect(s.assist.run.value.error).toContain("exceeds");
+  });
+
+  it("changing the question discards edits", async () => {
+    const s = await ready();
+    s.assist.setDraft("my edit");
+    s.assist.setQuestion("New question");
+    expect(s.assist.preview.value).toBeNull();
+    expect(s.assist.edited.value).toBe(false);
+    expect(s.assist.text.value).toBe("");
   });
 });
