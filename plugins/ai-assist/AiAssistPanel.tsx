@@ -301,7 +301,8 @@ function Preview({ assist }: { assist: Assist }) {
         <span data-testid="ai-preview-size" class={out.ok ? undefined : "warn"}>
           {out.bytes} of {p.byteCap} bytes
         </span>{" "}
-        · output capped at {p.maxOutputTokens} tokens · {p.secretCount} secret value(s) redacted
+        · output capped at {p.maxOutputTokens} tokens · {assist.secretsShown.value} secret value(s)
+        redacted
       </p>
       {sc && (
         <p data-testid="ai-preview-scope">
@@ -349,6 +350,7 @@ function Preview({ assist }: { assist: Assist }) {
         aria-label="Prompt to send, editable"
         aria-describedby="ai-review-notice"
         spellcheck={false}
+        disabled={assist.run.value.status === "sending"}
         rows={16}
         value={assist.text.value}
         onInput={(e) => assist.setDraft(e.currentTarget.value)}
@@ -436,6 +438,7 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
     assist.preview.value?.ok === true &&
     assist.outgoing.value.ok &&
     assist.reviewed.value &&
+    !assist.stale.value &&
     !sending;
   return (
     <section>
@@ -501,6 +504,20 @@ function Ask({ assist, ctx }: { assist: Assist; ctx: UiPluginTabContext }) {
           </button>
         )}
       </p>
+      {assist.stale.value && (
+        <p class="note warn" role="alert" data-testid="ai-stale">
+          Selection changed — the preview below is out of date.{" "}
+          <button
+            type="button"
+            data-testid="ai-rebuild"
+            disabled={progress !== null || scopeEmpty}
+            onClick={() => confirmDiscard(assist) && guard(preview())}
+          >
+            Rebuild preview
+          </button>{" "}
+          or use “Reset to redacted” to keep it as is.
+        </p>
+      )}
     </section>
   );
 }

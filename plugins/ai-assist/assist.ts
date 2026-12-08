@@ -75,19 +75,30 @@ export function createAssist(deps: AssistDeps) {
   const draft = signal<string | null>(null);
   /** Set when an edit was re-masked and the send was stopped. */
   const editNotice = signal<string | null>(null);
+  let listening = false;
   let sourceRules: CredentialRules | undefined;
   const generated = computed(() => (preview.value?.ok ? preview.value.text : ""));
   /** Exactly what Send transmits, and what the textarea shows. */
   const text = computed(() => draft.value ?? generated.value);
   const edited = computed(() => draft.value !== null);
+  /** Distinct secret values the shown text stands for, which edits and re-masking can change. */
+  const secretsShown = computed(() => {
+    const p = preview.value;
+    if (!p?.ok) return 0;
+    if (draft.value === null) return p.secretCount;
+    return new Set(draft.value.match(/<secret-\d+>/g)).size;
+  });
   const outgoing = computed(() => checkOutgoing(text.value));
   /** The reviewed box is only valid for this provider, this exact text and these exclusions. */
   const reviewKey = computed(() =>
     JSON.stringify([settings.value.provider, text.value, excluded.value]),
   );
+  /** The selection changed after the user edited the preview; Send waits for a rebuild or Reset. */
+  const stale = signal(false);
   const ackKey = signal<string | null>(null);
   const reviewed = computed(() => ackKey.value === reviewKey.value);
-  // Every change below also clears the box outright, so undoing a change does not re-tick it.
+  // Changes to the text, exclusions and provider also clear the box outright, so undoing one does
+  // not re-tick it.
   const currentModel = computed(() => settings.value.models[settings.value.provider]);
   let inFlight: AbortController | null = null;
   /** Bumped whenever the token is dropped, so a read that started before is discarded. */
@@ -99,6 +110,10 @@ export function createAssist(deps: AssistDeps) {
     PROVIDERS[s.provider].originsFor(baseFor(s) ?? PROVIDERS[s.provider].base);
 
   const update = async (patch: Partial<AiSettings>) => {
+    // The review box belongs to one provider: switching it starts a new review.
+    if (patch.provider !== undefined && patch.provider !== settings.value.provider) {
+      ackKey.value = null;
+    }
     settings.value = { ...settings.value, ...patch };
     await saveSettings(deps.stores.local, settings.value);
   };
@@ -139,6 +154,7 @@ export function createAssist(deps: AssistDeps) {
       // Echoes of this page's own writes change nothing: keep the same object for subscribers.
       if (JSON.stringify(next) !== JSON.stringify(prev)) settings.value = next;
       const slotChanged = tokenSlot(prev) !== tokenSlot(next);
+      if (slotChanged) ackKey.value = null;
       if ((prev.enabled && !next.enabled) || slotChanged) forgetToken();
       if (
         next.enabled &&
@@ -163,12 +179,18 @@ export function createAssist(deps: AssistDeps) {
   }
 
   async function load(): Promise<void> {
-    deps.subscribe?.(onStorageChange);
-    deps.onAccessRemoved?.((origins) => {
-      const s = settings.value;
-      if (s.enabled && originsFor(s).some((o) => origins.includes(o))) void turnOffAfterRevoke();
-    });
     const s = await loadSettings(deps.stores.local);
+    // Listen only once settings loaded, and only once: a failed load can be retried safely.
+    if (!listening) {
+      listening = true;
+      deps.subscribe?.(onStorageChange);
+      deps.onAccessRemoved?.((origins) => {
+        const cur = settings.value;
+        if (cur.enabled && originsFor(cur).some((o) => origins.includes(o))) {
+          void turnOffAfterRevoke();
+        }
+      });
+    }
     settings.value = s;
     if (s.enabled && !(await hasAccess(deps.permissions, originsFor(s)))) {
       await turnOffAfterRevoke();
@@ -272,6 +294,7 @@ export function createAssist(deps: AssistDeps) {
     draft.value = null;
     editNotice.value = null;
     ackKey.value = null;
+    stale.value = false;
   }
 
   function setSelection(ids: readonly number[]): void {
@@ -281,6 +304,13 @@ export function createAssist(deps: AssistDeps) {
 
   function addToSelection(id: number): void {
     if (selection.value.includes(id) || selection.value.length >= MAX_EXCHANGES) return;
+    if (edited.value) {
+      // "Ask AI" must not throw away the user's edits: keep the preview, mark it out of date.
+      selection.value = [...selection.value, id];
+      stale.value = true;
+      ackKey.value = null;
+      return;
+    }
     setSelection([...selection.value, id]);
   }
 
@@ -323,6 +353,7 @@ export function createAssist(deps: AssistDeps) {
     draft.value = null;
     editNotice.value = null;
     ackKey.value = null;
+    stale.value = false;
   }
 
   /**
@@ -345,6 +376,7 @@ export function createAssist(deps: AssistDeps) {
   }
 
   function resetDraft(): void {
+    stale.value = false;
     draft.value = null;
     editNotice.value = null;
     ackKey.value = null;
@@ -375,6 +407,7 @@ export function createAssist(deps: AssistDeps) {
       return fail("Enter an API token first");
     }
     if (!p?.ok) return fail("Preview the prompt first");
+    if (stale.value) return fail("Selection changed: rebuild the preview first");
     if (!reviewed.value) return fail("Confirm you have reviewed what will be sent");
     const outgoingText = text.value;
     const check = checkOutgoing(outgoingText);
@@ -461,6 +494,8 @@ export function createAssist(deps: AssistDeps) {
     excluded,
     text,
     edited,
+    stale,
+    secretsShown,
     outgoing,
     editNotice,
     reviewed,

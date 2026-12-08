@@ -716,4 +716,34 @@ describe("assist editable preview", () => {
     expect(s.assist.edited.value).toBe(false);
     expect(s.assist.text.value).toBe("");
   });
+
+  it("adding to the selection after an edit keeps the preview, marks it stale and blocks Send", async () => {
+    const s = await ready();
+    s.assist.setDraft("my edit");
+    s.assist.addToSelection(7);
+    expect(s.assist.selection.value).toContain(7);
+    expect(s.assist.stale.value).toBe(true);
+    expect(s.assist.text.value).toBe("my edit");
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.fetch).not.toHaveBeenCalled();
+    s.assist.resetDraft();
+    expect(s.assist.stale.value).toBe(false);
+  });
+
+  it("adding to the selection without edits clears the preview as before", async () => {
+    const s = await ready();
+    s.assist.addToSelection(7);
+    expect(s.assist.preview.value).toBeNull();
+    expect(s.assist.stale.value).toBe(false);
+  });
+
+  it("the redacted count follows the edited text", async () => {
+    const s = await ready();
+    const before = s.assist.secretsShown.value;
+    s.assist.setDraft(`${s.assist.text.value}\nAuthorization: Bearer pastedtoken.abc123xyz`);
+    s.assist.setReviewed(true);
+    await s.assist.send();
+    expect(s.assist.secretsShown.value).toBe(before + 1);
+  });
 });

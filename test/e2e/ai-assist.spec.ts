@@ -444,3 +444,40 @@ test("excluding a request rebuilds the preview without it", async ({ context, se
     await stub.close();
   }
 });
+
+test("Ask AI after editing keeps the edit, marks it out of date and blocks Send until rebuilt", async ({
+  context,
+  server,
+  openUi,
+}) => {
+  const stub = await startStub("stream");
+  try {
+    await setHooks(context, stub.baseUrl);
+    const target = await openTarget(context, `${server.url}/page`);
+    const ui = await openUi();
+    const original = await prepare(ui, target);
+    const edited = `${original}\nmy note`;
+    await ui.getByTestId("ai-preview").fill(edited);
+    await review(ui);
+
+    await target.evaluate(() => fetch("/echo?second=1").then((r) => r.text()));
+    await ui.getByTestId("tab-history").click();
+    await expect(historyRow(ui, "/echo?second=1")).toHaveCount(1);
+    await historyRow(ui, "/echo?second=1").click();
+    await ui.getByTestId("ai-ask-button").first().click();
+
+    await expect(ui.getByTestId("ai-stale")).toContainText("Selection changed");
+    await expect(ui.getByTestId("ai-preview")).toHaveValue(edited);
+    await expect(ui.getByTestId("ai-send")).toBeDisabled();
+    await expect(ui.getByTestId("ai-selection")).toContainText("second=1");
+
+    ui.once("dialog", (d) => void d.accept());
+    await ui.getByTestId("ai-rebuild").click();
+    await expect(ui.getByTestId("ai-stale")).toHaveCount(0);
+    await expect(ui.getByTestId("ai-preview")).toHaveValue(/second=1/);
+    await expect(ui.getByTestId("ai-edited-badge")).toHaveCount(0);
+    expect(stub.received).toEqual([]);
+  } finally {
+    await stub.close();
+  }
+});

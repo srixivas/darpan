@@ -5,7 +5,7 @@ import type {
   UiPluginTab,
 } from "../../src/extensions/ui";
 import { LazyAiPanel } from "./LazyAiPanel";
-import { PLUGIN_ID, ensureAssist } from "./runtime";
+import { PLUGIN_ID, ensureAssist, guard } from "./runtime";
 
 export const AI_ASSIST_TAB_ID = PLUGIN_ID;
 
@@ -23,8 +23,7 @@ async function ask(ctx: ActionCtx): Promise<void> {
   if (ctx.surface !== "history-detail" && ctx.surface !== "history-row") return;
   const id = ctx.surface === "history-detail" ? ctx.entry.id : ctx.summary.id;
   ctx.openTab(AI_ASSIST_TAB_ID);
-  const assist = await ensureAssist();
-  assist.addToSelection(id);
+  guard(ensureAssist().then((assist) => assist.addToSelection(id)));
 }
 
 // One entry point next to "Copy for LLM"; the prompt presets are quick buttons in the AI tab.

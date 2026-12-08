@@ -3,8 +3,13 @@ import { isSecretKey, redactText } from "../../src/shared/redact";
 import { PROMPT_BYTE_CAP } from "./prompt";
 
 const PLACEHOLDER = /<secret-(\d+)>/g;
-const HEADER_LINE = /^([A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}):[ \t]*(.+)$/gm;
-const JSON_PAIR = /("([^"\\\n]{1,100})"\s*:\s*")((?:[^"\\\n]|\\.)*)"/g;
+// Quoted or indented copies ("> Cookie: ...") and "Name : value" are still header lines.
+const HEADER_LINE = /^([ \t>]*)([A-Za-z0-9!#$%&'*+.^_`|~-]{1,100})([ \t]*:[ \t]*)(.+)$/gm;
+// A JSON-ish pair with a double or single quoted key and a quoted or bare numeric value.
+const JSON_PAIR =
+  /(["'])([^"'\\\n]{1,100})\1(\s*:\s*)(?:(["'])((?:[^"'\\\n]|\\.)*)\4|(-?\d[\w.+-]*))/g;
+// `key=value` pairs outside any URL, e.g. a pasted form body; the value ends at & ; or whitespace.
+const FORM_PAIR = /(^|[\s&;])([^=&;\s"'<>\\/?#]{1,100})=([^&;\s"'<>\\]+)/g;
 const isPlaceholder = (v: string): boolean => /^<secret-\d+>$/.test(v.trim());
 const COOKIE_HEADER = /^(?:set-)?cookie$/i;
 const COOKIE_PAIR = /(^|;\s*)([^=;\s]+)=([^;]*)/g;
@@ -44,18 +49,38 @@ export function remaskEdited(text: string, rules?: CredentialRules): Remasked {
       );
     }
     if (!isSecretKey(name, rules, "header")) return value;
-    return isPlaceholder(value) || SCHEME_PLACEHOLDER.test(value.trim()) ? value : mask(value);
+    if (isPlaceholder(value) || SCHEME_PLACEHOLDER.test(value.trim())) return value;
+    const scheme = /^((?:Bearer|Basic)\s+)(\S.*)$/i.exec(value);
+    return scheme ? `${scheme[1]}${mask(scheme[2] as string)}` : mask(value);
   };
-  const headers = text.replace(HEADER_LINE, (all, name: string, value: string) => {
-    const out = headerValue(name, value);
-    return out === value ? all : `${name}: ${out}`;
-  });
-  const json = headers.replace(JSON_PAIR, (all, head: string, key: string, value: string) =>
-    value !== "" && isSecretKey(key, rules) && !isPlaceholder(value)
-      ? `${head}${mask(value)}"`
-      : all,
+  const headers = text.replace(
+    HEADER_LINE,
+    (all, pre: string, name: string, colon: string, value: string) => {
+      const out = headerValue(name, value);
+      return out === value ? all : `${pre}${name}${colon}${out}`;
+    },
   );
-  return { text: redactText(json, rules, mask), masked: seen.size };
+  const json = headers.replace(
+    JSON_PAIR,
+    (
+      all,
+      kq: string,
+      key: string,
+      colon: string,
+      vq: string | undefined,
+      quoted: string | undefined,
+      bare: string | undefined,
+    ) => {
+      const value = quoted ?? bare ?? "";
+      if (value === "" || isPlaceholder(value) || !isSecretKey(key, rules)) return all;
+      const out = mask(value);
+      return `${kq}${key}${kq}${colon}${vq === undefined ? out : `${vq}${out}${vq}`}`;
+    },
+  );
+  const form = json.replace(FORM_PAIR, (all, sep: string, key: string, value: string) =>
+    isSecretKey(key, rules) && !isPlaceholder(value) ? `${sep}${key}=${mask(value)}` : all,
+  );
+  return { text: redactText(form, rules, mask), masked: seen.size };
 }
 
 export type EditCheck = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };

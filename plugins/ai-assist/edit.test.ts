@@ -27,6 +27,28 @@ describe("remaskEdited", () => {
     expect(r.masked).toBe(1);
   });
 
+  it.each([
+    ["  Authorization: Bearer abc", "abc"],
+    ["> Cookie: sid=abc123; theme=dark", "abc123"],
+    ["Authorization : Bearer abc", "abc"],
+    ["password=hunter2&user=bob", "hunter2"],
+    ['"api_key": 123456789', "123456789"],
+    ["{'password':'hunter2'}", "hunter2"],
+  ])("masks %j", (line, raw) => {
+    const r = remaskEdited(line);
+    expect(r.text).not.toContain(raw);
+    expect(r.masked).toBeGreaterThan(0);
+  });
+
+  it("keeps surrounding structure when masking pasted forms", () => {
+    expect(remaskEdited("password=hunter2&user=bob").text).toBe("password=<secret-1>&user=bob");
+    expect(remaskEdited("  Authorization: Bearer abc").text).toBe(
+      "  Authorization: Bearer <secret-1>",
+    );
+    expect(remaskEdited("{'password':'hunter2'}").text).toBe("{'password':'<secret-1>'}");
+    expect(remaskEdited('"api_key": 123456789').text).toBe('"api_key": <secret-1>');
+  });
+
   it("is stable: masking its own output changes nothing", () => {
     const once = remaskEdited("Cookie: sid=abcdefgh12345678\nsk-abcdefghijklmnopqrstuv").text;
     expect(remaskEdited(once)).toEqual({ text: once, masked: 0 });
