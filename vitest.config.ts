@@ -10,6 +10,7 @@ export default defineConfig({
   test: {
     include: [
       "src/**/*.test.ts",
+      "plugins/**/*.test.ts",
       "test/server/**/*.test.ts",
       "test/scripts/**/*.test.ts",
       "test/theme/**/*.test.ts",

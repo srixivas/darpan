@@ -10,7 +10,7 @@ import path from "node:path";
 import { ACK_STORAGE_KEY, CURRENT_ACK_VERSION } from "../../src/shared/responsible-use/ack";
 import { startTestServer } from "../server/server";
 
-const DIST = path.resolve(import.meta.dirname, "../../dist");
+const DIST = path.resolve(import.meta.dirname, "../../dist-e2e");
 
 type Fixtures = {
   context: BrowserContext;

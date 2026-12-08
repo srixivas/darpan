@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { findTestHooks } from "./check-dist.mjs";
 
 function fail(message) {
   console.error(`zip-dist: ${message}`);
@@ -18,6 +19,8 @@ if (!existsSync(distManifest)) fail("dist/manifest.json is missing; run npm run 
 if (!existsSync(resolve(root, "dist", "THIRD_PARTY_NOTICES.txt"))) {
   fail("dist/THIRD_PARTY_NOTICES.txt is missing; run npm run build first");
 }
+const hooked = findTestHooks(resolve(root, "dist"));
+if (hooked.length) fail(`dist/ contains test hooks (${hooked.join(", ")}); run npm run build`);
 const distVersion = JSON.parse(readFileSync(distManifest, "utf8")).version;
 if (distVersion !== version) {
   fail(`dist manifest version ${distVersion} does not match package.json ${version}; rebuild`);

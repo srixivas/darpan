@@ -8,7 +8,8 @@ Darpan is a Chrome (Manifest V3) extension for authorized web security testing: 
 request/response intercept, repeater, copy-as-curl and a live dashboard. Every request is sent by
 Chrome's own network stack through `chrome.debugger` and the Chrome DevTools Protocol (CDP), so the
 browser's TLS/HTTP2 fingerprint, cookies and connections are untouched. No proxy, no certificates,
-no native helper, and the extension never makes network calls of its own.
+no native helper, and the extension makes network calls of its own only from the opt-in AI assist
+plugin, only to the enabled provider, only after user confirmation.
 
 ## Stack
 
@@ -50,7 +51,9 @@ test/e2e/         Playwright specs
 - Paused requests must never hang a page: on UI disconnect or service-worker restart, continue them.
 - Binary bodies round-trip losslessly (base64). When fulfilling, make `Content-Encoding` and
   `Content-Length` match the body actually sent.
-- Minimal permissions: `debugger`, `storage`, `tabs`, `unlimitedStorage`, `sidePanel` (the docked side panel and opening it on icon click). Adding one needs a stated reason.
+- Minimal permissions: `debugger`, `storage`, `tabs`, `unlimitedStorage`, `sidePanel` (the docked side panel and opening it on icon click). Adding one needs a stated reason. The only
+  optional hosts are the AI assist plugin's six provider origins (four cloud APIs, `localhost`,
+  `127.0.0.1`): requested one at a time on a click, and removed when the plugin is turned off.
 - No new runtime dependency without a clear need; prefer a small local implementation.
 - If CDP behaves differently from what a spec or task assumes, report it — don't silently work around it.
 

@@ -1,6 +1,7 @@
 # Dependencies & build output
 node_modules/
 dist/
+dist-e2e/
 darpan-v*.zip
 darpan-v*.zip.sha256
 *.tsbuildinfo

@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { aiAssistPlugin } from "../../plugins/ai-assist";
 import type { HistoryEntryDto, HistorySummaryDto } from "../shared/dto";
 import type { ActionCtx } from "../ui/actions/context";
 import type {
@@ -59,7 +60,7 @@ export interface DarpanUiPlugin {
 }
 
 /**
- * Public UI plugin registry — intentionally empty in the open-source repository.
- * Custom builds register UI plugins here.
+ * Public UI plugin registry. The open-source build registers only the opt-in AI assist plugin,
+ * which is off until the user turns it on; the hygiene check enforces exactly this list.
  */
-export const UI_PLUGINS: readonly DarpanUiPlugin[] = [];
+export const UI_PLUGINS: readonly DarpanUiPlugin[] = [aiAssistPlugin];

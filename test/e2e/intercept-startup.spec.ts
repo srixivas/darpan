@@ -15,7 +15,7 @@ import {
 } from "./intercept-helpers";
 import { ACK_STORAGE_KEY, CURRENT_ACK_VERSION } from "../../src/shared/responsible-use/ack";
 
-const DIST = path.resolve(import.meta.dirname, "../../dist");
+const DIST = path.resolve(import.meta.dirname, "../../dist-e2e");
 
 async function launchWithProfile(userDataDir: string): Promise<{
   context: BrowserContext;
