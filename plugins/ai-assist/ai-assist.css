@@ -24,3 +24,16 @@
   list-style: none;
   word-break: break-all;
 }
+
+.ai-assist .ai-preview-edit {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+
+.ai-assist .badge {
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}

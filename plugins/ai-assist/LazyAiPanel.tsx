@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { UiPluginTabContext } from "../../src/extensions/ui";
 import { recordUiPluginError } from "../../src/ui/plugins";
-import { PLUGIN_ID, aiTabOpened } from "./runtime";
+import { PLUGIN_ID } from "./runtime";
 
 type Panel = ComponentType<{ ctx: UiPluginTabContext }>;
 
@@ -11,7 +11,6 @@ export function LazyAiPanel({ ctx }: { ctx: UiPluginTabContext }) {
   const [panel, setPanel] = useState<{ Panel: Panel } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    aiTabOpened.value = true;
     let live = true;
     import("./AiAssistPanel").then(
       (m) => live && setPanel({ Panel: m.AiAssistPanel }),
